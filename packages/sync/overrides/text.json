@@ -1,6 +1,17 @@
 {
-  "$comment": "Fixes for perk description placeholders. 'placeholders' maps a full placeholder (without braces) to text, for values upstream doesn't provide: check the value in-game or on the wiki before adding one, never guess. 'inputs' labels key prompts. 'keywords' overrides how a status effect name is shown.",
-  "placeholders": {},
+  "$comment": "Fixes for perk description placeholders. 'placeholders' maps a full placeholder (without braces) to text, for values upstream doesn't provide: check the value in-game or on the wiki before adding one, never guess, and record where it came from in 'sources'. Remove an entry once upstream provides the value. 'inputs' labels key prompts. 'keywords' overrides how a status effect name is shown.",
+  "placeholders": {
+    "Tunable.S13P03.RequiredFallHeight": "1.25",
+    "Tunable.KG_Sloppy_Butcher.Duration": "70/80/90",
+    "Tunable.KG_Sloppy_Butcher.HemmorhageBoost%": "25",
+    "Tunable.S13P02.VaultSpeed": "10"
+  },
+  "sources": {
+    "Tunable.S13P03.RequiredFallHeight": "Inferred, checked 2026-12-19: deadbydaylight.wiki.gg/wiki/Boil_Over says it triggers at the same heights as Balanced Landing, whose upstream RequiredFallHeight is 1.25 (as is All-Shaking Thunder's).",
+    "Tunable.KG_Sloppy_Butcher.Duration": "deadbydaylight.wiki.gg/wiki/Sloppy_Butcher, checked 2026-12-19 (game 10.3.2).",
+    "Tunable.KG_Sloppy_Butcher.HemmorhageBoost%": "deadbydaylight.wiki.gg/wiki/Sloppy_Butcher, checked 2026-12-19 (game 10.3.2).",
+    "Tunable.S13P02.VaultSpeed": "deadbydaylight.wiki.gg/wiki/Windows_of_Opportunity, checked 2026-12-19 (game 10.3.2)."
+  },
   "inputs": {
     "ActivatableButton1": "Ability 1 button",
     "ActivatableButton2": "Ability 2 button",

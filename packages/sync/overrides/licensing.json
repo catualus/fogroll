@@ -52,7 +52,15 @@
     "Gelato",
     "Jerky",
     "Maple",
-    "Udon"
+    "Udon",
+    "Quiche",
+    "Sushi_CHPTR40",
+    "Omelet"
   ],
+  "notes": {
+    "Quiche": "All-Kill: Comeback (Kwon Tae-young). The wiki lists an 'Original Survivor' and calls it the sequel to Behaviour's own All-Kill chapter (Comet). Checked 2026-12-19.",
+    "Sushi_CHPTR40": "The Life Road (Shane Wiigwaas). The wiki lists an 'Original Survivor'. Checked 2026-12-19.",
+    "Omelet": "No name and no characters upstream; the wiki only mentions it as an internal patch codename (about 9.4.0). Revisit if a character ever appears under it."
+  },
   "licensedCharacters": ["7"]
 }
