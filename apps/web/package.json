@@ -1,0 +1,37 @@
+{
+  "name": "@fogroll/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Fogroll website: the randomizer, built as a static site.",
+  "license": "MIT",
+  "imports": {
+    "#lib": "./src/lib/index.ts",
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "data": "node scripts/prepare-data.ts",
+    "dev": "pnpm data && vite dev",
+    "build": "pnpm data && vite build",
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync || echo ''",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@fogroll/engine": "workspace:*",
+    "@fogroll/schema": "workspace:*",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/spectral": "5.3.1"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.5.3",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tailwindcss/vite": "4.3.5",
+    "svelte": "5.61.1",
+    "svelte-check": "4.8.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
+  }
+}

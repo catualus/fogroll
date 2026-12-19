@@ -1,0 +1,163 @@
+@import "tailwindcss";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/spectral/400.css";
+@import "@fontsource/spectral/400-italic.css";
+@import "@fontsource/spectral/600.css";
+
+/*
+ * Fog by day, fog by night. Five roles, two palettes:
+ *   paper   the fog the page sits in       raised  slightly lifted surfaces
+ *   ink     text, iron                      quiet   secondary text (lichen)
+ *   rule    hairlines, decorative only      accent  oxblood: locks and the main action only
+ * Every text pair meets WCAG AA (4.5:1) in both palettes.
+ */
+:root {
+  color-scheme: light dark;
+  --paper: #dcdfda;
+  --raised: #edefeb;
+  --ink: #262a29;
+  --quiet: #545c58;
+  --rule: #b9beb8;
+  --accent: #7d1f1e;
+  --accent-hover: #631716;
+  --on-accent: #ffffff;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171c1e;
+    --raised: #20272a;
+    --ink: #dde2de;
+    --quiet: #98a29d;
+    --rule: #384247;
+    --accent: #de716a;
+    --accent-hover: #e8867f;
+    --on-accent: #171c1e;
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-rule: var(--rule);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-serif: "Spectral", Georgia, serif;
+  --ease-out: var(--ease-out);
+}
+
+@layer base {
+  html {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-serif);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Perk descriptions arrive as sanitized HTML: b, em, br, ul and li only. */
+.perk-text em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--ink);
+}
+.perk-text b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.perk-text ul {
+  list-style: disc;
+  padding-left: 1.15rem;
+  margin: 0.3rem 0;
+}
+.perk-text li + li {
+  margin-top: 0.15rem;
+}
+
+/*
+ * The one motion on the page: a slot that changes clears out of the fog. It says which slots a
+ * roll changed (locked slots stay still). Short, because people roll many times in a row.
+ */
+@keyframes fog-clear {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+  }
+}
+.fog-clear {
+  animation: fog-clear 220ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fog-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  .fog-clear {
+    animation: fog-fade 150ms ease both;
+    animation-delay: 0ms;
+  }
+}
+
+/* Settings dialog: fades and settles in, leaves faster than it came. */
+dialog.sheet {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 140ms ease,
+    transform 140ms var(--ease-out),
+    overlay 140ms allow-discrete,
+    display 140ms allow-discrete;
+}
+dialog.sheet[open] {
+  transition-duration: 220ms;
+}
+dialog.sheet:not([open]) {
+  opacity: 0;
+  transform: scale(0.97);
+}
+@starting-style {
+  dialog.sheet[open] {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+dialog.sheet::backdrop {
+  background: rgb(10 12 13 / 0.55);
+  transition:
+    opacity 220ms ease,
+    overlay 220ms allow-discrete,
+    display 220ms allow-discrete;
+}
+@starting-style {
+  dialog.sheet[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet,
+  dialog.sheet:not([open]) {
+    transform: none;
+  }
+}

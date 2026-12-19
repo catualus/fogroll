@@ -1,0 +1,105 @@
+/**
+ * The player's settings, kept in localStorage as versioned JSON so a future format change can
+ * migrate old settings instead of losing them.
+ */
+import type { PerkPool, RoleChoice, RollSettings } from "@fogroll/engine";
+
+const STORAGE_KEY = "fogroll:settings";
+
+interface StoredV1 {
+  version: 1;
+  role: RoleChoice;
+  perkPool: PerkPool;
+  /** Owned character ids; null means all. */
+  owned: string[] | null;
+}
+
+const ROLE_CHOICES: readonly RoleChoice[] = ["any", "survivor", "killer"];
+const PERK_POOLS: readonly PerkPool[] = ["all", "owned"];
+
+function parse(raw: string | null): StoredV1 | null {
+  if (raw === null) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return null;
+    const v = value as Partial<StoredV1>;
+    if (v.version !== 1) return null;
+    return {
+      version: 1,
+      role: ROLE_CHOICES.includes(v.role as RoleChoice) ? (v.role as RoleChoice) : "any",
+      perkPool: PERK_POOLS.includes(v.perkPool as PerkPool) ? (v.perkPool as PerkPool) : "all",
+      owned:
+        Array.isArray(v.owned) && v.owned.every((id) => typeof id === "string") ? v.owned : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export class Settings {
+  role = $state<RoleChoice>("any");
+  perkPool = $state<PerkPool>("all");
+  /** Owned character ids; null means all. Replaced, never mutated. */
+  owned = $state.raw<ReadonlySet<string> | null>(null);
+  /** False until saved settings are read, so the page never shows a choice it's about to change. */
+  ready = $state(false);
+
+  get rollSettings(): RollSettings {
+    return { role: this.role, perkPool: this.perkPool, ownedCharacterIds: this.owned };
+  }
+
+  /** Call once in the browser. */
+  load(storage: Storage = localStorage): void {
+    let stored: StoredV1 | null = null;
+    try {
+      stored = parse(storage.getItem(STORAGE_KEY));
+    } catch {
+      // Storage blocked: keep the defaults.
+    }
+    if (stored !== null) {
+      this.role = stored.role;
+      this.perkPool = stored.perkPool;
+      this.owned = stored.owned === null ? null : new Set(stored.owned);
+    }
+    this.ready = true;
+  }
+
+  save(storage: Storage = localStorage): void {
+    const stored: StoredV1 = {
+      version: 1,
+      role: this.role,
+      perkPool: this.perkPool,
+      owned: this.owned === null ? null : [...this.owned].sort(),
+    };
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      // Storage full or blocked (private mode): settings just won't persist.
+    }
+  }
+
+  isOwned(characterId: string): boolean {
+    return this.owned === null || this.owned.has(characterId);
+  }
+
+  /** Sets ownership for some characters. `allIds` turns "everything owned" back into `null`. */
+  setOwned(ids: Iterable<string>, owned: boolean, allIds: readonly string[]): void {
+    const next = new Set(this.owned ?? allIds);
+    for (const id of ids) {
+      if (owned) next.add(id);
+      else next.delete(id);
+    }
+    this.owned = allIds.every((id) => next.has(id)) ? null : next;
+    this.save();
+  }
+
+  setRole(role: RoleChoice): void {
+    this.role = role;
+    this.save();
+  }
+
+  setPerkPool(pool: PerkPool): void {
+    this.perkPool = pool;
+    this.save();
+  }
+}

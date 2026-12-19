@@ -1,0 +1,7 @@
+/.svelte-kit
+/build
+vite.config.ts.timestamp-*
+
+# Copied in from generated/ by scripts/prepare-data.ts: game data, never committed.
+/static/data/
+/src/lib/generated/

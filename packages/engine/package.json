@@ -1,0 +1,18 @@
+{
+  "name": "@fogroll/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The randomizer: rolls loadouts from a snapshot. Pure and UI-free; the same seed and settings always give the same loadout.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@fogroll/schema": "workspace:*",
+    "pure-rand": "8.4.2"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

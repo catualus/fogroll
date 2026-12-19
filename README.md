@@ -7,7 +7,8 @@ A Dead by Daylight loadout randomizer and streak overlay, for every PC store.
 > Behaviour Interactive Inc. See [NOTICE.md](NOTICE.md).
 
 The design, research and roadmap are in [PLAN.md](PLAN.md). This repository currently holds
-**phase 1: the data pipeline**.
+**phase 1, the data pipeline**, and **phase 2, the randomizer**: a seeded roll engine and the web
+page that uses it.
 
 ## Requirements
 
@@ -20,7 +21,27 @@ The design, research and roadmap are in [PLAN.md](PLAN.md). This repository curr
 pnpm install
 pnpm sync      # download game data and build generated/snapshot.json
 pnpm check     # type-check, test, and check formatting
+pnpm --filter @fogroll/web dev    # run the randomizer at http://localhost:5173
 ```
+
+## The randomizer
+
+`packages/engine` rolls a loadout: a role, a character and four perks. It is pure and seeded, so
+the same seed and settings always give the same loadout. It respects:
+
+- **Owned characters.** Only characters you own are rolled, and with "Only perks you can equip"
+  only their perks plus the general perks.
+- **Locks.** A locked slot keeps its value when you roll the rest. A lock that no longer fits your
+  settings (another role, a character you unticked) is rolled again and reported.
+- **The killswitch.** Anything listed in the snapshot's `disabled` is never rolled.
+
+Its tests include property tests over thousands of random settings and a chi-square check that
+perks are picked uniformly.
+
+`apps/web` is the SvelteKit site, built as static files (`pnpm --filter @fogroll/web build`
+writes `apps/web/build/`). It copies `generated/snapshot.json` into the build with a content hash
+in its name, so it needs `pnpm sync` to have run first. Settings are kept in the browser's local
+storage.
 
 ## The data sync
 
@@ -64,10 +85,13 @@ Editing an override file triggers a rebuild on the next `pnpm sync`.
 ## Layout
 
 ```
+apps/
+  web/      The randomizer site (SvelteKit, static)
 packages/
   schema/   The snapshot format (Zod schema + types) shared by every part of Fogroll
   sync/     The sync job: fetch, validate, normalize, check, write
     overrides/   Hand-kept fixes (licensing, perk text)
+  engine/   The seeded roll engine (no DOM, no network)
 ```
 
 ## License

@@ -16,11 +16,14 @@
     "typecheck": "tsc -p tsconfig.json",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm typecheck && pnpm test && pnpm format:check"
+    "check:web": "pnpm --filter @fogroll/web check",
+    "check": "pnpm typecheck && pnpm check:web && pnpm test && pnpm format:check"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
     "prettier": "3.10.3",
+    "prettier-plugin-svelte": "4.2.0",
+    "svelte": "5.61.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
