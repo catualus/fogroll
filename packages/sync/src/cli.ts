@@ -1,0 +1,184 @@
+/**
+ * `pnpm sync`: download game data, check it, and write generated/snapshot.json.
+ *
+ *   --offline   build from the raw responses cached by the last online run (no network)
+ *   --force     rebuild even if upstream versions and overrides are unchanged
+ *
+ * Exit codes: 0 written or already up to date, 1 blocked by errors (previous snapshot kept),
+ * 2 crashed (network down, bad arguments, ...).
+ */
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { COLLECTIONS, Manifest, SCHEMA_VERSION, Snapshot } from "@fogroll/schema";
+import { fetchJson } from "./fetch.ts";
+import { checkIntegrity } from "./integrity.ts";
+import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
+import { IssueLog } from "./issues.ts";
+import { normalize, normalizeVersions } from "./normalize.ts";
+import { loadOverrides } from "./overrides.ts";
+import { buildReport } from "./report.ts";
+import { DATASETS, RawData } from "./upstream.ts";
+
+const API_BASE = "https://dbd.tricky.lol/api/";
+const USER_AGENT = "Fogroll-sync/0.1 (open-source DBD randomizer; weekly data sync)";
+const DELAY_BETWEEN_REQUESTS_MS = 500;
+
+const ROOT = resolve(import.meta.dirname, "../../..");
+const OUT_DIR = join(ROOT, "generated");
+const CACHE_DIR = join(ROOT, ".cache", "raw");
+const OVERRIDES_DIR = join(import.meta.dirname, "..", "overrides");
+
+const log = (message: string) => console.log(message);
+
+async function hashOverrides(): Promise<string> {
+  const hash = createHash("sha256");
+  for (const file of ["text.json", "licensing.json"]) {
+    hash.update(file).update(await readFile(join(OVERRIDES_DIR, file)));
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+async function readPrevious(): Promise<{ snapshot: Snapshot | null; manifest: Manifest | null }> {
+  const rawSnapshot = await readJsonIfExists(join(OUT_DIR, "snapshot.json"));
+  const rawManifest = await readJsonIfExists(join(OUT_DIR, "manifest.json"));
+  const snapshot = Snapshot.safeParse(rawSnapshot);
+  const manifest = Manifest.safeParse(rawManifest);
+  if (rawSnapshot !== null && !snapshot.success) {
+    log(`Previous snapshot isn't schema v${SCHEMA_VERSION}; building without a baseline.`);
+  }
+  return {
+    snapshot: snapshot.success ? snapshot.data : null,
+    manifest: manifest.success ? manifest.data : null,
+  };
+}
+
+async function download(name: string): Promise<unknown> {
+  log(`Fetching ${name}...`);
+  const data = await fetchJson(new URL(name, API_BASE).href, {
+    userAgent: USER_AGENT,
+    timeoutMs: 30_000,
+    retries: 4,
+    minRetryDelayMs: 2_000,
+    log,
+  });
+  await writeFileAtomic(join(CACHE_DIR, `${name}.json`), JSON.stringify(data));
+  return data;
+}
+
+async function readCached(name: string): Promise<unknown> {
+  const data = await readJsonIfExists(join(CACHE_DIR, `${name}.json`));
+  if (data === null) throw new Error(`No cached ${name}.json; run once without --offline first.`);
+  return data;
+}
+
+async function main(): Promise<number> {
+  const { values: flags } = parseArgs({
+    options: {
+      offline: { type: "boolean", default: false },
+      force: { type: "boolean", default: false },
+    },
+  });
+
+  const overrides = await loadOverrides(OVERRIDES_DIR);
+  const overridesHash = await hashOverrides();
+  const previous = await readPrevious();
+
+  const raw: Record<string, unknown> = {};
+  if (flags.offline) {
+    for (const name of DATASETS) raw[name] = await readCached(name);
+  } else {
+    raw.versions = await download("versions");
+  }
+
+  // Skip the other eight requests when nothing upstream or in the overrides changed.
+  const versions = RawData.shape.versions.safeParse(raw.versions);
+  if (!flags.force && versions.success && previous.snapshot && previous.manifest) {
+    const unchanged =
+      JSON.stringify(normalizeVersions(versions.data)) ===
+        JSON.stringify(previous.snapshot.upstreamVersions) &&
+      previous.manifest.overridesHash === overridesHash;
+    if (unchanged) {
+      log(
+        `Up to date (game ${previous.snapshot.gameVersion}); nothing to do. Use --force to rebuild.`,
+      );
+      return 0;
+    }
+  }
+
+  if (!flags.offline) {
+    for (const name of DATASETS.slice(1)) {
+      await sleep(DELAY_BETWEEN_REQUESTS_MS);
+      raw[name] = await download(name);
+    }
+  }
+
+  const issues = new IssueLog();
+  const parsed = RawData.safeParse(raw);
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues.slice(0, 50)) {
+      issues.error("upstream.shape", `${issue.path.join(".")}: ${issue.message}`);
+    }
+    const report = [
+      "# Fogroll data sync report",
+      "",
+      "- **Result:** blocked: the upstream data no longer has the expected shape; the previous snapshot was kept",
+      "",
+      "## Errors",
+      "",
+      ...issues.errors.map((i) => `- \`${i.code}\` ${i.message}`),
+      "",
+    ].join("\n");
+    await writeFileAtomic(join(OUT_DIR, "report.md"), report);
+    log(report);
+    return 1;
+  }
+
+  const { snapshot } = normalize(parsed.data, overrides, new Date(), issues);
+  checkIntegrity(snapshot, previous.snapshot, issues);
+
+  const ok = issues.errors.length === 0;
+  if (ok) {
+    const manifest: Manifest = {
+      schemaVersion: SCHEMA_VERSION,
+      gameVersion: snapshot.gameVersion,
+      generatedAt: snapshot.generatedAt,
+      upstreamVersions: snapshot.upstreamVersions,
+      counts: Object.fromEntries(
+        COLLECTIONS.map((name) => [name, Object.keys(snapshot[name]).length]),
+      ),
+      overridesHash,
+      sources: [{ name: "dbd.tricky.lol", url: API_BASE }],
+    };
+    // Manifest last: a reader that sees the new manifest can rely on the snapshot being there.
+    await writeFileAtomic(join(OUT_DIR, "snapshot.json"), toJson(snapshot));
+    await writeFileAtomic(join(OUT_DIR, "manifest.json"), toJson(manifest));
+  }
+
+  const report = buildReport({
+    snapshot,
+    previous: previous.snapshot,
+    issues: issues.issues,
+    written: ok,
+  });
+  await writeFileAtomic(join(OUT_DIR, "report.md"), report);
+
+  log(
+    ok
+      ? `Wrote snapshot for game ${snapshot.gameVersion} with ${issues.warnings.length} warning(s). See generated/report.md.`
+      : `Blocked by ${issues.errors.length} error(s); previous snapshot kept. See generated/report.md.`,
+  );
+  return ok ? 0 : 1;
+}
+
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 2;
+  },
+);

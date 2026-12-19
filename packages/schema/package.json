@@ -1,0 +1,14 @@
+{
+  "name": "@fogroll/schema",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The normalized game-data snapshot format shared by the sync job, randomizer engine, website and desktop helper.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

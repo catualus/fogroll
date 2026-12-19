@@ -1,0 +1,17 @@
+{
+  "name": "@fogroll/sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fetches game data from dbd.tricky.lol, validates and normalizes it, and writes the snapshot the app is built from.",
+  "license": "MIT",
+  "dependencies": {
+    "@fogroll/schema": "workspace:*",
+    "p-retry": "9.0.0",
+    "sanitize-html": "2.19.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/sanitize-html": "2.16.2"
+  }
+}

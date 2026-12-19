@@ -1,0 +1,27 @@
+{
+  "name": "fogroll",
+  "private": true,
+  "type": "module",
+  "description": "Fogroll: an unofficial Dead by Daylight loadout randomizer and streak overlay.",
+  "license": "MIT",
+  "packageManager": "pnpm@11.5.3",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "sync": "node packages/sync/src/cli.ts",
+    "sync:offline": "node packages/sync/src/cli.ts --offline --force",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm typecheck && pnpm test && pnpm format:check"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

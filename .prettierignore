@@ -1,0 +1,5 @@
+generated/
+.cache/
+pnpm-lock.yaml
+packages/sync/test/fixtures/
+PLAN.md

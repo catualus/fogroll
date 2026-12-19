@@ -1,0 +1,9 @@
+node_modules/
+
+# Output of the sync job: game data owned by Behaviour Interactive, never committed.
+generated/
+.cache/
+
+*.log
+.DS_Store
+Thumbs.db

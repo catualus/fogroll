@@ -1,0 +1,10 @@
+{
+  "$comment": "Fixes for perk description placeholders. 'placeholders' maps a full placeholder (without braces) to text, for values upstream doesn't provide: check the value in-game or on the wiki before adding one, never guess. 'inputs' labels key prompts. 'keywords' overrides how a status effect name is shown.",
+  "placeholders": {},
+  "inputs": {
+    "ActivatableButton1": "Ability 1 button",
+    "ActivatableButton2": "Ability 2 button",
+    "UseItem": "Use Item button"
+  },
+  "keywords": {}
+}
