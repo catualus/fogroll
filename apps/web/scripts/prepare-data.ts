@@ -3,19 +3,26 @@
  *
  * - static/data/snapshot.<hash>.json: minified, named by content hash so browsers can cache it
  *   forever and still pick up a new game version immediately.
+ *   It also carries `icons`: perk or character id → file in static/icons/.
+ * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run.
  * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
  *
- * Both are gitignored: they hold Behaviour's game data.
+ * All are gitignored: they hold Behaviour's game data and art.
+ *
+ * With --allow-missing (used by `pnpm check`), a checkout without synced data gets a placeholder
+ * data.json instead of an error, so the app can still be type-checked, e.g. in CI.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { Manifest, Snapshot } from "@fogroll/schema";
+import { IconIndex, Manifest, Snapshot } from "@fogroll/schema";
 
 const APP = resolve(import.meta.dirname, "..");
 const GENERATED = resolve(APP, "../../generated");
 const DATA_DIR = join(APP, "static", "data");
 const META_DIR = join(APP, "src", "lib", "generated");
+const ICON_DIR = join(APP, "static", "icons");
 
 async function readJson(path: string): Promise<unknown> {
   try {
@@ -28,10 +35,47 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
+const allowMissing = process.argv.includes("--allow-missing");
+
+if (allowMissing && !existsSync(join(GENERATED, "snapshot.json"))) {
+  const metaPath = join(META_DIR, "data.json");
+  if (!existsSync(metaPath)) {
+    await mkdir(META_DIR, { recursive: true });
+    const placeholder = {
+      snapshotFile: "data/missing.json",
+      gameVersion: "unknown",
+      generatedAt: new Date(0).toISOString(),
+      sources: [],
+    };
+    await writeFile(metaPath, `${JSON.stringify(placeholder, null, 2)}\n`);
+  }
+  console.log("No synced game data; using a placeholder (enough to type-check, not to run).");
+  process.exit(0);
+}
+
 const snapshot = Snapshot.parse(await readJson(join(GENERATED, "snapshot.json")));
 const manifest = Manifest.parse(await readJson(join(GENERATED, "manifest.json")));
 
-const content = JSON.stringify(snapshot);
+// Icons are optional: without `pnpm icons` the site shows plain markers instead.
+const iconIndexPath = join(GENERATED, "icons", "index.json");
+const iconIndex = existsSync(iconIndexPath) ? IconIndex.parse(await readJson(iconIndexPath)) : null;
+const icons = { perks: iconIndex?.perks ?? {}, characters: iconIndex?.characters ?? {} };
+
+await mkdir(ICON_DIR, { recursive: true });
+const iconFiles = new Set([...Object.values(icons.perks), ...Object.values(icons.characters)]);
+for (const old of await readdir(ICON_DIR)) {
+  if (!iconFiles.has(old)) await rm(join(ICON_DIR, old));
+}
+for (const name of iconFiles) {
+  // Content-hashed names: an existing file is already the right one.
+  if (!existsSync(join(ICON_DIR, name))) {
+    await copyFile(join(GENERATED, "icons", name), join(ICON_DIR, name));
+  }
+}
+if (!iconIndex) console.warn("No generated/icons/index.json; run `pnpm icons` for icons.");
+
+// The site's data file: the snapshot plus where each icon is.
+const content = JSON.stringify({ ...snapshot, icons });
 const hash = createHash("sha256").update(content).digest("hex").slice(0, 12);
 const file = `snapshot.${hash}.json`;
 
@@ -46,7 +90,7 @@ const meta = {
   snapshotFile: `data/${file}`,
   gameVersion: manifest.gameVersion,
   generatedAt: manifest.generatedAt,
-  sources: manifest.sources,
+  sources: iconIndex ? [...manifest.sources, iconIndex.source] : manifest.sources,
 };
 await writeFile(join(META_DIR, "data.json"), `${JSON.stringify(meta, null, 2)}\n`);
 

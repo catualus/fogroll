@@ -14,12 +14,12 @@
   import { onMount } from "svelte";
   import OwnedDialog from "#lib/components/OwnedDialog.svelte";
   import SlotControls from "#lib/components/SlotControls.svelte";
-  import { loadIndex } from "#lib/data.ts";
+  import { iconUrl, loadData, type Icons } from "#lib/data.ts";
   import { Settings } from "#lib/settings.svelte.ts";
 
   type Data =
     | { status: "loading" }
-    | { status: "ready"; index: EngineIndex }
+    | { status: "ready"; index: EngineIndex; icons: Icons }
     | { status: "failed"; message: string };
 
   const settings = new Settings();
@@ -32,6 +32,7 @@
   let settingsDialog: OwnedDialog | undefined = $state();
 
   const index = $derived(data.status === "ready" ? data.index : null);
+  const icons = $derived(data.status === "ready" ? data.icons : null);
   const character = $derived(
     index && loadout ? index.snapshot.characters[loadout.characterId] : undefined,
   );
@@ -56,9 +57,9 @@
 
   onMount(() => {
     settings.load();
-    loadIndex().then(
+    loadData().then(
       (loaded) => {
-        data = { status: "ready", index: loaded };
+        data = { status: "ready", ...loaded };
         rollAll();
       },
       (error: unknown) => {
@@ -189,18 +190,23 @@
     >
       Settings
     </button>
-    <button
-      type="button"
-      class={[
-        "min-w-36 rounded-md bg-accent px-5 py-1.5 font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-50",
-        pressable,
-      ]}
-      disabled={!index}
-      bind:this={rollButton}
-      onclick={rollAll}
+    <!-- On phones this becomes a bar pinned to the bottom of the screen, always in thumb reach. -->
+    <div
+      class="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:border-t max-sm:border-rule max-sm:bg-paper/95 max-sm:px-5 max-sm:pt-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:backdrop-blur-sm"
     >
-      {anyLocked ? "Roll the rest" : "Roll"}
-    </button>
+      <button
+        type="button"
+        class={[
+          "min-w-36 rounded-md bg-accent px-5 py-1.5 font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-50 max-sm:w-full max-sm:py-3",
+          pressable,
+        ]}
+        disabled={!index}
+        bind:this={rollButton}
+        onclick={rollAll}
+      >
+        {anyLocked ? "Roll the rest" : "Roll"}
+      </button>
+    </div>
   </div>
 </div>
 
@@ -230,14 +236,38 @@
     ]}
   >
     {#key character.id}
-      <div class="fog-clear min-w-0 flex-1">
-        <h2
-          class="font-display text-5xl leading-[0.95] font-semibold tracking-tight text-ink sm:text-7xl"
-          translate="no"
-        >
-          {character.name}
-        </h2>
-        <p class="mt-2 text-lg text-quiet italic">{originLabel(character.role, character.dlcId)}</p>
+      {const portrait = $derived(iconUrl(icons?.characters[character.id]))}
+      <div class="fog-clear flex min-w-0 flex-1 items-center gap-4 sm:gap-6">
+        <!--
+          The portraits are busts on transparency that fade out at the bottom, so they stand
+          straight on the page, rising out of the fog. Licensed characters (and any gap) get a
+          generic silhouette, never their art.
+        -->
+        <span class="grid size-24 shrink-0 place-items-end sm:size-40" aria-hidden="true">
+          {#if portrait}
+            <img src={portrait} alt="" width="320" height="320" class="size-full" />
+          {:else}
+            <svg
+              viewBox="0 0 64 64"
+              class="size-4/5 justify-self-center text-rule"
+              fill="currentColor"
+            >
+              <circle cx="32" cy="25" r="12" />
+              <path d="M8 64c0-15 10.7-24 24-24s24 9 24 24z" />
+            </svg>
+          {/if}
+        </span>
+        <div class="min-w-0">
+          <h2
+            class="font-display text-5xl leading-[0.95] font-semibold tracking-tight text-ink sm:text-7xl"
+            translate="no"
+          >
+            {character.name}
+          </h2>
+          <p class="mt-2 text-lg text-quiet italic">
+            {originLabel(character.role, character.dlcId)}
+          </p>
+        </div>
       </div>
     {/key}
     <SlotControls
@@ -256,19 +286,30 @@
     {#each perks as { perk, slot } (slot)}
       {const locked = $derived(perksLocked[slot] ?? false)}
       {const delay = $derived(`${STAGGER_MS[slot] ?? 0}ms`)}
+      {const icon = $derived(iconUrl(icons?.perks[perk.id]))}
       <li
         class="grid grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-4 border-t border-rule py-5"
       >
         {#key perk.id}
-          <!-- The perk slot's diamond; the perk icon goes inside it once icons are added. -->
+          <!--
+            The perk slot: a dark diamond tile, like the game's, with the perk's line art on top
+            (the art is pale and transparent, so it needs the tile). A lock adds a red ring.
+          -->
           <span
-            class={[
-              "fog-clear row-span-2 mt-1.5 size-6 rotate-45 border-2 transition-colors duration-150",
-              locked ? "border-accent bg-accent" : "border-quiet",
-            ]}
+            class="fog-clear relative row-span-2 grid size-12 place-items-center sm:size-16"
             style:--delay={delay}
             aria-hidden="true"
-          ></span>
+          >
+            <span
+              class={[
+                "absolute size-[2.15rem] rotate-45 border border-tile-rim bg-tile outline-2 outline-offset-[3px] transition-[outline-color] duration-150 sm:size-[2.85rem]",
+                locked ? "outline-accent" : "outline-transparent",
+              ]}
+            ></span>
+            {#if icon}
+              <img src={icon} alt="" width="128" height="128" class="relative size-12 sm:size-16" />
+            {/if}
+          </span>
           <div class="fog-clear min-w-0" style:--delay={delay}>
             <h3 class="font-display text-2xl leading-tight font-semibold text-ink" translate="no">
               {perk.name}

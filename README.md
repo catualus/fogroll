@@ -20,6 +20,7 @@ page that uses it.
 ```sh
 pnpm install
 pnpm sync      # download game data and build generated/snapshot.json
+pnpm icons     # download perk icons and portraits (optional; the site works without them)
 pnpm check     # type-check, test, and check formatting
 pnpm --filter @fogroll/web dev    # run the randomizer at http://localhost:5173
 ```
@@ -79,8 +80,22 @@ go in [`packages/sync/overrides/`](packages/sync/overrides):
   licensed.
 - **`text.json`**: fill in perk numbers that upstream doesn't provide (shown as "?" until
   then). Check them in-game or on the wiki; never guess.
+- **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
+  couldn't match, find the file on the wiki and add its exact file name under the perk or
+  character id.
 
-Editing an override file triggers a rebuild on the next `pnpm sync`.
+Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm sync`.
+
+## Icons
+
+`pnpm icons` (after `pnpm sync`) fetches perk icons and character portraits from
+[deadbydaylight.wiki.gg](https://deadbydaylight.wiki.gg/) and converts them to small WebP files
+in `generated/icons/`, named by content hash. The web build copies them into the site.
+
+The wiki's `robots.txt` disallows its API to scripts, so the job reads three ordinary article
+pages (Perks, Survivors, Killers) to learn the file names, then downloads one image at a time and
+only files that are new or changed since the last run. Licensed characters get no portrait.
+`pnpm icons:offline` rebuilds from the cached originals in `.cache/icons/`.
 
 ## Layout
 

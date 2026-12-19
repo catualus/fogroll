@@ -15,7 +15,7 @@
     "build": "pnpm data && vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+    "check": "node scripts/prepare-data.ts --allow-missing && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
     "@fogroll/engine": "workspace:*",

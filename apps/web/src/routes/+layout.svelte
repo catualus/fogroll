@@ -11,6 +11,9 @@
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(meta.generatedAt));
+  const iconSource = (meta.sources as { name: string; url: string }[]).find(
+    (source) => source.name === "deadbydaylight.wiki.gg",
+  );
 </script>
 
 <svelte:head>
@@ -24,7 +27,8 @@
   Skip to the loadout
 </a>
 
-<div class="flex min-h-dvh flex-col">
+<!-- Bottom padding on phones keeps the pinned Roll bar from covering the footer. -->
+<div class="flex min-h-dvh flex-col max-sm:pb-24">
   <header class="mx-auto flex w-full max-w-5xl items-baseline justify-between px-5 pt-6 sm:px-8">
     <a href="/" class="font-display text-2xl font-semibold tracking-tight text-ink" translate="no">
       Fogroll
@@ -51,7 +55,16 @@
           href="https://dbd.tricky.lol/"
         >
           dbd.tricky.lol
-        </a>, updated {dataDate}. Source code on
+        </a>, updated {dataDate}.
+        {#if iconSource}
+          Icons from <a
+            class="underline decoration-rule underline-offset-2 hover:text-ink"
+            href={iconSource.url}
+          >
+            {iconSource.name}
+          </a>.
+        {/if}
+        Source code on
         <a
           class="underline decoration-rule underline-offset-2 hover:text-ink"
           href="https://github.com/catualus/fogroll"

@@ -60,6 +60,12 @@ The misses come from the wiki renaming files (e.g. `BBQAndChili` vs. its wiki na
 **Conclusion:** auto-mapping plus a small hand-maintained `image-overrides.json` gets to 100%. The sync script must report any
 unresolved image so a new chapter never ships silently broken. Items and maps are the least important for a randomizer anyway.
 
+**Update (phase 3, December 2026):** the wiki's `robots.txt` disallows `/api.php`, `/index.php` and `File:` pages to
+automated clients, so the sync doesn't use the API file list. It reads three ordinary article pages instead
+(`/wiki/Perks`, `/wiki/Survivors`, `/wiki/Killers`, allowed), which embed every perk icon and portrait file name, and
+downloads from `/images/` (allowed, served from Cloudflare's cache). That resolves 325/327 perks and 53/56 unlicensed
+characters automatically; the other 5 are in `packages/sync/overrides/images.json`.
+
 ### Rules for fan projects (Behaviour's fan-content guidelines, updated June 2025)
 - Non-commercial use of public game assets (images, video) is allowed on websites and social media.
 - **No monetization**: no selling, no donations or tip jars. Legally compliant ads are allowed.
@@ -497,6 +503,7 @@ The MIT license covers **only the project's own code**. Everything else is kept 
 | Icons and portraits | © Behaviour Interactive, used under its fan-content guidelines; files hosted by deadbydaylight.wiki.gg | Generated and deployed, never committed to the repo |
 | Any wiki text reused, e.g. in overrides | CC BY-NC-SA 3.0 (wiki.gg site license); keep to a minimum, attribute, non-commercial | `overrides.json`, with attribution |
 | Licensed characters (Freddy, Ghost Face, etc.) | Third-party IP, excluded by Behaviour's guidelines | Shown by name with a generic portrait |
+| Perk icons from licensed chapters | Behaviour-drawn UI art | Shown like any other perk icon (decided December 2026) |
 
 Required in the footer, README and helper's About screen: *"Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour Interactive. Dead by Daylight and all related names and art are trademarks or copyrights of Behaviour Interactive Inc."* Plus credits to dbd.tricky.lol and deadbydaylight.wiki.gg.
 

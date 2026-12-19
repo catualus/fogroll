@@ -1,9 +1,9 @@
 /**
- * A small, polite JSON client for dbd.tricky.lol.
+ * A small, polite HTTP client for the sync jobs (dbd.tricky.lol for data, deadbydaylight.wiki.gg
+ * for images).
  *
- * The API is rate limited and sends no cache headers, so the sync job makes as few requests as
- * possible (one when nothing changed, nine when it did), sends them one at a time, and backs off
- * on 429 and 5xx answers.
+ * Both sites are community-run, so the jobs make as few requests as possible, send them one at a
+ * time, and back off on 429 and 5xx answers.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import pRetry, { AbortError } from "p-retry";
@@ -23,13 +23,23 @@ export interface FetchOptions {
 /** Longest `Retry-After` the client will honour before giving up on that attempt's wait. */
 const MAX_RETRY_AFTER_SECONDS = 60;
 
-export async function fetchJson(url: string, options: FetchOptions): Promise<unknown> {
+/**
+ * Fetches `url`, retrying 429 and 5xx answers with exponential back-off. Other 4xx answers and a
+ * response whose content type doesn't contain `expectType` fail at once.
+ */
+async function fetchChecked<T>(
+  url: string,
+  options: FetchOptions,
+  accept: string,
+  expectType: string,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const doFetch = options.fetchImpl ?? fetch;
 
   return pRetry(
     async () => {
       const response = await doFetch(url, {
-        headers: { "user-agent": options.userAgent, accept: "application/json" },
+        headers: { "user-agent": options.userAgent, accept },
         signal: AbortSignal.timeout(options.timeoutMs),
       });
 
@@ -46,13 +56,13 @@ export async function fetchJson(url: string, options: FetchOptions): Promise<unk
       }
 
       const contentType = response.headers.get("content-type") ?? "";
-      if (!contentType.includes("json")) {
-        // The site outside /api/ sits behind a Cloudflare challenge that answers HTML.
+      if (!contentType.includes(expectType)) {
+        // e.g. a Cloudflare bot challenge answers HTML where JSON or an image was expected.
         throw new AbortError(
-          `${url} returned "${contentType || "no content type"}" instead of JSON (a bot challenge page?)`,
+          `${url} returned "${contentType || "no content type"}" instead of ${expectType} (a bot challenge page?)`,
         );
       }
-      return response.json();
+      return read(response);
     },
     {
       retries: options.retries,
@@ -64,5 +74,23 @@ export async function fetchJson(url: string, options: FetchOptions): Promise<unk
         );
       },
     },
+  );
+}
+
+export function fetchJson(url: string, options: FetchOptions): Promise<unknown> {
+  return fetchChecked(url, options, "application/json", "json", (r) => r.json());
+}
+
+export function fetchText(url: string, options: FetchOptions): Promise<string> {
+  return fetchChecked(url, options, "text/html", "text/html", (r) => r.text());
+}
+
+export async function fetchBytes(url: string, options: FetchOptions): Promise<Uint8Array> {
+  return fetchChecked(
+    url,
+    options,
+    "image/png,image/*",
+    "image/",
+    async (r) => new Uint8Array(await r.arrayBuffer()),
   );
 }

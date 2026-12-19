@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchJson, type FetchOptions } from "../src/fetch.ts";
+import { fetchBytes, fetchJson, fetchText, type FetchOptions } from "../src/fetch.ts";
 
 function jsonResponse(status: number, body: unknown = {}, contentType = "application/json") {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": contentType } });
@@ -44,8 +44,42 @@ describe("fetchJson", () => {
   it("refuses an HTML page (such as a bot challenge) without retrying", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, "<html>", "text/html"));
     await expect(fetchJson("https://example.test/a", options(fetchImpl))).rejects.toThrow(
-      "instead of JSON",
+      "instead of json",
     );
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("fetchBytes", () => {
+  it("returns the image bytes", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([137, 80, 78, 71]), {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    const bytes = await fetchBytes("https://example.test/a.png", options(fetchImpl));
+    expect([...bytes]).toEqual([137, 80, 78, 71]);
+  });
+
+  it("refuses an HTML page where an image was expected", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, "<html>", "text/html"));
+    await expect(fetchBytes("https://example.test/a.png", options(fetchImpl))).rejects.toThrow(
+      "instead of image/",
+    );
+  });
+});
+
+describe("fetchText", () => {
+  it("returns an HTML page's text", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response("<p>hi</p>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+    await expect(fetchText("https://example.test/", options(fetchImpl))).resolves.toBe("<p>hi</p>");
   });
 });

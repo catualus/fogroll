@@ -1,0 +1,17 @@
+{
+  "perks": {
+    "BBQAndChilli": "IconPerks_barbecueAndChilli.png",
+    "HexBloodFavor": "IconPerks_hexBloodFavour.png"
+  },
+  "characters": {
+    "24": "S25_LeeYun-jin_Portrait.png",
+    "53": "S54_AuroraStardotter_Portrait.png",
+    "268435460": "K06_TheHag_Portrait.png"
+  },
+  "notes": {
+    "about": "Wiki file names for icons the automatic matching can't find, keyed by perk or character id. The wiki's spelling or numbering differs from the game's for these.",
+    "BBQAndChilli": "Wiki spells it \"Chilli\" and writes out \"and\".",
+    "HexBloodFavor": "Wiki uses the British spelling \"Favour\".",
+    "268435460": "The game's asset is K05; the wiki numbers The Hag K06."
+  }
+}

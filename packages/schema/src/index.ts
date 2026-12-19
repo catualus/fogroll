@@ -183,3 +183,15 @@ export const Manifest = z.object({
   sources: z.array(z.object({ name: z.string(), url: z.string() })),
 });
 export type Manifest = z.infer<typeof Manifest>;
+
+/**
+ * generated/icons/index.json, written by `pnpm icons`: perk or character id → converted image
+ * file (named by content hash). Licensed characters and unresolved icons have no entry.
+ */
+export const IconIndex = z.object({
+  version: z.literal(1),
+  perks: z.record(z.string(), z.string()),
+  characters: z.record(z.string(), z.string()),
+  source: z.object({ name: z.string(), url: z.string() }),
+});
+export type IconIndex = z.infer<typeof IconIndex>;
