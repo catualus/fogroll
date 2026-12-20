@@ -509,3 +509,48 @@ Required in the footer, README and helper's About screen: *"Fogroll is an unoffi
 
 ### Still open
 1. **Microsoft Store executable name**: verify `DeadByDaylight-WinGDK-Shipping.exe`. The helper ships detecting it anyway (decided December 2026), marked unconfirmed in `apps/helper/src-tauri/src/game.rs`.
+
+## 11. Accounts and Steam sign-in (researched 2026-12-20, not built)
+
+The question: would an optional Steam sign-in make things easier, with synced history and stats, and the owned DLC used to pre-filter the roller?
+
+**What Steam sign-in can give.** A verified SteamID, and nothing more. Steam offers third-party sites only the old OpenID 2.0 flow (`https://steamcommunity.com/openid/`), not OAuth or OpenID Connect. The site sends the player to Steam and Steam sends them back with signed parameters. A server then has to confirm those with Steam (`check_authentication`) before it trusts the SteamID in the claimed ID. That server would be a new endpoint beside the relay. A static page can't do it.
+
+**Owned DLC: not possible.** This corrects an earlier assumption.
+
+- `IPlayerService/GetOwnedGames` lists the games on an account, not DLC.
+- `ISteamUser/CheckAppOwnership` does answer for DLC, but only with the publisher's key for that app, which is Behaviour's. Called with an ordinary Web API key it returns 403, and Steam rate-limits the address afterwards.
+- Even a perfect answer would be incomplete. Most original characters are bought in the game with Iridescent Shards or Auric Cells, and Steam knows nothing of those.
+- The only reliable signal is partial. An "Adept" achievement for a character (`GetPlayerAchievements`, which needs a server-side Web API key and game details set to public) proves that character is owned. Having no Adept achievement proves nothing.
+
+**How SteamDB knows.** SteamDB's sign-in uses the same Web API and sees base games only. Its full list, DLC included, comes from its browser extension. The extension reads the Steam store's owned-apps list (`store.steampowered.com/dynamicstore/userdata/`, undocumented) inside the player's own signed-in Steam session, with their cookies, and passes it on. Fogroll could do the same without an extension or a server. The player opens that address while signed in to the Steam store, copies the page and pastes it into Fogroll. Fogroll reads the DLC app IDs from the paste, ticks the matching chapters, and keeps nothing else. Two limits remain:
+
+- characters bought in the game with shards or cells still aren't on that list;
+- the address is undocumented, so Valve can change it without notice.
+
+That makes it a faster start for Steam players, not a replacement for ticking.
+
+So the roster screen stays as it is: tick what you own, with "select by DLC" as the shortcut, and perhaps the Steam paste as a second shortcut.
+
+**Other stores.** Epic and Microsoft Store players would get nothing from Steam sign-in. Epic's own sign-in needs a registered Epic product and brings the same server work. That splits the community, against the scope in §1.
+
+**What accounts would cost.** Today Fogroll keeps nothing about anyone: the site is static, the relay forwards sealed messages and forgets them, and the nginx comment promises no logs. Synced history would mean:
+
+- a database of per-player data, with backups;
+- account deletion and data export (the VPS is in the EU, so the GDPR applies);
+- a privacy policy;
+- care with a Steam Web API key, which is tied to a personal Steam account;
+- abuse handling.
+
+That is a standing service to run, for a benefit most players get from one PC.
+
+**Options, cheapest first.**
+
+1. **Stats from the local log.** The helper and the site already keep every result. A Stats view could show per character, per killer and per mode: win rate, best streaks, Ironman runs. No server.
+2. **History on the phone page.** The phone already gets live state through the relay. Adding recent results and stats to that message puts them on the phone, still end to end encrypted and stored nowhere.
+3. **End-to-end encrypted sync, no account.** Built like phone pairing: a sync code (a secret) derives a key and a slot name with `packages/remote`. The server keeps one sealed blob per slot, overwritten on each save and deleted after, say, 90 days unused. It works for every store, and the server holds no readable data and no identity. This is the right tool for moving a streak between PCs, or between the site and the helper.
+4. **Steam sign-in.** Only worth it for something that needs a public, verified identity, such as public leaderboards or shareable profiles. If it comes, it comes on top of 3: the sign-in names the slot instead of a code, and the stored data stays encrypted.
+
+**Recommendation:** 1 and 2 next, 3 when someone wants to move between devices, and 4 only if public leaderboards become a goal.
+
+Sources: Steamworks docs for [OpenID sign-in](https://partner.steamgames.com/doc/features/auth), [ISteamUser (CheckAppOwnership)](https://partner.steamgames.com/doc/webapi/ISteamUser), [IPlayerService (GetOwnedGames)](https://partner.steamgames.com/doc/webapi/iplayerservice) and [DLC](https://partner.steamgames.com/doc/store/application/dlc).

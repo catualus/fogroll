@@ -114,41 +114,48 @@ Until the first deploy, the site answers 404: `current` doesn't exist yet.
 **5. The phone relay.** Phone control in the desktop helper goes through a small service,
 [`apps/relay/relay.mjs`](../apps/relay/relay.mjs): one file, Node's standard library only. It only
 passes along messages the helper and phone have already encrypted, and it keeps no logs or files.
-The site deploy doesn't touch it: install it once, and again only when `relay.mjs` changes. It needs
-Node 20 or later at `/usr/bin/node`; if `command -v node` says otherwise, change `ExecStart` in the
-unit to match. (A Node under someone's home folder won't do: the service can't see home folders.)
+The site deploy doesn't touch it: set it up once, and again only when `relay.mjs` changes.
 
-Fetch the three files from a commit you trust, as above, and compare their hashes with your
-checkout's:
+It runs as the **Fogroll | Relay** server in the Pelican panel, a container with 256 MB and half a
+core. The server uses the Node.js egg with the `nodejs_24` image and "User Uploaded Files" on. Its
+allocation is `172.17.0.1:5004`, the Docker bridge address, which only this machine can reach. Its
+startup command is:
+
+```sh
+PORT=${SERVER_PORT} HOST=0.0.0.0 NODE_ENV=production /usr/local/bin/node /home/container/relay.mjs
+```
+
+The container listens on all of its own interfaces; Docker publishes only that bridge address.
+Other containers on the bridge could reach it too. That's harmless: they could only fake the
+visitor address the relay uses for its per-address limit.
+
+To put `relay.mjs` on it, use Files → Pull, with the file's raw address at a commit you trust:
+`https://raw.githubusercontent.com/catualus/fogroll/<commit>/apps/relay/relay.mjs`. Then start it.
+The console should say `Fogroll relay listening on port 5004`.
+
+Give nginx the `/relay/` route by installing the vhost from the same commit. Compare its hash with
+your checkout's first:
 
 ```sh
 commit=PUT-THE-FULL-COMMIT-ID-HERE
-mkdir -p ~/fogroll-setup/relay && cd ~/fogroll-setup
-base="https://raw.githubusercontent.com/catualus/fogroll/$commit"
-curl -fsSL -o relay/relay.mjs "$base/apps/relay/relay.mjs"
-curl -fsSL -o relay/fogroll-relay.service "$base/deploy/relay/fogroll-relay.service"
-curl -fsSL -o relay/fogroll.catualus.dev.conf "$base/deploy/nginx/fogroll.catualus.dev.conf"
-sha256sum relay/*
-node --version   # v20 or later
-```
-
-Then install and start it, and give nginx the `/relay/` route:
-
-```sh
-sudo install -d -m 755 /opt/fogroll-relay
-sudo install -m 644 relay/relay.mjs /opt/fogroll-relay/
-sudo install -m 644 relay/fogroll-relay.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now fogroll-relay
-curl -s http://127.0.0.1:8790/relay/health   # ok
-
-sudo install -m 644 relay/fogroll.catualus.dev.conf /etc/nginx/sites-available/
+mkdir -p ~/fogroll-setup && cd ~/fogroll-setup
+curl -fsSL -o fogroll.catualus.dev.conf \
+  "https://raw.githubusercontent.com/catualus/fogroll/$commit/deploy/nginx/fogroll.catualus.dev.conf"
+sha256sum fogroll.catualus.dev.conf
+sudo install -m 644 fogroll.catualus.dev.conf /etc/nginx/sites-available/
 sudo nginx -t && sudo systemctl reload nginx
 curl -s https://fogroll.catualus.dev/relay/health   # ok
 ```
 
-**Updating it** after a change to `relay.mjs`: fetch and compare it as above, then
-`sudo install -m 644 relay/relay.mjs /opt/fogroll-relay/ && sudo systemctl restart fogroll-relay`.
-Connected phones and helpers reconnect by themselves within seconds.
+**Updating it** after a change to `relay.mjs`: pull the new file over the old one and restart the
+server. Connected phones and helpers reconnect by themselves within seconds.
+
+**Without Pelican**, [`relay/fogroll-relay.service`](relay/fogroll-relay.service) runs the same file
+under systemd on `127.0.0.1:8790`. It's locked down: a throwaway user, a read-only system and
+localhost-only networking. It needs Node 20 or later at `/usr/bin/node`. Install `relay.mjs` into
+`/opt/fogroll-relay/` and the unit into `/etc/systemd/system/`, then run
+`systemctl enable --now fogroll-relay`. Point the vhost's `proxy_pass` at
+`http://127.0.0.1:8790`.
 
 ## One-time setup on GitHub
 
