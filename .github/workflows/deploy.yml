@@ -1,7 +1,8 @@
 name: Deploy
 
 # Every push to main: rebuild the game data that data/lock.json names, check that it matches the
-# lock, fetch icons, then check and build side by side, and publish to fogroll.catualus.dev.
+# lock, fetch icons and this week's Shrine of Secrets, then check and build side by side, and
+# publish to fogroll.catualus.dev. Also every Tuesday after the shrine changes.
 # Server setup and the secrets this needs are in deploy/README.md.
 #
 #   prepare ──┬── check ──┬── publish
@@ -22,6 +23,11 @@ on:
       - .github/scripts/**
       - .github/workflows/check.yml
       - .github/workflows/sync.yml
+  # The Shrine of Secrets changes on Tuesdays at 15:00 UTC: rebuild with the new one, and again a
+  # few hours later in case upstream hadn't caught up yet.
+  schedule:
+    - cron: "20 15 * * 2"
+    - cron: "30 18 * * 2"
   workflow_dispatch:
 
 permissions:
@@ -97,6 +103,10 @@ jobs:
             echo "::error::The data built now doesn't match data/lock.json, so this deploy would ship data nobody reviewed. Upstream has likely changed since the lock was made: run the Data sync workflow, merge its PR, and the deploy that follows will pass."
             exit 1
           fi
+
+      # Never fails the deploy: without a current shrine the site just leaves it out.
+      - name: Shrine of Secrets
+        run: pnpm shrine
 
       # Misses in perk icons or portraits fail here; other kinds only warn.
       - name: Icons

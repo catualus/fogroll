@@ -3,10 +3,13 @@
  * page) so it can be cached forever and the page itself stays small.
  */
 import { createIndex, type EngineIndex } from "@fogroll/engine";
-import type { Snapshot } from "@fogroll/schema";
+import type { Shrine, Snapshot } from "@fogroll/schema";
 import meta from "./generated/data.json";
 
 export { meta };
+
+/** This week's Shrine of Secrets as of the build (`pnpm shrine`); null when there was none. */
+export const shrine: Shrine | null = (meta as { shrine?: Shrine | null }).shrine ?? null;
 
 const ICON_KINDS = ["perks", "characters", "items", "addons", "offerings", "powers"] as const;
 

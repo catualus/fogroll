@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
+  import { openShrine, perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
   import { onMount, tick } from "svelte";
+  import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
-  import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
+  import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
   import { RollHistory } from "#lib/history.svelte.ts";
   import {
     categoryLabel,
@@ -32,6 +33,8 @@
   let announcement = $state("");
   /** The perk a link pointed at, highlighted once. */
   let target = $state<string | null>(null);
+  /** Perks in this week's shrine, once the page knows it's still open. */
+  let inShrine = $state.raw<ReadonlySet<string>>(new Set());
 
   const role = $derived<Role>(side === "killer" ? "killer" : "survivor");
   const sides = $derived(
@@ -81,10 +84,12 @@
     void sync.start();
     const params = new URLSearchParams(location.search);
     if (params.get("side") === "killer") side = "killer";
+    const open = openShrine(shrine, Date.now());
+    if (open) inShrine = new Set(open.perks.map((p) => p.id));
     siteData().then(
       (loaded) => {
         data = loaded;
-        void showLinkedPerk();
+        showLinkedPerk();
       },
       () => (failed = true),
     );
@@ -92,11 +97,19 @@
   });
 
   /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */
-  async function showLinkedPerk() {
-    const id = decodeURIComponent(location.hash.slice(1)).replace(/^perk-/, "");
-    const perk = location.hash.startsWith("#perk-") ? data?.index.snapshot.perks[id] : undefined;
+  function showLinkedPerk() {
+    if (!location.hash.startsWith("#perk-")) return;
+    void showPerk(decodeURIComponent(location.hash.slice(1)).replace(/^perk-/, ""));
+  }
+
+  /** Opens a perk's side, clears filters that would hide it, and scrolls to it. */
+  async function showPerk(id: string) {
+    const perk = data?.index.snapshot.perks[id];
     if (!perk) return;
+    if (!shown.some((e) => e.perk.id === id) || side !== perk.role) resetFilters();
     side = perk.role;
+    target = null;
+    await tick();
     target = perk.id;
     await tick();
     const element = document.getElementById(perkAnchor(perk.id));
@@ -165,6 +178,12 @@
       />
     </label>
   </div>
+
+  {#if shrine}
+    <div class="mt-8">
+      <ShrinePanel {shrine} {data} onPick={(id) => void showPerk(id)} />
+    </div>
+  {/if}
 
   <div class="mt-6">
     <Tabs {tabs} bind:selected={side} prefix="perks" label="Side" />
@@ -314,6 +333,9 @@
                       ...entry.perk.categories.map((c) => categoryLabel(c).toLowerCase()),
                     ].join(", ")}
                   </p>
+                  {#if inShrine.has(entry.perk.id)}
+                    <p class="mt-1 text-sm text-ink">In the Shrine of Secrets this week.</p>
+                  {/if}
                   {#if banned || entry.disabled}
                     <p class="mt-1 text-sm">
                       {#if banned}<span class="text-stain-text">Banned: never rolled.</span>{/if}

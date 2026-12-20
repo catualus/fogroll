@@ -12,6 +12,7 @@
     "sync": "node packages/sync/src/cli.ts",
     "sync:offline": "node packages/sync/src/cli.ts --offline --force",
     "icons": "node packages/sync/src/icons-cli.ts",
+    "shrine": "node packages/sync/src/shrine-cli.ts",
     "icons:offline": "node packages/sync/src/icons-cli.ts --offline",
     "test": "vitest run",
     "test:watch": "vitest",

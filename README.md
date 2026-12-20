@@ -22,6 +22,7 @@ part of **phase 6, the desktop helper** with its in-game streak overlay.
 pnpm install
 pnpm sync      # download game data and build generated/snapshot.json
 pnpm icons     # download icons and portraits (optional; the site works without them)
+pnpm shrine    # this week's Shrine of Secrets (optional; the site leaves it out without it)
 pnpm check     # type-check, test, and check formatting
 pnpm --filter @fogroll/web dev    # run the randomizer at http://localhost:5173
 ```
@@ -59,6 +60,12 @@ they keep working when the game data changes.
 owner or effect, and show only the perks you can equip, your banned ones, or one type. Ban a perk
 there, or with **Ban** on a rolled perk, which also rolls another in its place. Bans sync with
 everything else and apply in the desktop helper too.
+
+**Shrine of Secrets.** This week's shrine perks, their price in shards and the time left are on the
+home page, at the top of `/perks/` (where shrine perks are also marked) and on the helper's Run
+page. The shrine API doesn't allow browsers to ask it directly, so the deploy fetches it and bakes it
+into the site, and runs again every Tuesday after the shrine changes at 15:00 UTC. Once a week's
+shrine has closed it's hidden until the new one arrives.
 
 `apps/web` is the SvelteKit site, built as static files (`pnpm --filter @fogroll/web build`
 writes `apps/web/build/`). It copies `generated/snapshot.json` into the build with a content hash
@@ -226,11 +233,11 @@ reviewer sees, and a deploy can check it shipped exactly that data.
 
 ## Automation
 
-| Workflow                                | When                 | What it does                                                                                                                                                                                              |
-| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Check](.github/workflows/check.yml)    | Every push and PR    | `pnpm check`, with no game data                                                                                                                                                                           |
-| [Data sync](.github/workflows/sync.yml) | Daily, 05:23 UTC     | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                          |
-| [Deploy](.github/workflows/deploy.yml)  | Every push to `main` | Rebuilds the data the lock names (and stops if it doesn't match) and fetches icons, then runs `pnpm check` and builds side by side, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
+| Workflow                                | When                                                                  | What it does                                                                                                                                                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Check](.github/workflows/check.yml)    | Every push and PR                                                     | `pnpm check`, with no game data                                                                                                                                                                                          |
+| [Data sync](.github/workflows/sync.yml) | Daily, 05:23 UTC                                                      | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                                         |
+| [Deploy](.github/workflows/deploy.yml)  | Every push to `main`, and Tuesdays 15:20 and 18:30 UTC for the shrine | Rebuilds the data the lock names (and stops if it doesn't match) and fetches icons and the shrine, then runs `pnpm check` and builds side by side, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
 
 The server setup, the secrets the deploy needs, and how to roll back are in
 [deploy/README.md](deploy/README.md).

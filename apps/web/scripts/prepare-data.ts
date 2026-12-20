@@ -7,6 +7,7 @@
  * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run.
  * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
  * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot.
+ * Both carry this week's Shrine of Secrets too, when `pnpm shrine` has fetched it.
  *
  * All are gitignored: they hold Behaviour's game data and art.
  *
@@ -17,7 +18,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { IconIndex, Manifest, Snapshot } from "@fogroll/schema";
+import { IconIndex, Manifest, Shrine, Snapshot } from "@fogroll/schema";
 
 const APP = resolve(import.meta.dirname, "..");
 const GENERATED = resolve(APP, "../../generated");
@@ -48,6 +49,7 @@ if (allowMissing && !existsSync(join(GENERATED, "snapshot.json"))) {
       gameVersion: "unknown",
       generatedAt: new Date(0).toISOString(),
       sources: [],
+      shrine: null,
     };
     await writeFile(metaPath, `${JSON.stringify(placeholder, null, 2)}\n`);
   }
@@ -114,12 +116,22 @@ for (const old of await readdir(DATA_DIR)) {
 }
 await writeFile(join(DATA_DIR, file), content);
 
+// This week's shrine, from `pnpm shrine`, if it ran and the shrine is still open. Small, so it
+// rides in the meta rather than a file of its own.
+const shrinePath = join(GENERATED, "shrine.json");
+let shrine: Shrine | null = null;
+if (existsSync(shrinePath)) {
+  const parsed = Shrine.safeParse(await readJson(shrinePath));
+  if (parsed.success && Date.parse(parsed.data.end) > Date.now()) shrine = parsed.data;
+}
+
 await mkdir(META_DIR, { recursive: true });
 const meta = {
   snapshotFile: `data/${file}`,
   gameVersion: manifest.gameVersion,
   generatedAt: manifest.generatedAt,
   sources: iconIndex ? [...manifest.sources, iconIndex.source] : manifest.sources,
+  shrine,
 };
 await writeFile(join(META_DIR, "data.json"), `${JSON.stringify(meta, null, 2)}\n`);
 

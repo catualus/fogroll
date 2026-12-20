@@ -6,7 +6,7 @@
  * name is its content hash; only a new name means new data.
  */
 import { createIndex, type EngineIndex } from "@fogroll/engine";
-import type { Snapshot } from "@fogroll/schema";
+import type { Shrine, Snapshot } from "@fogroll/schema";
 import { loadText, saveText } from "./bridge.ts";
 
 /** During development the helper reads a local preview of the site (pnpm --filter web preview). */
@@ -19,6 +19,19 @@ export interface DataMeta {
   snapshotFile: string;
   gameVersion: string;
   generatedAt: string;
+  /** This week's Shrine of Secrets, as of the site's last build; missing from older sites. */
+  shrine?: Shrine | null;
+}
+
+/** A light shape check: the site validated it when it was built. */
+function isShrine(value: unknown): value is Shrine {
+  const v = value as Partial<Shrine> | null;
+  return (
+    Array.isArray(v?.perks) &&
+    v.perks.every((p) => typeof p?.id === "string" && typeof p.shards === "number") &&
+    typeof v.start === "string" &&
+    typeof v.end === "string"
+  );
 }
 
 export interface GameData {
@@ -40,7 +53,8 @@ function isMeta(value: unknown): value is DataMeta {
     typeof v?.snapshotFile === "string" &&
     /^data\/snapshot\.[0-9a-f]+\.json$/.test(v.snapshotFile) &&
     typeof v.gameVersion === "string" &&
-    typeof v.generatedAt === "string"
+    typeof v.generatedAt === "string" &&
+    (v.shrine === undefined || v.shrine === null || isShrine(v.shrine))
   );
 }
 
@@ -69,7 +83,13 @@ async function fetchLive(cache: Cache | null): Promise<GameData> {
   if (!response.ok) throw new Error(`The site answered HTTP ${response.status}.`);
   const meta: unknown = await response.json();
   if (!isMeta(meta)) throw new Error("The site's data pointer isn't in the expected format.");
-  if (cache?.meta.snapshotFile === meta.snapshotFile) return build(meta, cache.snapshot, "live");
+  if (cache?.meta.snapshotFile === meta.snapshotFile) {
+    // Same game data; the shrine may still be new, so keep the saved copy's up to date.
+    if (JSON.stringify(cache.meta) !== JSON.stringify(meta)) {
+      await saveText("data-cache.json", JSON.stringify({ ...cache, meta } satisfies Cache));
+    }
+    return build(meta, cache.snapshot, "live");
+  }
   const snapshot = await fetch(`${SITE}/${meta.snapshotFile}`);
   if (!snapshot.ok) throw new Error(`The site answered HTTP ${snapshot.status} for the data.`);
   const text = await snapshot.text();

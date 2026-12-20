@@ -204,3 +204,19 @@ export const IconIndex = z.object({
   source: z.object({ name: z.string(), url: z.string() }),
 });
 export type IconIndex = z.infer<typeof IconIndex>;
+
+/**
+ * generated/shrine.json, written by `pnpm shrine`: this week's Shrine of Secrets. Kept apart
+ * from the snapshot (and its lock) because it changes every week.
+ */
+export const Shrine = z.object({
+  /** The perks on sale, by perk id, with their price in Iridescent Shards. */
+  perks: z
+    .array(z.object({ id: Id, shards: z.number().int().nonnegative() }))
+    .min(1)
+    .max(4),
+  /** ISO times the shrine opened and closes. */
+  start: z.iso.datetime(),
+  end: z.iso.datetime(),
+});
+export type Shrine = z.infer<typeof Shrine>;

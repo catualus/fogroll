@@ -4,6 +4,7 @@
   import LoadoutHero from "../LoadoutHero.svelte";
   import RecentResults from "../RecentResults.svelte";
   import ResultEntry from "../ResultEntry.svelte";
+  import ShrineCard from "../ShrineCard.svelte";
   import StreakTally from "../StreakTally.svelte";
 
   let { helper, onhistory }: { helper: Helper; onhistory: () => void } = $props();
@@ -77,6 +78,7 @@
       <div class="flex flex-col gap-5">
         <StreakTally {helper} />
         <RecentResults {helper} onall={onhistory} />
+        <ShrineCard {helper} />
       </div>
     </div>
   </div>

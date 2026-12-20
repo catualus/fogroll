@@ -6,8 +6,9 @@
   import CharacterGrid from "#lib/components/CharacterGrid.svelte";
   import Embers from "#lib/components/Embers.svelte";
   import Portrait from "#lib/components/Portrait.svelte";
+  import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
-  import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
+  import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
   import { matches, roster, type RosterEntry } from "#lib/roster.ts";
 
   let data = $state.raw<SiteData | null>(null);
@@ -217,6 +218,12 @@
     {/each}
   </ul>
 </section>
+
+{#if shrine}
+  <div class="mx-auto max-w-6xl px-5 pb-8 sm:px-8">
+    <ShrinePanel {shrine} {data} />
+  </div>
+{/if}
 
 <section
   id="roster"
