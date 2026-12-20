@@ -468,7 +468,7 @@ Option A remains the fallback if the project outgrows the box or you want it ind
 |---|---|
 | Components | **Web randomizer + desktop helper with in-game overlay** (primary) + OBS source for streamers (secondary). **No Discord bot.** |
 | Overlay | Seen by the player **on their own screen while playing**, with no OBS needed. A separate always-on-top, click-through window that never touches the game. |
-| Audience | **Public community project**: credits, "not affiliated with Behaviour" disclaimer, no monetization except ads; licensed characters shown **by name with a generic portrait**. |
+| Audience | **Public community project**: credits, "not affiliated with Behaviour" disclaimer, no monetization except ads; licensed characters shown **with their portraits and a credit to their owners** (decided December 2026; one build switch hides them). |
 | Platforms | All major PC stores (Steam, Epic, Microsoft Store); manual input is the core tracking path |
 | Web framework | **SvelteKit 3 + Svelte 5, TypeScript** |
 | Desktop framework | Tauri v2 (recommended; see §9.6 for the Electron comparison) |
@@ -502,7 +502,7 @@ The MIT license covers **only the project's own code**. Everything else is kept 
 | Game data (names, descriptions, numbers) | © Behaviour Interactive; fetched from dbd.tricky.lol | Generated snapshot, **not committed under MIT**; built by the sync job |
 | Icons and portraits | © Behaviour Interactive, used under its fan-content guidelines; files hosted by deadbydaylight.wiki.gg | Generated and deployed, never committed to the repo |
 | Any wiki text reused, e.g. in overrides | CC BY-NC-SA 3.0 (wiki.gg site license); keep to a minimum, attribute, non-commercial | `overrides.json`, with attribution |
-| Licensed characters (Freddy, Ghost Face, etc.) | Third-party IP, excluded by Behaviour's guidelines | Shown by name with a generic portrait |
+| Licensed characters (Freddy, Ghost Face, etc.) | Third-party IP, outside Behaviour's guidelines | Portraits shown with a credit in the footer (decided December 2026); `SHOW_LICENSED_PORTRAITS` hides them |
 | Perk, power and add-on icons from licensed chapters | Behaviour-drawn UI art | Shown like any other icon (decided December 2026 for perks; powers and add-ons follow the same rule) |
 
 Required in the footer, README and helper's About screen: *"Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour Interactive. Dead by Daylight and all related names and art are trademarks or copyrights of Behaviour Interactive Inc."* Plus credits to dbd.tricky.lol and deadbydaylight.wiki.gg.

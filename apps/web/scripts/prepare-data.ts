@@ -67,7 +67,26 @@ if (existsSync(iconIndexPath)) {
   iconIndex = parsed.data;
 }
 const ICON_KINDS = ["perks", "characters", "items", "addons", "offerings", "powers"] as const;
-const icons = Object.fromEntries(ICON_KINDS.map((kind) => [kind, iconIndex?.[kind] ?? {}]));
+/**
+ * Licensed characters (Michael Myers, Ghost Face, Leon, ...) belong to other companies, not
+ * Behaviour, so their portraits fall outside Behaviour's fan-content rules. Shown, with a credit
+ * in the footer; set to false to give them a silhouette again if a rights holder asks.
+ */
+const SHOW_LICENSED_PORTRAITS = true;
+const licensed = new Set(
+  Object.values(snapshot.characters)
+    .filter((character) => character.licensed)
+    .map((character) => character.id),
+);
+const icons = Object.fromEntries(
+  ICON_KINDS.map((kind) => {
+    const files = { ...iconIndex?.[kind] };
+    if (kind === "characters" && !SHOW_LICENSED_PORTRAITS) {
+      for (const id of licensed) delete files[id];
+    }
+    return [kind, files];
+  }),
+);
 
 await mkdir(ICON_DIR, { recursive: true });
 const iconFiles = new Set(Object.values(icons).flatMap((files) => Object.values(files)));

@@ -18,6 +18,20 @@ export interface SiteData {
   icons: Icons;
 }
 
+let loaded: Promise<SiteData> | undefined;
+
+/**
+ * The site's data, fetched once per visit: moving between the landing page and the roller
+ * reuses it. A failed load isn't kept, so trying again fetches again.
+ */
+export function siteData(): Promise<SiteData> {
+  loaded ??= loadData().catch((error: unknown) => {
+    loaded = undefined;
+    throw error;
+  });
+  return loaded;
+}
+
 export async function loadData(fetchImpl: typeof fetch = fetch): Promise<SiteData> {
   const response = await fetchImpl(`/${meta.snapshotFile}`);
   if (!response.ok) throw new Error(`Couldn't load game data (HTTP ${response.status}).`);

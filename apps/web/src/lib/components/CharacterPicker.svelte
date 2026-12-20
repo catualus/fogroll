@@ -1,0 +1,118 @@
+<script lang="ts">
+  import type { Role, Snapshot } from "@fogroll/schema";
+  import type { Icons } from "../data.ts";
+  import { matches, roster } from "../roster.ts";
+  import CharacterGrid from "./CharacterGrid.svelte";
+  import Tabs from "./Tabs.svelte";
+
+  interface Props {
+    snapshot: Snapshot;
+    icons: Icons;
+    /** The character on screen now, marked in the grid. */
+    current: string | null;
+    /** Choose this character and roll the rest. */
+    onPick: (characterId: string) => void;
+    /** Let the randomizer choose again. */
+    onRandom: () => void;
+  }
+
+  let { snapshot, icons, current, onPick, onRandom }: Props = $props();
+
+  let dialog: HTMLDialogElement | undefined = $state();
+  let side = $state<string>("survivor");
+  let query = $state("");
+
+  export function open(role?: Role) {
+    if (role) side = role;
+    query = "";
+    dialog?.showModal();
+  }
+
+  const sides = $derived({
+    survivor: roster(snapshot, "survivor"),
+    killer: roster(snapshot, "killer"),
+  });
+  const tabs = $derived([
+    { id: "survivor", label: "Survivors", count: String(sides.survivor.length) },
+    { id: "killer", label: "Killers", count: String(sides.killer.length) },
+  ]);
+  const shown = $derived(
+    sides[side === "killer" ? "killer" : "survivor"].filter((e) => matches(e, query)),
+  );
+</script>
+
+<!-- A click on the dimmed backdrop (the dialog itself, outside its content) closes it. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog
+  bind:this={dialog}
+  onclick={(event) => {
+    if (event.target === dialog) dialog?.close();
+  }}
+  class="panel m-0 ml-auto h-dvh max-h-dvh w-[min(44rem,100vw)] max-w-none border-l border-rule bg-paper p-0 text-ink"
+  aria-labelledby="picker-title"
+>
+  <div class="flex h-full flex-col">
+    <div class="flex items-start justify-between gap-4 px-6 pt-5 pb-3">
+      <div>
+        <h2 id="picker-title" class="font-display text-3xl font-semibold">Choose a character</h2>
+        <p class="text-sm text-quiet">
+          The perks, item, add-ons and offering are rolled for them. Any character, owned or not.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="shrink-0 rounded-md border border-rule px-4 py-1 font-display text-lg text-ink transition-[border-color,transform] duration-150 ease-out hover:border-quiet active:scale-[0.97]"
+        onclick={() => dialog?.close()}
+      >
+        Close
+      </button>
+    </div>
+
+    <div class="px-6">
+      <Tabs {tabs} bind:selected={side} prefix="picker" label="Side" />
+    </div>
+
+    <div
+      class="flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+      role="tabpanel"
+      id="picker-panel-{side}"
+      aria-labelledby="picker-tab-{side}"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="min-w-0 flex-1">
+          <span class="sr-only">Find a {side}</span>
+          <input
+            type="search"
+            bind:value={query}
+            placeholder="Find by name or chapter"
+            class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
+          />
+        </label>
+        <button
+          type="button"
+          class="rounded-md border border-rule px-3 py-1.5 font-display text-base text-quiet transition-colors hover:border-quiet hover:text-ink"
+          onclick={() => {
+            dialog?.close();
+            onRandom();
+          }}
+        >
+          Surprise me
+        </button>
+      </div>
+      <div class="mt-4">
+        <CharacterGrid
+          entries={shown}
+          {icons}
+          mode={{
+            kind: "pick",
+            current,
+            onPick: (e) => {
+              dialog?.close();
+              onPick(e.character.id);
+            },
+          }}
+        />
+      </div>
+    </div>
+  </div>
+</dialog>

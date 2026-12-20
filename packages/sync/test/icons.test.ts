@@ -228,7 +228,6 @@ describe("buildIconReport", () => {
     const missingPerk = request("perks", "Nope");
     const report = buildIconReport({
       requests: [request("perks", "Ok"), missingPerk, missingAddon, request("items", "Kit")],
-      licensedSkipped: 1,
       missing: [
         { request: missingAddon, status: "missing" },
         { request: missingPerk, status: "missing" },

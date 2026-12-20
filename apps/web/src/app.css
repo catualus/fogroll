@@ -1,57 +1,53 @@
 @import "tailwindcss";
 @import "@fontsource/barlow-condensed/500.css";
 @import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
 @import "@fontsource/spectral/400.css";
 @import "@fontsource/spectral/400-italic.css";
 @import "@fontsource/spectral/600.css";
 
 /*
- * Fog by day, fog by night. Five roles, two palettes:
- *   paper   the fog the page sits in       raised  slightly lifted surfaces
- *   ink     text, iron                      quiet   secondary text (lichen)
- *   rule    hairlines, decorative only      accent  oxblood: locks and the main action only
- * Every text pair meets WCAG AA (4.5:1) in both palettes.
+ * Fog and lantern. A trial happens at night in the fog, lit by two lights: the survivors'
+ * lantern (warm amber, the main action) and the killer's red stain (killer-side accents only).
+ *
+ *   paper   the night the page sits in        raised  fog banks: panels and cards
+ *   lifted  fog in front: hover, inputs        rule    hairlines, decorative only
+ *   ink     bone-white text                    quiet   mist: secondary text
+ *   accent  the lantern: Roll, focus, locks    stain   the killer's light
+ *
+ * Every text colour meets WCAG AA (4.5:1) on paper, raised and lifted.
  */
 :root {
-  color-scheme: light dark;
-  --paper: #dcdfda;
-  --raised: #edefeb;
-  --ink: #262a29;
-  --quiet: #545c58;
-  --rule: #b9beb8;
-  --accent: #7d1f1e;
-  --accent-hover: #631716;
-  --on-accent: #ffffff;
+  color-scheme: dark;
+  --paper: #0e1316;
+  --raised: #151c20;
+  --lifted: #1d262b;
+  --rule: #2c373d;
+  --ink: #e8e3d8;
+  --quiet: #9aa9af;
+  --accent: #f2a541;
+  --accent-hover: #f8bb66;
+  --on-accent: #1b1204;
+  --stain: #e0564b;
+  /* The flash when a rolled slot slams into place: the bloodweb's red. */
+  --blood: #c41e2a;
   /* The diamond tile behind perk icons (pale line art), and its rim. */
-  --tile: #262a29;
-  --tile-rim: #262a29;
+  --tile: #1b2428;
+  --tile-rim: #3d4b52;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #171c1e;
-    --raised: #20272a;
-    --ink: #dde2de;
-    --quiet: #98a29d;
-    --rule: #384247;
-    --accent: #de716a;
-    --accent-hover: #e8867f;
-    --on-accent: #171c1e;
-    --tile: #2e383c;
-    --tile-rim: #4a565b;
-  }
 }
 
 @theme inline {
   --color-paper: var(--paper);
   --color-raised: var(--raised);
+  --color-lifted: var(--lifted);
   --color-ink: var(--ink);
   --color-quiet: var(--quiet);
   --color-rule: var(--rule);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
+  --color-stain: var(--stain);
   --color-tile: var(--tile);
   --color-tile-rim: var(--tile-rim);
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
@@ -67,6 +63,19 @@
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
+  }
+
+  /*
+   * The fog: two cold banks low on the page and a faint glow at the top, fixed so content drifts
+   * through them as it scrolls.
+   */
+  body {
+    background:
+      radial-gradient(60rem 26rem at 15% 105%, rgb(120 145 155 / 0.1), transparent 70%),
+      radial-gradient(50rem 22rem at 90% 95%, rgb(120 145 155 / 0.08), transparent 70%),
+      radial-gradient(70rem 30rem at 50% -10%, rgb(150 170 178 / 0.07), transparent 70%),
+      var(--paper);
+    background-attachment: fixed;
   }
 
   /* Phones have a Roll bar pinned to the bottom; keep focused elements scrolled clear of it. */
@@ -85,6 +94,10 @@
   h2,
   h3 {
     text-wrap: balance;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 35%, transparent);
   }
 }
 
@@ -108,34 +121,281 @@
 }
 
 /*
- * Item, add-on and offering tiles take a muted tint of the game's rarity colours (brown, yellow,
- * green, purple, red), mixed into the dark tile so the pale art keeps its contrast. The rarity is
- * also written out beside the tile, so the colour is only a cue.
+ * Game-style tiles. Like the bloodweb: the rarity colour (brown, yellow, green, purple, red) glows
+ * from the centre and darkens to the edge, with a bevelled rim (light top-left, dark bottom-right)
+ * and a grain over it. Perks are drawn at tier III, purple, as a maxed build would be. The rarity is
+ * also written out beside every tile, so the colour is only a cue.
  */
-.rarity-tile {
-  --rarity-tint: color-mix(in oklab, var(--rarity, var(--tile)) 40%, var(--tile));
-  background-color: var(--rarity-tint);
-  fill: var(--rarity-tint);
-}
 [data-rarity="common"] {
-  --rarity: #7a5634;
+  --rarity: #8a5a2e;
 }
 [data-rarity="uncommon"] {
-  --rarity: #a8962c;
+  --rarity: #b89a24;
 }
 [data-rarity="rare"] {
-  --rarity: #3d7d3f;
+  --rarity: #2f8a3c;
 }
 [data-rarity="veryrare"] {
-  --rarity: #7a3d9e;
+  --rarity: #7d3fb8;
 }
 [data-rarity="visceral"] {
-  --rarity: #b0234f;
+  --rarity: #c21f4f;
+}
+[data-rarity="none"] {
+  --rarity: #4a5a62;
+}
+
+/* A fine grain, tileable: SVG noise, so no image file. */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+.tile-frame {
+  --tint: var(--rarity, var(--tile));
+  position: absolute;
+  background:
+    var(--grain),
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in oklab, var(--tint) 78%, #0b0e10),
+      color-mix(in oklab, var(--tint) 30%, #07090a) 78%
+    );
+  background-blend-mode: soft-light, normal;
+  box-shadow:
+    inset 1.5px 1.5px 0 rgb(255 255 255 / 0.2),
+    inset -1.5px -1.5px 0 rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(0 0 0 / 0.75),
+    0 0 0 2px color-mix(in oklab, var(--tint) 55%, #9aa9af);
 }
 
 /*
- * The one motion on the page: a slot that changes clears out of the fog. It says which slots a
- * roll changed (locked slots stay still). Short, because people roll many times in a row.
+ * The light behind a character: the lantern for survivors, the red stain for killers. A soft
+ * radial glow that the portrait (a bust on transparency) stands in front of.
+ */
+.light-survivor {
+  --light: var(--accent);
+}
+.light-killer {
+  --light: var(--stain);
+}
+.glow {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--light, var(--accent)) 30%, transparent),
+    color-mix(in oklab, var(--light, var(--accent)) 8%, transparent) 60%,
+    transparent
+  );
+}
+
+/*
+ * The terror radius: a killer's light beats like a heart (lub-dub, then rest), racing while a
+ * roll is landing. A survivor's light is a campfire: an uneven flicker.
+ */
+@keyframes heartbeat {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  8% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  16% {
+    opacity: 0.8;
+    transform: scale(1.01);
+  }
+  26% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+  45% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+}
+.heartbeat {
+  animation: heartbeat var(--beat, 1.15s) ease-out infinite;
+}
+.heartbeat.racing {
+  --beat: 0.43s;
+}
+
+@keyframes flicker {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  9% {
+    opacity: 0.78;
+  }
+  14% {
+    opacity: 0.96;
+  }
+  31% {
+    opacity: 0.84;
+  }
+  38% {
+    opacity: 1;
+  }
+  57% {
+    opacity: 0.8;
+  }
+  64% {
+    opacity: 0.93;
+  }
+  83% {
+    opacity: 0.86;
+  }
+}
+.flicker {
+  animation: flicker 3.4s steps(18, jump-none) infinite;
+}
+
+/* Embers rising out of the light. Each one sets its own --x, --dx, --s, --t and --d. */
+@keyframes ember {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(1);
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), -15rem) scale(0.4);
+  }
+}
+.ember {
+  position: absolute;
+  bottom: 12%;
+  left: var(--x);
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--light, var(--accent)) 70%, #fff3d6);
+  box-shadow: 0 0 6px 1px color-mix(in oklab, var(--light, var(--accent)) 80%, transparent);
+  animation: ember var(--t) linear var(--d) infinite;
+}
+
+/* Crows scattering off the stage when a roll starts. Each sets --dx, --dy, --r and --d. */
+@keyframes crow-fly {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.7);
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(1.15);
+  }
+}
+@keyframes flap {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(-0.55);
+  }
+}
+.crow {
+  animation: crow-fly 1.5s cubic-bezier(0.4, 0, 0.7, 0.4) var(--d) both;
+}
+.crow .wing {
+  transform-box: view-box;
+  transform-origin: 18px 12px;
+  animation: flap 0.16s ease-in-out infinite alternate;
+}
+
+/*
+ * The slot spin. While a slot spins, each new face drops in from above with a little blur, like a
+ * reel. When it lands it slams in (overshoot, then settle) behind a flash of blood red.
+ */
+@keyframes reel {
+  from {
+    transform: translateY(-28%);
+    filter: blur(2px);
+    opacity: 0.6;
+  }
+}
+.reel {
+  animation: reel 70ms linear both;
+}
+@keyframes slam {
+  0% {
+    transform: scale(1.2);
+    filter: brightness(1.7);
+  }
+  45% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
+}
+.slam {
+  animation: slam 280ms var(--ease-out) both;
+}
+@keyframes flash {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+/* A ring of red that bursts outward from the slot, leaving what landed clear to see. */
+.flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    transparent 52%,
+    var(--blood) 74%,
+    color-mix(in oklab, var(--blood) 40%, transparent) 86%,
+    transparent
+  );
+}
+.slam > .flash,
+.slam ~ .flash {
+  animation: flash 460ms ease-out both;
+}
+
+/* Text waits in the fog while its slot spins, then clears when the slot lands. */
+.veil {
+  transition:
+    opacity 220ms var(--ease-out),
+    filter 220ms var(--ease-out);
+}
+.veil.veiled {
+  opacity: 0;
+  filter: blur(6px);
+  transition-duration: 0s;
+}
+
+/* Portraits fade into the fog at their feet. */
+.fade-feet {
+  mask-image: linear-gradient(to bottom, black 70%, transparent);
+}
+
+/*
+ * Motion. A single re-roll clears its slot out of the fog; a full roll is the reveal: the
+ * character rises out of the fog and the perks turn face-up one after another. Both are short,
+ * because people roll many times in a row, and a new roll simply starts over.
  */
 @keyframes fog-clear {
   from {
@@ -148,56 +408,131 @@
   animation-delay: var(--delay, 0ms);
 }
 
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(6px);
+  }
+}
+.rise {
+  animation: rise 380ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes turn-up {
+  from {
+    opacity: 0;
+    transform: perspective(700px) rotateY(-55deg) translateX(-8px);
+  }
+}
+.turn-up {
+  animation: turn-up 340ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+  transform-origin: left center;
+}
+
+/*
+ * The living fog, behind every page: wide banks of SVG noise (tileable, so they loop without a
+ * seam) rolling slowly sideways, the near bank thicker toward the ground. Each layer is one
+ * texture moved with transform only, so it costs the compositor, not the page.
+ */
+.fog-bank {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(100% + var(--tile-w));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='520'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0035 0.009' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.66 0 0 0 0 0.73 0 0 0 0 0.76 0 0 0 1.6 -0.62'/%3E%3C/filter%3E%3Crect width='900' height='520' filter='url(%23f)'/%3E%3C/svg%3E");
+  background-size: var(--tile-w) auto;
+  background-repeat: repeat;
+  animation: fog-roll var(--roll) linear infinite;
+  will-change: transform;
+}
+@keyframes fog-roll {
+  to {
+    transform: translateX(calc(var(--tile-w) * -1));
+  }
+}
+.fog-far {
+  --tile-w: 900px;
+  --roll: 140s;
+  opacity: 0.22;
+  mask-image: linear-gradient(to bottom, transparent, black 30%, black);
+}
+.fog-near {
+  --tile-w: 1400px;
+  --roll: 80s;
+  opacity: 0.3;
+  animation-direction: reverse;
+  mask-image: linear-gradient(to bottom, transparent 35%, black 85%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   @keyframes fog-fade {
     from {
       opacity: 0;
     }
   }
-  .fog-clear {
+  .fog-clear,
+  .rise,
+  .turn-up {
     animation: fog-fade 150ms ease both;
     animation-delay: 0ms;
   }
-}
-
-/* Settings dialog: fades and settles in, leaves faster than it came. */
-dialog.sheet {
-  opacity: 1;
-  transform: scale(1);
-  transition:
-    opacity 140ms ease,
-    transform 140ms var(--ease-out),
-    overlay 140ms allow-discrete,
-    display 140ms allow-discrete;
-}
-dialog.sheet[open] {
-  transition-duration: 220ms;
-}
-dialog.sheet:not([open]) {
-  opacity: 0;
-  transform: scale(0.97);
-}
-@starting-style {
-  dialog.sheet[open] {
-    opacity: 0;
-    transform: scale(0.97);
+  .fog-bank,
+  .heartbeat,
+  .flicker,
+  .slam,
+  .reel {
+    animation: none;
+  }
+  .ember,
+  .crow,
+  .flash {
+    display: none;
   }
 }
-dialog.sheet::backdrop {
-  background: rgb(10 12 13 / 0.55);
+
+/* Side panels (settings, character picker): slide in from the right, leave faster. */
+dialog.panel {
+  translate: 0 0;
   transition:
-    opacity 220ms ease,
-    overlay 220ms allow-discrete,
-    display 220ms allow-discrete;
+    translate 160ms var(--ease-out),
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
+}
+dialog.panel[open] {
+  transition-duration: 260ms;
+}
+dialog.panel:not([open]) {
+  translate: 100% 0;
 }
 @starting-style {
-  dialog.sheet[open]::backdrop {
+  dialog.panel[open] {
+    translate: 100% 0;
+  }
+}
+dialog.panel::backdrop {
+  background: rgb(6 8 9 / 0.72);
+  backdrop-filter: blur(3px);
+  transition:
+    opacity 260ms ease,
+    overlay 260ms allow-discrete,
+    display 260ms allow-discrete;
+}
+@starting-style {
+  dialog.panel[open]::backdrop {
     opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  dialog.sheet,
-  dialog.sheet:not([open]) {
-    transform: none;
+  dialog.panel,
+  dialog.panel:not([open]) {
+    translate: 0 0;
+  }
+  @starting-style {
+    dialog.panel[open] {
+      translate: 0 0;
+    }
   }
 }

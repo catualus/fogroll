@@ -6,8 +6,8 @@
  *               dry run that lists what would be missing
  *
  * Writes generated/icons/<hash>.webp, generated/icons/index.json (id → file, per kind) and
- * generated/icons-report.md. Licensed characters get no portrait (Behaviour's fan-content
- * guidelines exclude third-party IP), so they are skipped.
+ * generated/icons-report.md. Licensed characters' portraits are fetched too; the site build
+ * decides whether to show them (SHOW_LICENSED_PORTRAITS in apps/web/scripts/prepare-data.ts).
  *
  * Polite to the wiki: a few article pages to learn the file names (its robots.txt disallows the
  * API), then a few images at a time with a pause on each connection, only for files that are new
@@ -275,7 +275,6 @@ async function main(): Promise<number> {
   const missing = resolutions.filter((r) => r.status === "missing");
   const report = buildIconReport({
     requests,
-    licensedSkipped: Object.values(snapshot.characters).filter((c) => c.licensed).length,
     missing,
     failed,
     downloads,
@@ -294,7 +293,11 @@ async function main(): Promise<number> {
   return required === 0 ? 0 : 1;
 }
 
-/** Everything that should have an icon. Licensed characters are left out: no portrait for them. */
+/**
+ * Everything that should have an icon, licensed characters included. Whether the site shows
+ * their portraits is decided when it's built (SHOW_LICENSED_PORTRAITS in
+ * apps/web/scripts/prepare-data.ts).
+ */
 export function iconRequests(snapshot: Snapshot): IconRequest[] {
   const entry = (kind: IconKind, id: string, name: string, asset: string | null) => ({
     kind,
@@ -304,9 +307,9 @@ export function iconRequests(snapshot: Snapshot): IconRequest[] {
   });
   return [
     ...Object.values(snapshot.perks).map((p) => entry("perks", p.id, p.name, p.iconAsset)),
-    ...Object.values(snapshot.characters)
-      .filter((c) => !c.licensed)
-      .map((c) => entry("characters", c.id, c.name, c.portraitAsset)),
+    ...Object.values(snapshot.characters).map((c) =>
+      entry("characters", c.id, c.name, c.portraitAsset),
+    ),
     ...Object.values(snapshot.items).map((i) => entry("items", i.id, i.name, i.iconAsset)),
     ...Object.values(snapshot.addons).map((a) => ({
       ...entry("addons", a.id, a.name, a.iconAsset),
@@ -319,7 +322,6 @@ export function iconRequests(snapshot: Snapshot): IconRequest[] {
 
 export function buildIconReport(input: {
   requests: readonly IconRequest[];
-  licensedSkipped: number;
   missing: IconResolution[];
   failed: { resolution: IconResolution; reason: string }[];
   downloads: number;
@@ -342,7 +344,6 @@ export function buildIconReport(input: {
     "| --- | --- |",
     ...rows,
     "",
-    `- **Licensed characters skipped:** ${input.licensedSkipped} (shown with a generic portrait)`,
     `- **Downloaded this run:** ${input.downloads}`,
     `- **Files written:** ${input.written}`,
     "",

@@ -1,0 +1,308 @@
+<script lang="ts">
+  import type { ExtraFilters, PerkPool } from "@fogroll/engine";
+  import type { Role, Snapshot } from "@fogroll/schema";
+  import { iconUrl, type Icons } from "../data.ts";
+  import { chapters, matches, roster } from "../roster.ts";
+  import type { Settings } from "../settings.svelte.ts";
+  import CharacterGrid from "./CharacterGrid.svelte";
+  import Portrait from "./Portrait.svelte";
+  import Tabs from "./Tabs.svelte";
+
+  interface Props {
+    snapshot: Snapshot;
+    icons: Icons;
+    settings: Settings;
+    onClose: () => void;
+  }
+
+  let { snapshot, icons, settings, onClose }: Props = $props();
+
+  let dialog: HTMLDialogElement | undefined = $state();
+  let tab = $state("rolling");
+  let query = $state("");
+
+  export function open(at?: "rolling" | Role) {
+    if (at) tab = at;
+    dialog?.showModal();
+  }
+
+  const allIds = $derived(Object.keys(snapshot.characters));
+  const sides = $derived({
+    survivor: roster(snapshot, "survivor"),
+    killer: roster(snapshot, "killer"),
+  });
+  const chapterList = $derived(chapters(snapshot));
+
+  function ownedOf(role: Role) {
+    const all = sides[role];
+    return { owned: all.filter((e) => settings.isOwned(e.character.id)).length, total: all.length };
+  }
+  const counts = $derived({ survivor: ownedOf("survivor"), killer: ownedOf("killer") });
+
+  const tabs = $derived([
+    { id: "rolling", label: "Rolling" },
+    {
+      id: "survivor",
+      label: "Survivors",
+      count: `${counts.survivor.owned}/${counts.survivor.total}`,
+    },
+    { id: "killer", label: "Killers", count: `${counts.killer.owned}/${counts.killer.total}` },
+    { id: "chapters", label: "Chapters" },
+  ]);
+
+  function setIndeterminate(value: boolean) {
+    return (node: HTMLInputElement) => {
+      node.indeterminate = value;
+    };
+  }
+
+  const pools: { value: PerkPool; label: string; hint: string }[] = [
+    { value: "all", label: "Every perk", hint: "Any perk in the game, owned or not." },
+    {
+      value: "owned",
+      label: "Only perks you can equip",
+      hint: "Perks of the characters you own, plus the general perks.",
+    },
+  ];
+
+  const filterOptions: { key: keyof ExtraFilters; label: string; hint: string }[] = [
+    {
+      key: "bloodwebOnly",
+      label: "Only bloodweb items",
+      hint: "Leave out event items you can't normally get.",
+    },
+    {
+      key: "allowNoItem",
+      label: "Sometimes no item",
+      hint: "Survivors can roll going in empty-handed, about as often as any one item.",
+    },
+    {
+      key: "skipRetired",
+      label: "Skip retired offerings",
+      hint: "Leave out offerings that are no longer in the game.",
+    },
+  ];
+
+  const smallButton =
+    "rounded-md border border-rule px-2.5 py-1 font-display text-base text-quiet transition-colors hover:border-quiet hover:text-ink";
+</script>
+
+<!-- A click on the dimmed backdrop (the dialog itself, outside its content) closes it. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog
+  bind:this={dialog}
+  onclose={onClose}
+  onclick={(event) => {
+    if (event.target === dialog) dialog?.close();
+  }}
+  class="panel m-0 ml-auto h-dvh max-h-dvh w-[min(44rem,100vw)] max-w-none border-l border-rule bg-paper p-0 text-ink"
+  aria-labelledby="settings-title"
+>
+  <div class="flex h-full flex-col">
+    <div class="flex items-center justify-between gap-4 px-6 pt-5 pb-3">
+      <h2 id="settings-title" class="font-display text-3xl font-semibold">Settings</h2>
+      <button
+        type="button"
+        class="rounded-md bg-ink px-4 py-1 font-display text-lg text-paper transition-transform duration-150 ease-out active:scale-[0.97]"
+        onclick={() => dialog?.close()}
+      >
+        Done
+      </button>
+    </div>
+
+    <div class="px-6">
+      <Tabs {tabs} bind:selected={tab} prefix="settings" label="Settings sections" />
+    </div>
+
+    <div class="flex-1 overflow-y-auto overscroll-contain px-6 py-6">
+      {#if tab === "rolling"}
+        <div
+          role="tabpanel"
+          id="settings-panel-rolling"
+          aria-labelledby="settings-tab-rolling"
+          class="space-y-8"
+        >
+          <fieldset>
+            <legend class="font-display text-xl font-semibold">Perks to roll</legend>
+            <div class="mt-3 grid gap-2 sm:grid-cols-2">
+              {#each pools as pool (pool.value)}
+                {const selected = $derived(settings.perkPool === pool.value)}
+                <label
+                  class={[
+                    "cursor-pointer rounded-md border-2 px-4 py-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+                    selected ? "border-accent bg-raised" : "border-rule hover:border-quiet",
+                  ]}
+                >
+                  <input
+                    type="radio"
+                    name="perk-pool"
+                    class="sr-only"
+                    value={pool.value}
+                    checked={selected}
+                    aria-labelledby="pool-{pool.value}"
+                    aria-describedby="pool-{pool.value}-hint"
+                    onchange={() => settings.setPerkPool(pool.value)}
+                  />
+                  <span id="pool-{pool.value}" class="block font-display text-lg font-semibold">
+                    {pool.label}
+                  </span>
+                  <span id="pool-{pool.value}-hint" class="block text-sm text-quiet">
+                    {pool.hint}
+                  </span>
+                </label>
+              {/each}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="font-display text-xl font-semibold">Items and offerings</legend>
+            <div class="mt-2 space-y-1">
+              {#each filterOptions as option (option.key)}
+                <label class="flex cursor-pointer items-baseline gap-2.5 py-1">
+                  <input
+                    type="checkbox"
+                    class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                    checked={settings.filters[option.key]}
+                    aria-labelledby="filter-{option.key}"
+                    aria-describedby="filter-{option.key}-hint"
+                    onchange={(event) =>
+                      settings.setFilter(option.key, event.currentTarget.checked)}
+                  />
+                  <span>
+                    <span id="filter-{option.key}" class="font-display text-lg font-semibold">
+                      {option.label}
+                    </span>
+                    <span id="filter-{option.key}-hint" class="block text-sm text-quiet">
+                      {option.hint}
+                    </span>
+                  </span>
+                </label>
+              {/each}
+            </div>
+          </fieldset>
+
+          <section aria-labelledby="owned-summary-title">
+            <h3 id="owned-summary-title" class="font-display text-xl font-semibold">
+              Characters you own
+            </h3>
+            <p class="mt-1 text-sm text-quiet">
+              The randomizer only picks characters you own: {counts.survivor.owned} of
+              {counts.survivor.total} survivors and {counts.killer.owned} of {counts.killer.total} killers.
+              Change them in the Survivors, Killers or Chapters tab.
+            </p>
+          </section>
+        </div>
+      {:else if tab === "survivor" || tab === "killer"}
+        {const role = $derived(tab)}
+        {const ids = $derived(sides[role].map((e) => e.character.id))}
+        {const shown = $derived(sides[role].filter((e) => matches(e, query)))}
+        <div role="tabpanel" id="settings-panel-{role}" aria-labelledby="settings-tab-{role}">
+          <p class="text-sm text-quiet">
+            Tap a portrait to mark it owned or not. The randomizer only picks characters you own.
+          </p>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <label class="min-w-0 flex-1">
+              <span class="sr-only">Find a {role}</span>
+              <input
+                type="search"
+                bind:value={query}
+                placeholder="Find by name or chapter"
+                class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
+              />
+            </label>
+            <button
+              type="button"
+              class={smallButton}
+              onclick={() => settings.setOwned(ids, true, allIds)}
+            >
+              Own all
+            </button>
+            <button
+              type="button"
+              class={smallButton}
+              onclick={() => settings.setOwned(ids, false, allIds)}
+            >
+              Own none
+            </button>
+          </div>
+          <div class="mt-4">
+            <CharacterGrid
+              entries={shown}
+              {icons}
+              mode={{
+                kind: "toggle",
+                pressed: (e) => settings.isOwned(e.character.id),
+                onToggle: (e) =>
+                  settings.setOwned([e.character.id], !settings.isOwned(e.character.id), allIds),
+              }}
+            />
+          </div>
+        </div>
+      {:else}
+        <div role="tabpanel" id="settings-panel-chapters" aria-labelledby="settings-tab-chapters">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-sm text-quiet">Tick a chapter to own everyone in it.</p>
+            <div class="flex gap-2">
+              <button
+                type="button"
+                class={smallButton}
+                onclick={() => settings.setOwned(allIds, true, allIds)}
+              >
+                Own all
+              </button>
+              <button
+                type="button"
+                class={smallButton}
+                onclick={() => settings.setOwned(allIds, false, allIds)}
+              >
+                Own none
+              </button>
+            </div>
+          </div>
+          <ul class="mt-3">
+            {#each chapterList as chapter (chapter.id)}
+              {const ids = $derived(chapter.characters.map((c) => c.id))}
+              {const ownedCount = $derived(ids.filter((id) => settings.isOwned(id)).length)}
+              <li class="border-t border-rule py-2.5">
+                <label class="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    class="size-4 shrink-0 accent-[var(--accent)]"
+                    checked={ownedCount === ids.length}
+                    {@attach setIndeterminate(ownedCount > 0 && ownedCount < ids.length)}
+                    onchange={(event) =>
+                      settings.setOwned(ids, event.currentTarget.checked, allIds)}
+                  />
+                  <span class="flex shrink-0 -space-x-2">
+                    {#each chapter.characters as character (character.id)}
+                      <Portrait
+                        src={iconUrl(icons.characters[character.id])}
+                        class={[
+                          "size-10 overflow-hidden rounded-full border border-rule bg-raised",
+                          !settings.isOwned(character.id) && "opacity-40 grayscale",
+                        ]}
+                        fade={false}
+                        loading="lazy"
+                      />
+                    {/each}
+                  </span>
+                  <span class="min-w-0">
+                    <span
+                      class="block font-display text-lg leading-tight font-semibold"
+                      translate="no"
+                    >
+                      {chapter.name}
+                    </span>
+                    <span class="block truncate text-sm text-quiet" translate="no">
+                      {chapter.characters.map((c) => c.name).join(", ")}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+    </div>
+  </div>
+</dialog>

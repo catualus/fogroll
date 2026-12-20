@@ -103,9 +103,9 @@ something, check out the `sync/data` branch, change the overrides, run `pnpm syn
 new `data/lock.json`. Merging deploys. All fixes go in
 [`packages/sync/overrides/`](packages/sync/overrides):
 
-- **`licensing.json`**: add each new DLC to `licensedDlc` (third-party IP, shown by name with a
-  generic portrait) or `originalDlc` (Behaviour's own). Until then its characters are treated as
-  licensed.
+- **`licensing.json`**: add each new DLC to `licensedDlc` (third-party IP; see the note on
+  licensed portraits below) or `originalDlc` (Behaviour's own). Until then its characters are
+  treated as licensed.
 - **`text.json`**: fill in perk numbers that upstream doesn't provide (shown as "?" until
   then). Check them in-game or on the wiki; never guess.
 - **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
@@ -126,8 +126,13 @@ The wiki's `robots.txt` disallows its API to scripts, so the job reads seven ord
 pages (Perks, Survivors, Killers, Items, Add-ons, Offerings, Powers) to learn the file names, then
 downloads one image at a time and only files that are new or changed since the last run. Some
 add-ons share a name across killers (Mirror Shards, Begrimed Chains); for those the match also
-needs the power's name, so one killer never shows another's art. Licensed characters get no
-portrait. `pnpm icons:offline` rebuilds from the cached originals in `.cache/icons/`.
+needs the power's name, so one killer never shows another's art. `pnpm icons:offline` rebuilds
+from the cached originals in `.cache/icons/`.
+
+Licensed characters (Michael Myers, Ghost Face, Leon, ...) get their portraits too, with a credit
+to their owners in the footer. They belong to other companies, so Behaviour's fan-content
+guidelines don't cover them; if a rights holder ever asks, set `SHOW_LICENSED_PORTRAITS` to
+`false` in `apps/web/scripts/prepare-data.ts` and they go back to a generic silhouette.
 
 ## Layout
 

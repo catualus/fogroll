@@ -14,7 +14,7 @@ is kept apart:
 | Game data (names, descriptions, numbers) | © Behaviour Interactive. Fetched from [dbd.tricky.lol](https://dbd.tricky.lol/)                                                           | Built into `generated/` by the sync job. **Never committed** |
 | Icons and portraits                      | © Behaviour Interactive, used under its fan-content guidelines. Files hosted by [deadbydaylight.wiki.gg](https://deadbydaylight.wiki.gg/) | Generated and deployed. **Never committed**                  |
 | Wiki text reused in overrides            | CC BY-NC-SA 3.0 (the wiki.gg site license). Kept to a minimum and attributed where used                                                   | `packages/sync/overrides/`                                   |
-| Licensed characters (third-party IP)     | Their respective owners. Excluded by Behaviour's fan-content guidelines                                                                   | Shown by name only, with a generic portrait                  |
+| Licensed characters (third-party IP)     | Their respective owners, credited in the site footer. Outside Behaviour's fan-content guidelines                                          | Portraits shown; one switch hides them (see the README)      |
 
 Fogroll is non-commercial and takes no donations, as Behaviour's fan-content guidelines require.
 

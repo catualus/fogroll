@@ -4,9 +4,18 @@
     "HexBloodFavor": "IconPerks_hexBloodFavour.png"
   },
   "characters": {
+    "7": "S08_BillOverbeck_Portrait.png",
+    "12": "S12_DavidTapp_Portrait.png",
+    "16": "S17_AshWilliams_Portrait.png",
+    "17": "S18_NancyWheeler_Portrait.png",
+    "18": "S19_SteveHarrington_Portrait.png",
     "24": "S25_LeeYun-jin_Portrait.png",
+    "26": "S27_LeonScottKennedy_Portrait.png",
     "53": "S54_AuroraStardotter_Portrait.png",
-    "268435460": "K06_TheHag_Portrait.png"
+    "268435460": "K06_TheHag_Portrait.png",
+    "268435461": "K05_TheShape_Portrait.png",
+    "268435489": "K34_TheGoodGuy_Portrait.png",
+    "268435492": "K37_TheDarkLord_Portrait.png"
   },
   "addons": {
     "ADDON_Chainsaw_CarburatorGuide": "IconAddon_tunedCarburettor.png",
