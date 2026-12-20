@@ -77,6 +77,12 @@ You enter each result yourself after the match, and the helper judges it against
 | Ctrl+Alt+R      | Roll a new loadout                                             |
 | Ctrl+Alt+O      | Show or hide the overlay                                       |
 
+These are the defaults. Each hotkey can be changed or turned off in the helper's window, and is
+kept in `hotkeys.json`. A hotkey needs Ctrl or Alt, or a function key (F1 to F24), so it never
+stops a plain key typing. On keyboards with an AltGr key, Windows treats Ctrl+Alt as AltGr, so
+Ctrl+Alt with a letter, number or symbol can block a character such as `{` or `ł` while the
+helper runs; Ctrl+Alt with a numpad key, or a function key, avoids that.
+
 **Win rules.** Pick a preset (Community standard: 3K or more, or you escape; Hard mode: 4K, or you
 escape; Team player: 3K or more, or 2 or more of the team escape) or set your own: the kills a
 killer needs, whether a hatch escape counts as an escape or a kill, whether a survivor wins by

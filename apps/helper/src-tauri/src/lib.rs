@@ -3,51 +3,20 @@
 //! which this hands hotkey presses to.
 
 mod game;
+mod hotkeys;
 mod overlay;
 
-use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
-use tauri_plugin_global_shortcut::{
-    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
-};
-
-/// What each hotkey does; sent to the main window as the "hotkey" event.
-const HOTKEYS: [(&str, &str, Code); 12] = [
-    ("win", "Ctrl+Alt+W", Code::KeyW),
-    ("loss", "Ctrl+Alt+L", Code::KeyL),
-    // Kills (killer) or survivors escaped (survivor); the win rules judge the count.
-    ("count-0", "Ctrl+Alt+0", Code::Digit0),
-    ("count-1", "Ctrl+Alt+1", Code::Digit1),
-    ("count-2", "Ctrl+Alt+2", Code::Digit2),
-    ("count-3", "Ctrl+Alt+3", Code::Digit3),
-    ("count-4", "Ctrl+Alt+4", Code::Digit4),
-    ("hatch", "Ctrl+Alt+H", Code::KeyH),
-    ("void", "Ctrl+Alt+V", Code::KeyV),
-    ("undo", "Ctrl+Alt+Z", Code::KeyZ),
-    ("reroll", "Ctrl+Alt+R", Code::KeyR),
-    ("overlay", "Ctrl+Alt+O", Code::KeyO),
-];
-
-fn shortcut(code: Code) -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), code)
-}
-
-#[derive(Clone, Serialize)]
-struct HotkeyStatus {
-    action: &'static str,
-    keys: &'static str,
-    /// False when another program already holds these keys.
-    registered: bool,
-}
+use tauri_plugin_global_shortcut::ShortcutState;
 
 /// The files the web side may read and write, all in the app's data folder.
 const FILES: [&str; 3] = ["streak.json", "settings.json", "data-cache.json"];
 
 struct Shared {
-    hotkeys: Mutex<Vec<HotkeyStatus>>,
+    hotkeys: Mutex<hotkeys::Hotkeys>,
     game: Mutex<game::GameStatus>,
 }
 
@@ -87,8 +56,49 @@ fn game_status(state: tauri::State<Shared>) -> game::GameStatus {
 }
 
 #[tauri::command]
-fn hotkey_status(state: tauri::State<Shared>) -> Vec<HotkeyStatus> {
-    state.hotkeys.lock().unwrap().clone()
+fn hotkey_status(state: tauri::State<Shared>) -> Vec<hotkeys::HotkeyStatus> {
+    state.hotkeys.lock().unwrap().statuses()
+}
+
+/// Lets go of every hotkey while the window listens for a new one, so pressing it doesn't act.
+#[tauri::command]
+fn pause_hotkeys(app: AppHandle, state: tauri::State<Shared>) {
+    state.hotkeys.lock().unwrap().pause(&app);
+}
+
+/// Claims the hotkeys again (after a pause, or to retry keys another program held).
+#[tauri::command]
+fn resume_hotkeys(app: AppHandle, state: tauri::State<Shared>) -> Vec<hotkeys::HotkeyStatus> {
+    let mut hotkeys = state.hotkeys.lock().unwrap();
+    hotkeys.register(&app);
+    hotkeys.statuses()
+}
+
+/// Sets one action's keys (None turns it off). Hotkeys are claimed again either way.
+#[tauri::command]
+fn set_hotkey(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    action: String,
+    keys: Option<String>,
+) -> Result<Vec<hotkeys::HotkeyStatus>, String> {
+    let mut hotkeys = state.hotkeys.lock().unwrap();
+    let result = hotkeys.set(&app, &action, keys.as_deref());
+    // A refused choice still has to undo the pause.
+    if result.is_err() {
+        hotkeys.register(&app);
+    }
+    result.map(|()| hotkeys.statuses())
+}
+
+#[tauri::command]
+fn reset_hotkeys(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+) -> Result<Vec<hotkeys::HotkeyStatus>, String> {
+    let mut hotkeys = state.hotkeys.lock().unwrap();
+    hotkeys.reset(&app)?;
+    Ok(hotkeys.statuses())
 }
 
 #[tauri::command]
@@ -128,30 +138,25 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    if let Some((action, _, _)) =
-                        HOTKEYS.iter().find(|(_, _, code)| shortcut(*code) == *pressed)
-                    {
-                        let _ = app.emit_to("main", "hotkey", *action);
+                    // try_lock: while the keys are being changed (which waits on this thread to
+                    // claim them), a press is dropped rather than waiting forever.
+                    let action = app
+                        .try_state::<Shared>()
+                        .and_then(|shared| shared.hotkeys.try_lock().ok()?.action_for(pressed));
+                    if let Some(action) = action {
+                        let _ = app.emit_to("main", "hotkey", action);
                     }
                 })
                 .build(),
         )
-        .manage(Shared {
-            hotkeys: Mutex::new(Vec::new()),
-            game: Mutex::new(game::status()),
-        })
         .setup(|app| {
             let handle = app.handle().clone();
-            // A taken hotkey isn't fatal: the window lists it, and the buttons still work.
-            let statuses = HOTKEYS
-                .iter()
-                .map(|(action, keys, code)| HotkeyStatus {
-                    action,
-                    keys,
-                    registered: handle.global_shortcut().register(shortcut(*code)).is_ok(),
-                })
-                .collect();
-            *app.state::<Shared>().hotkeys.lock().unwrap() = statuses;
+            let mut keys = hotkeys::Hotkeys::load(&handle);
+            keys.register(&handle);
+            app.manage(Shared {
+                hotkeys: Mutex::new(keys),
+                game: Mutex::new(game::status()),
+            });
             overlay::prepare(&handle)?;
             watch_game(handle);
             Ok(())
@@ -161,6 +166,10 @@ pub fn run() {
             save_text,
             game_status,
             hotkey_status,
+            pause_hotkeys,
+            resume_hotkeys,
+            set_hotkey,
+            reset_hotkeys,
             place_overlay,
             set_overlay_visible
         ])

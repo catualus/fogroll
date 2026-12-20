@@ -2,9 +2,10 @@
   import type { RoleChoice } from "@fogroll/engine";
   import type { Mode } from "@fogroll/streak";
   import { onMount } from "svelte";
-  import { onOverlayReady, sendView, type Corner, type HotkeyAction } from "./lib/bridge.ts";
+  import { onOverlayReady, sendView, type Corner } from "./lib/bridge.ts";
   import { iconUrl } from "./lib/data.ts";
   import { detailLabel, Helper } from "./lib/helper.svelte.ts";
+  import HotkeysPanel from "./lib/HotkeysPanel.svelte";
   import ResultEntry from "./lib/ResultEntry.svelte";
   import RulesPanel from "./lib/RulesPanel.svelte";
 
@@ -32,39 +33,6 @@
   });
 
   const STORE_NAMES = { steam: "Steam", epic: "Epic Games", microsoft: "Microsoft Store" };
-  const ACTION_LABELS: Partial<Record<HotkeyAction, string>> = {
-    win: "Win, or you escaped",
-    loss: "Loss, or you died",
-    hatch: "Mark the hatch on the last result",
-    void: "Void a match that shouldn't count",
-    undo: "Undo the last result",
-    reroll: "Roll a new loadout",
-    overlay: "Show or hide the overlay",
-  };
-
-  /** The hotkey list, with the five count keys as one row. */
-  const hotkeyRows = $derived.by(() => {
-    const counts = helper.hotkeys.filter((h) => h.action.startsWith("count-"));
-    const taken = counts.filter((h) => !h.registered).map((h) => h.keys);
-    const rows = helper.hotkeys
-      .filter((h) => !h.action.startsWith("count-"))
-      .map((h) => ({
-        id: h.action as string,
-        label: ACTION_LABELS[h.action] ?? h.action,
-        keys: h.keys,
-        taken: h.registered ? [] : [h.keys],
-      }));
-    if (counts.length > 0) {
-      rows.splice(2, 0, {
-        id: "count",
-        label: "Kills, or survivors who escaped",
-        keys: "Ctrl+Alt+0 to 4",
-        taken,
-      });
-    }
-    return rows;
-  });
-
   const RESULT_LOOK = {
     win: "text-win",
     loss: "text-stain",
@@ -404,30 +372,7 @@
         </p>
       </section>
 
-      <section aria-labelledby="hotkeys-title">
-        <h2 id="hotkeys-title" class="font-display text-xl font-semibold">Hotkeys</h2>
-        <p class="mt-1 text-sm text-quiet">They work while the game has focus.</p>
-        <table class="mt-2 w-full text-sm">
-          <tbody>
-            {#each hotkeyRows as row (row.id)}
-              <tr class="border-t border-rule">
-                <td class="py-1.5 pr-3">{row.label}</td>
-                <td class="py-1.5 text-right whitespace-nowrap">
-                  <kbd class="rounded border border-rule bg-raised px-1.5 py-0.5 font-display">
-                    {row.keys}
-                  </kbd>
-                  {#if row.taken.length > 0}
-                    <span class="mt-0.5 block text-stain">
-                      {row.taken.join(", ")}
-                      {row.taken.length === 1 ? "is" : "are"} taken by another program
-                    </span>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </section>
+      <HotkeysPanel {helper} />
 
       <section aria-labelledby="recent-title">
         <h2 id="recent-title" class="font-display text-xl font-semibold">Recent results</h2>

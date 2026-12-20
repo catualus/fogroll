@@ -39,6 +39,10 @@ import {
 import {
   gameStatus,
   hotkeyStatus,
+  pauseHotkeys,
+  resetHotkeys,
+  resumeHotkeys,
+  setHotkey,
   loadText,
   onGame,
   onHotkey,
@@ -226,7 +230,8 @@ export class Helper {
       loadText("streak.json"),
       loadText("settings.json"),
       gameStatus(),
-      hotkeyStatus(),
+      // Not just the status: this also undoes a pause a reloaded window left behind.
+      resumeHotkeys(),
     ]);
     this.streak = parseState(streak);
     this.overlay = parseSettings(settings);
@@ -239,6 +244,36 @@ export class Helper {
     if (this.#stopped) this.stop();
     await placeOverlay(this.overlay.corner, this.overlay.scale);
     await this.reloadData();
+  }
+
+  /** Lets go of the hotkeys while the window listens for new keys. */
+  async pauseHotkeys() {
+    await pauseHotkeys();
+  }
+
+  async resumeHotkeys() {
+    this.hotkeys = await resumeHotkeys();
+  }
+
+  /** Sets an action's keys (null turns it off); returns why not, if they can't be used. */
+  async setHotkey(action: HotkeyAction, keys: string | null): Promise<string | null> {
+    try {
+      this.hotkeys = await setHotkey(action, keys);
+      return null;
+    } catch (error) {
+      this.hotkeys = await hotkeyStatus();
+      return String(error);
+    }
+  }
+
+  async resetHotkeys(): Promise<string | null> {
+    try {
+      this.hotkeys = await resetHotkeys();
+      return null;
+    } catch (error) {
+      this.hotkeys = await hotkeyStatus();
+      return String(error);
+    }
   }
 
   #listeners: UnlistenFn[] = [];

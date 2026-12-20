@@ -10,7 +10,8 @@ export type HotkeyAction =
 
 export interface HotkeyStatus {
   action: HotkeyAction;
-  keys: string;
+  /** Written the shortcut library's way, e.g. "control+alt+KeyW"; null when turned off. */
+  keys: string | null;
   /** False when another program already holds these keys. */
   registered: boolean;
 }
@@ -29,6 +30,12 @@ export const saveText = (name: HelperFile, text: string) =>
   invoke<void>("save_text", { name, text });
 export const gameStatus = () => invoke<GameStatus>("game_status");
 export const hotkeyStatus = () => invoke<HotkeyStatus[]>("hotkey_status");
+export const pauseHotkeys = () => invoke<void>("pause_hotkeys");
+export const resumeHotkeys = () => invoke<HotkeyStatus[]>("resume_hotkeys");
+/** Rejects with a message for the player when the keys can't be used. */
+export const setHotkey = (action: HotkeyAction, keys: string | null) =>
+  invoke<HotkeyStatus[]>("set_hotkey", { action, keys });
+export const resetHotkeys = () => invoke<HotkeyStatus[]>("reset_hotkeys");
 export const placeOverlay = (corner: Corner, scale: number) =>
   invoke<void>("place_overlay", { corner, scale });
 export const setOverlayVisible = (visible: boolean) =>
