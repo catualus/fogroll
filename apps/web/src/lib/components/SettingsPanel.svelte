@@ -157,6 +157,19 @@
                 </label>
               {/each}
             </div>
+            <p class="mt-3 text-sm text-quiet">
+              {settings.banned.size === 0
+                ? "No perks banned."
+                : `${settings.banned.size} perk${settings.banned.size === 1 ? "" : "s"} banned, never rolled.`}
+              <a
+                href="/perks/"
+                class="text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+              >
+                {settings.banned.size === 0
+                  ? "Ban perks on the Perks page"
+                  : "See them on the Perks page"}
+              </a>
+            </p>
           </fieldset>
 
           <fieldset>

@@ -109,6 +109,22 @@ describe("roll", () => {
     expect(pool).not.toContain("sps2_0");
   });
 
+  it("never rolls a banned perk, unless you lock it yourself", () => {
+    const banned = new Set(["sps0_0", "sg0"]);
+    const settings: RollSettings = { ...ALL, role: "survivor", bannedPerkIds: banned };
+    const pool = perkPoolFor(index, settings, "survivor").map((p) => p.id);
+    expect(pool).not.toContain("sps0_0");
+    expect(pool).not.toContain("sg0");
+    expect(pool).toHaveLength(perkPoolFor(index, ALL, "survivor").length - 2);
+    for (let seed = 0; seed < 200; seed++) {
+      const { loadout } = expectOk(roll(index, settings, seed));
+      expect(loadout.perkIds.some((id) => banned.has(id))).toBe(false);
+    }
+    const locked = expectOk(roll(index, settings, 3, { perkIds: ["sps0_0"] }));
+    expect(locked.loadout.perkIds[0]).toBe("sps0_0");
+    expect(locked.ignoredLocks).toEqual([]);
+  });
+
   it("explains when no character of the role is selected", () => {
     const result = roll(index, { ...ALL, role: "killer", ownedCharacterIds: new Set(["s0"]) }, 1);
     expect(result).toEqual({ ok: false, error: { code: "no-characters", role: "killer" } });
@@ -414,6 +430,7 @@ describe("roll properties", () => {
       { nil: null },
     ),
     perkPool: fc.constantFrom("all" as const, "owned" as const),
+    bannedPerkIds: fc.subarray(perkIds, { maxLength: 12 }).map((ids) => new Set(ids)),
   });
   const addonIds = Object.keys(index.snapshot.addons);
   const locksArb = fc.record({

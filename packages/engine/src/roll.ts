@@ -50,6 +50,8 @@ export interface RollSettings {
   /** Characters you own. `null` means all of them. */
   ownedCharacterIds: ReadonlySet<string> | null;
   perkPool: PerkPool;
+  /** Perks never to roll, on top of the pool. A perk you lock yourself is kept all the same. */
+  bannedPerkIds?: ReadonlySet<string>;
   /** Defaults to DEFAULT_FILTERS. */
   filters?: ExtraFilters;
 }
@@ -100,9 +102,12 @@ export interface RollOptions {
 
 const filtersOf = (settings: RollSettings) => settings.filters ?? DEFAULT_FILTERS;
 
-/** The set of perk ids the settings allow for a role. */
+/** The perks the settings allow for a role. */
 export function perkPoolFor(index: EngineIndex, settings: RollSettings, role: Role): Perk[] {
-  const perks = index.perks[role];
+  const banned = settings.bannedPerkIds;
+  const perks = banned?.size
+    ? index.perks[role].filter((p) => !banned.has(p.id))
+    : index.perks[role];
   if (settings.perkPool === "all" || settings.ownedCharacterIds === null) return [...perks];
 
   const owned = settings.ownedCharacterIds;
@@ -446,6 +451,6 @@ export function describeRollError(error: RollError): string {
     case "no-characters":
       return `You have no ${error.role}s selected. Pick at least one ${error.role} in your settings.`;
     case "not-enough-perks":
-      return `Only ${error.available} ${error.role} perk${error.available === 1 ? "" : "s"} can be rolled, but ${error.needed} ${error.needed === 1 ? "is" : "are"} needed. Select more ${error.role}s or allow all perks.`;
+      return `Only ${error.available} ${error.role} perk${error.available === 1 ? "" : "s"} can be rolled, but ${error.needed} ${error.needed === 1 ? "is" : "are"} needed. Select more ${error.role}s, allow all perks, or unban some.`;
   }
 }

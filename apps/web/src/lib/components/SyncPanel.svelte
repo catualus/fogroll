@@ -85,9 +85,9 @@
 
 <div class="space-y-6">
   <p class="text-quiet">
-    Keep your owned characters, perk pool, filters and roll history the same in every browser and in
-    the desktop helper, which also syncs its streak. There's no account: one sync code links your
-    devices, and everything is encrypted with it before it leaves this browser.
+    Keep your owned characters, perk pool, banned perks, filters and roll history the same in every
+    browser and in the desktop helper, which also syncs its streak. There's no account: one sync
+    code links your devices, and everything is encrypted with it before it leaves this browser.
   </p>
 
   {#if sync.linkError}

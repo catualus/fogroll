@@ -34,6 +34,7 @@ and settings always give the same loadout. It respects:
 
 - **Owned characters.** Only characters you own are rolled, and with "Only perks you can equip"
   only their perks plus the general perks.
+- **Banned perks.** A banned perk is never rolled, unless you lock it yourself.
 - **Locks.** A locked slot keeps its value when you roll the rest. A lock that no longer fits your
   settings (another role, a character you unticked) is rolled again and reported. Locked add-ons
   hold their item type or killer in place.
@@ -50,6 +51,11 @@ perks are picked uniformly.
 (survivor links add `i`, the item, or `i=none`). Opening a link rolls with every slot locked to it, so anything
 the game has since removed is rolled fresh and the page says so. Links name ids, not a seed, so
 they keep working when the game data changes.
+
+**Perks.** `/perks/` lists every survivor and killer perk with its effect. You can search by name,
+owner or effect, and show only the perks you can equip, your banned ones, or one type. Ban a perk
+there, or with **Ban** on a rolled perk, which also rolls another in its place. Bans sync with
+everything else and apply in the desktop helper too.
 
 `apps/web` is the SvelteKit site, built as static files (`pnpm --filter @fogroll/web build`
 writes `apps/web/build/`). It copies `generated/snapshot.json` into the build with a content hash
@@ -111,8 +117,8 @@ if one is seen by others. The page's Custom CSS can restyle the parts (`.fogroll
 - a table of every character you've played;
 - a filter by mode.
 
-**Sync.** Keep your streak, owned characters, perk pool, filters and roll history the same on
-every PC and browser, without an account. Start syncing on the helper's Sync page, or in the
+**Sync.** Keep your streak, owned characters, perk pool, banned perks, filters and roll history
+the same on every PC and browser, without an account. Start syncing on the helper's Sync page, or in the
 website's Settings → Sync. Then enter the 20-character code on your other devices, or open the
 link it gives. Everything is encrypted with the code before it leaves your device, and the server
 can't read it. If your streak changed on two PCs before they synced, the helper asks which to keep.

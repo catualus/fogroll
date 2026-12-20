@@ -21,6 +21,11 @@
   );
 
   const onRoller = $derived(page.url.pathname.startsWith("/roll"));
+  const here = (path: string) => page.url.pathname.startsWith(path);
+  const nav = [
+    { href: "/perks/", path: "/perks", label: "Perks" },
+    { href: "/roll/", path: "/roll", label: "Roller" },
+  ];
   const link = "underline decoration-rule underline-offset-2 transition-colors hover:text-ink";
 </script>
 
@@ -41,23 +46,27 @@
     <a href="/" class="rounded-md text-ink" aria-label="Fogroll home">
       <Logo />
     </a>
-    <nav aria-label="Site" class="flex items-center gap-1 font-display text-lg">
+    <nav aria-label="Site" class="flex items-center gap-0.5 font-display text-lg sm:gap-1">
+      <!-- Left out on phones, where the header has no room: the logo goes home too. -->
       <a
         href="/#roster"
-        class="rounded-md px-3 py-1.5 text-quiet transition-colors hover:bg-raised hover:text-ink"
+        class="rounded-md px-3 py-1.5 text-quiet transition-colors hover:bg-raised hover:text-ink max-sm:hidden"
       >
         Roster
       </a>
-      <a
-        href="/roll/"
-        aria-current={onRoller ? "page" : undefined}
-        class={[
-          "rounded-md px-3 py-1.5 transition-colors",
-          onRoller ? "text-ink" : "text-quiet hover:bg-raised hover:text-ink",
-        ]}
-      >
-        Roller
-      </a>
+      {#each nav as item (item.href)}
+        {const current = $derived(here(item.path))}
+        <a
+          href={item.href}
+          aria-current={current ? "page" : undefined}
+          class={[
+            "rounded-md px-2 py-1.5 transition-colors sm:px-3",
+            current ? "text-ink" : "text-quiet hover:bg-raised hover:text-ink",
+          ]}
+        >
+          {item.label}
+        </a>
+      {/each}
       <MotionToggle />
       <SoundToggle />
     </nav>

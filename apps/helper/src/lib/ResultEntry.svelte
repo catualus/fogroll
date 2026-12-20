@@ -65,7 +65,7 @@
           ]}
           onclick={() => helper.enter({ count: n })}
         >
-          {n}{#if killer}K{:else}<span class="sr-only"> escaped</span>{/if}
+          {n}{#if killer}K{:else}<span class="sr-only">{" escaped"}</span>{/if}
         </button>
       {/each}
     </div>

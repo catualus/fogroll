@@ -12,6 +12,7 @@ describe("roll preferences", () => {
     const prefs = {
       owned: ["meg", "dwight"],
       perkPool: "owned" as const,
+      banned: [],
       filters: { bloodwebOnly: false, skipRetired: true, allowNoItem: false },
     };
     expect(parsePrefs(serializePrefs(prefs))).toEqual({ ...prefs, owned: ["dwight", "meg"] });
@@ -32,6 +33,15 @@ describe("roll preferences", () => {
         JSON.stringify({ version: 1, owned: [1], perkPool: "x", filters: { skipRetired: false } }),
       ),
     ).toEqual({ ...DEFAULT_PREFS, filters: { ...DEFAULT_PREFS.filters, skipRetired: false } });
+  });
+
+  it("carry banned perks, sorted, and read as before when there are none", () => {
+    const prefs = { ...DEFAULT_PREFS, banned: ["b", "a", "b"] };
+    expect(parsePrefs(serializePrefs(prefs)).banned).toEqual(["a", "b"]);
+    expect(serializePrefs(DEFAULT_PREFS)).not.toContain("banned");
+    expect(parsePrefs(JSON.stringify({ version: 1, banned: [3] })).banned).toEqual([]);
+    expect(isDefaultPrefs({ ...DEFAULT_PREFS, banned: ["a"] })).toBe(false);
+    expect([...rollSettingsFrom(prefs, "killer").bannedPerkIds!].sort()).toEqual(["a", "b"]);
   });
 
   it("know the defaults, and turn into roll settings", () => {

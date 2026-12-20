@@ -71,6 +71,9 @@
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  /** The perk just banned from a slot, to offer an undo. */
+  let lastBan = $state<{ id: string; name: string; role: string } | null>(null);
+  let undoButton: HTMLButtonElement | undefined = $state();
   /** The slots the person locked. Replaced, never mutated. */
   let pinned = $state.raw<ReadonlySet<Slot>>(new Set());
   let copied = $state(false);
@@ -295,6 +298,7 @@
     problem = null;
     loadout = result.loadout;
     copied = false;
+    lastBan = null;
     const dropped = fromLink
       ? result.ignoredLocks
       : result.ignoredLocks.filter((id) => kept.has(id));
@@ -460,6 +464,27 @@
           ? "The locked add-ons belong to this killer’s power. Unlock them to change killer."
           : "Nothing else fits this slot with your settings.";
     }
+  }
+
+  /** Bans the perk in a slot, so it's never rolled again, and rolls another in its place. */
+  function banPerk(slot: number) {
+    const id = loadout?.perkIds[slot];
+    const perk = id ? index?.snapshot.perks[id] : undefined;
+    if (!perk) return;
+    settings.setBanned([perk.id], true);
+    if (pinned.has(slot)) togglePin(slot);
+    rerollOne(slot);
+    lastBan = { id: perk.id, name: perk.name, role: perk.role };
+    // The slot's Ban button now holds another perk: move focus off it, so a double click
+    // doesn't ban that one too.
+    void tick().then(() => undoButton?.focus());
+  }
+
+  function undoBan() {
+    if (!lastBan) return;
+    settings.setBanned([lastBan.id], false);
+    lastBan = null;
+    rollButton?.focus();
   }
 
   function togglePin(slot: Slot | null) {
@@ -662,6 +687,31 @@
     {#if notice}
       <p class="rounded-md border-l-4 border-rule bg-raised px-4 py-3 text-quiet">{notice}</p>
     {/if}
+    {#if lastBan}
+      <div
+        class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 border-stain/70 bg-raised px-4 py-3 text-quiet"
+      >
+        <p role="status">
+          <span class="text-ink" translate="no">{lastBan.name}</span> is banned and won’t be rolled again.
+        </p>
+        <span class="flex gap-3 font-display text-lg">
+          <button
+            type="button"
+            bind:this={undoButton}
+            class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+            onclick={undoBan}
+          >
+            Undo
+          </button>
+          <a
+            href="/perks/?side={lastBan.role}#perk-{encodeURIComponent(lastBan.id)}"
+            class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+          >
+            See banned perks
+          </a>
+        </span>
+      </div>
+    {/if}
   </div>
 
   {#if data.status === "loading"}
@@ -824,23 +874,33 @@
                 <p class="text-sm text-quiet italic">{ownerLabel(perk.ownerId)}</p>
               </div>
             {/key}
-            <button
-              type="button"
-              class="mt-3 flex items-center gap-1 self-start rounded font-display text-base text-quiet transition-colors hover:text-ink"
-              aria-expanded={open}
-              aria-controls="effect-{slot}"
-              onclick={() => toggleEffect(slot)}
-            >
-              <svg
-                viewBox="0 0 12 12"
-                class={["size-3 transition-transform duration-150", open && "rotate-90"]}
-                fill="currentColor"
-                aria-hidden="true"
+            <div class="mt-3 flex items-center justify-between gap-3 font-display text-base">
+              <button
+                type="button"
+                class="flex items-center gap-1 rounded text-quiet transition-colors hover:text-ink"
+                aria-expanded={open}
+                aria-controls="effect-{slot}"
+                onclick={() => toggleEffect(slot)}
               >
-                <path d="M4 2.5 8.5 6 4 9.5z" />
-              </svg>
-              {open ? "Hide effect" : "Show effect"}
-            </button>
+                <svg
+                  viewBox="0 0 12 12"
+                  class={["size-3 transition-transform duration-150", open && "rotate-90"]}
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M4 2.5 8.5 6 4 9.5z" />
+                </svg>
+                {open ? "Hide effect" : "Show effect"}
+              </button>
+              <button
+                type="button"
+                class="rounded px-1 text-quiet transition-colors hover:text-stain-text disabled:opacity-50"
+                disabled={!settings.ready || reveal.active}
+                onclick={() => banPerk(slot)}
+              >
+                Ban<span class="sr-only">{` ${perk.name} and roll another`}</span>
+              </button>
+            </div>
             <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
             <div
               id="effect-{slot}"

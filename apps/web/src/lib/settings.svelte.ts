@@ -21,6 +21,8 @@ interface StoredV1 {
   owned: string[] | null;
   /** Added in phase 4; older saved settings get the defaults. */
   filters?: ExtraFilters;
+  /** Perk ids never to roll. Added with the perk browser; older saved settings have none. */
+  banned?: string[];
 }
 
 const ROLE_CHOICES: readonly RoleChoice[] = ["any", "survivor", "killer"];
@@ -51,6 +53,8 @@ function parse(raw: string | null): StoredV1 | null {
       owned:
         Array.isArray(v.owned) && v.owned.every((id) => typeof id === "string") ? v.owned : null,
       filters: parseFilters(v.filters),
+      banned:
+        Array.isArray(v.banned) && v.banned.every((id) => typeof id === "string") ? v.banned : [],
     };
   } catch {
     return null;
@@ -64,6 +68,8 @@ export class Settings {
   owned = $state.raw<ReadonlySet<string> | null>(null);
   /** Replaced, never mutated. */
   filters = $state.raw<ExtraFilters>({ ...DEFAULT_FILTERS });
+  /** Perk ids never to roll. Replaced, never mutated. */
+  banned = $state.raw<ReadonlySet<string>>(new Set());
   /** False until saved settings are read, so the page never shows a choice it's about to change. */
   ready = $state(false);
   /** Called after each change is saved; sync listens here. */
@@ -74,6 +80,7 @@ export class Settings {
     return {
       owned: this.owned === null ? null : [...this.owned],
       perkPool: this.perkPool,
+      banned: [...this.banned],
       filters: this.filters,
     };
   }
@@ -83,6 +90,7 @@ export class Settings {
     this.owned = prefs.owned === null ? null : new Set(prefs.owned);
     this.perkPool = prefs.perkPool;
     this.filters = { ...prefs.filters };
+    this.banned = new Set(prefs.banned);
     this.save();
   }
 
@@ -91,6 +99,7 @@ export class Settings {
       role: this.role,
       perkPool: this.perkPool,
       ownedCharacterIds: this.owned,
+      bannedPerkIds: this.banned,
       filters: this.filters,
     };
   }
@@ -108,6 +117,7 @@ export class Settings {
       this.perkPool = stored.perkPool;
       this.owned = stored.owned === null ? null : new Set(stored.owned);
       this.filters = stored.filters ?? { ...DEFAULT_FILTERS };
+      this.banned = new Set(stored.banned);
     }
     this.ready = true;
   }
@@ -119,6 +129,7 @@ export class Settings {
       perkPool: this.perkPool,
       owned: this.owned === null ? null : [...this.owned].sort(),
       filters: this.filters,
+      banned: [...this.banned].sort(),
     };
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(stored));
@@ -150,6 +161,21 @@ export class Settings {
 
   setPerkPool(pool: PerkPool): void {
     this.perkPool = pool;
+    this.save();
+  }
+
+  isBanned(perkId: string): boolean {
+    return this.banned.has(perkId);
+  }
+
+  /** Bans or unbans some perks. */
+  setBanned(ids: Iterable<string>, banned: boolean): void {
+    const next = new Set(this.banned);
+    for (const id of ids) {
+      if (banned) next.add(id);
+      else next.delete(id);
+    }
+    this.banned = next;
     this.save();
   }
 

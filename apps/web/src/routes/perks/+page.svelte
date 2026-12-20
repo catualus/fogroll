@@ -1,0 +1,382 @@
+<script lang="ts">
+  import { perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
+  import type { Role } from "@fogroll/schema";
+  import { onMount, tick } from "svelte";
+  import Tabs from "#lib/components/Tabs.svelte";
+  import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
+  import { RollHistory } from "#lib/history.svelte.ts";
+  import {
+    categoryLabel,
+    filterPerks,
+    ownerLabel,
+    perkAnchor,
+    perkCategories,
+    perkEntries,
+    type PerkEntry,
+    type PerkShow,
+  } from "#lib/perks.ts";
+  import { Settings } from "#lib/settings.svelte.ts";
+  import { SiteSync } from "#lib/sync.svelte.ts";
+
+  const settings = new Settings();
+  const history = new RollHistory();
+  let data = $state.raw<SiteData | null>(null);
+  let failed = $state(false);
+  let side = $state<string>("survivor");
+  let query = $state("");
+  let show = $state<PerkShow>("all");
+  let category = $state("");
+  /** Asking before unbanning everything on this side. */
+  let confirmClear = $state(false);
+  /** Read out to screen readers after a ban or unban. */
+  let announcement = $state("");
+  /** The perk a link pointed at, highlighted once. */
+  let target = $state<string | null>(null);
+
+  const role = $derived<Role>(side === "killer" ? "killer" : "survivor");
+  const sides = $derived(
+    data
+      ? {
+          survivor: perkEntries(data.index.snapshot, "survivor"),
+          killer: perkEntries(data.index.snapshot, "killer"),
+        }
+      : null,
+  );
+  const entries = $derived(sides?.[role] ?? []);
+  const categories = $derived(perkCategories(entries));
+  const shown = $derived(
+    filterPerks(entries, {
+      query,
+      show,
+      category,
+      owned: settings.owned,
+      banned: settings.banned,
+    }),
+  );
+  const bannedHere = $derived(entries.filter((e) => settings.banned.has(e.perk.id)));
+  const rollable = $derived(
+    data ? perkPoolFor(data.index, { ...settings.rollSettings, role }, role).length : 0,
+  );
+  const filtered = $derived(query.trim() !== "" || show !== "all" || category !== "");
+
+  const tabs = $derived([
+    {
+      id: "survivor",
+      label: "Survivor perks",
+      count: sides ? String(sides.survivor.length) : undefined,
+    },
+    { id: "killer", label: "Killer perks", count: sides ? String(sides.killer.length) : undefined },
+  ]);
+
+  const showOptions: { value: PerkShow; label: string }[] = [
+    { value: "all", label: "All" },
+    { value: "equip", label: "Ones I can equip" },
+    { value: "banned", label: "Banned" },
+  ];
+
+  onMount(() => {
+    settings.load();
+    history.load();
+    const sync = new SiteSync(settings, history);
+    void sync.start();
+    const params = new URLSearchParams(location.search);
+    if (params.get("side") === "killer") side = "killer";
+    siteData().then(
+      (loaded) => {
+        data = loaded;
+        void showLinkedPerk();
+      },
+      () => (failed = true),
+    );
+    return () => sync.stop();
+  });
+
+  /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */
+  async function showLinkedPerk() {
+    const id = decodeURIComponent(location.hash.slice(1)).replace(/^perk-/, "");
+    const perk = location.hash.startsWith("#perk-") ? data?.index.snapshot.perks[id] : undefined;
+    if (!perk) return;
+    side = perk.role;
+    target = perk.id;
+    await tick();
+    const element = document.getElementById(perkAnchor(perk.id));
+    element?.scrollIntoView({ block: "center" });
+    element?.querySelector<HTMLElement>("[data-ban]")?.focus({ preventScroll: true });
+  }
+
+  function toggleBan(entry: PerkEntry) {
+    const banned = !settings.banned.has(entry.perk.id);
+    settings.setBanned([entry.perk.id], banned);
+    announcement = banned
+      ? `${entry.perk.name} banned. It won’t be rolled.`
+      : `${entry.perk.name} can be rolled again.`;
+  }
+
+  function clearBans() {
+    const count = bannedHere.length;
+    settings.setBanned(
+      bannedHere.map((e) => e.perk.id),
+      false,
+    );
+    confirmClear = false;
+    announcement = `Unbanned ${count} ${role} perk${count === 1 ? "" : "s"}.`;
+    if (show === "banned") show = "all";
+  }
+
+  function resetFilters() {
+    query = "";
+    show = "all";
+    category = "";
+  }
+
+  const pressable =
+    "transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97]";
+  const quietButton = [
+    "rounded-md px-3 py-1.5 font-display text-lg text-quiet hover:bg-raised hover:text-ink",
+    pressable,
+  ];
+</script>
+
+<svelte:head>
+  <title>Perks · Fogroll</title>
+  <meta property="og:title" content="Every Dead by Daylight perk, on Fogroll" />
+  <meta
+    property="og:description"
+    content="Search every survivor and killer perk, read what it does, and ban the ones you never want rolled."
+  />
+</svelte:head>
+
+<div class="mx-auto max-w-6xl px-5 pt-10 pb-16 sm:px-8">
+  <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+    <div>
+      <h1 class="font-display text-5xl font-bold tracking-tight text-ink sm:text-6xl">Perks</h1>
+      <p class="mt-2 max-w-[60ch] leading-relaxed text-quiet">
+        Every perk in the game and what it does. Ban the ones you never want, and the roller and the
+        desktop helper leave them out.
+      </p>
+    </div>
+    <label class="w-full sm:w-80">
+      <span class="sr-only">Find a perk</span>
+      <input
+        type="search"
+        bind:value={query}
+        placeholder="Find by name, owner or effect"
+        class="w-full rounded-md border border-rule bg-raised px-3 py-2 text-ink placeholder:text-quiet focus:border-quiet"
+      />
+    </label>
+  </div>
+
+  <div class="mt-6">
+    <Tabs {tabs} bind:selected={side} prefix="perks" label="Side" />
+  </div>
+
+  <div role="tabpanel" id="perks-panel-{side}" aria-labelledby="perks-tab-{side}" class="mt-5">
+    <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <fieldset class="flex flex-wrap gap-1 font-display text-lg">
+        <legend class="sr-only">Show</legend>
+        {#each showOptions as option (option.value)}
+          {const selected = $derived(show === option.value)}
+          <label
+            class={[
+              "cursor-pointer rounded-md px-3 py-1 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+              pressable,
+              selected ? "bg-ink text-paper" : "text-quiet hover:bg-lifted hover:text-ink",
+            ]}
+          >
+            <input
+              type="radio"
+              name="show"
+              class="sr-only"
+              value={option.value}
+              checked={selected}
+              onchange={() => (show = option.value)}
+            />
+            {option.label}
+            {#if option.value === "banned" && bannedHere.length > 0}
+              <span class="text-base tabular-nums opacity-80">{bannedHere.length}</span>
+            {/if}
+          </label>
+        {/each}
+      </fieldset>
+      <label class="flex items-center gap-2 text-quiet">
+        Type
+        <select
+          bind:value={category}
+          class="rounded-md border border-rule bg-raised px-2 py-1.5 text-ink focus:border-quiet"
+        >
+          <option value="">Any</option>
+          {#each categories as name (name)}
+            <option value={name}>{categoryLabel(name)}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
+
+    {#if sides}
+      <div
+        class="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-y border-rule py-3"
+      >
+        <p class="text-quiet tabular-nums">
+          {#if settings.ready}
+            {rollable} of {entries.length}
+            {role} perks can be rolled{settings.perkPool === "owned"
+              ? " (your characters’ perks and the general ones)"
+              : ""}.
+            {#if rollable < PERK_SLOTS}
+              <span class="text-stain-text">
+                That’s fewer than {PERK_SLOTS}, so {role} rolls will fail. Unban some.
+              </span>
+            {/if}
+          {/if}
+        </p>
+        {#if bannedHere.length > 0}
+          {#if confirmClear}
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Unban all">
+              <span class="text-ink">Unban all {bannedHere.length} {role} perks?</span>
+              <button type="button" class={quietButton} onclick={clearBans}>Unban all</button>
+              <button type="button" class={quietButton} onclick={() => (confirmClear = false)}>
+                Keep them
+              </button>
+            </div>
+          {:else}
+            <button type="button" class={quietButton} onclick={() => (confirmClear = true)}>
+              Unban all
+            </button>
+          {/if}
+        {/if}
+      </div>
+
+      <h2 class="sr-only">{role === "killer" ? "Killer" : "Survivor"} perks</h2>
+      {#if shown.length === 0}
+        <div class="py-10 text-quiet">
+          <p>
+            {show === "banned" && !query && !category
+              ? `No ${role} perks are banned.`
+              : "No perks match."}
+          </p>
+          {#if filtered}
+            <button
+              type="button"
+              class="mt-2 rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+              onclick={resetFilters}
+            >
+              Show all {role} perks
+            </button>
+          {/if}
+        </div>
+      {:else}
+        <p class="sr-only" role="status">
+          {filtered ? `${shown.length} perk${shown.length === 1 ? "" : "s"} shown.` : ""}
+        </p>
+        <ul class="mt-4 grid items-start gap-3 md:grid-cols-2">
+          {#each shown as entry (entry.perk.id)}
+            {const banned = $derived(settings.banned.has(entry.perk.id))}
+            {const icon = $derived(iconUrl(data?.icons.perks[entry.perk.id]))}
+            <li
+              id={perkAnchor(entry.perk.id)}
+              class={[
+                "perk-card scroll-mt-24 rounded-lg border bg-raised p-4 transition-[border-color,opacity] duration-150",
+                banned ? "border-stain/60" : "border-rule",
+                target === entry.perk.id && "linked",
+              ]}
+            >
+              <div class="flex items-start gap-3">
+                <span
+                  class={[
+                    "relative grid size-16 shrink-0 place-items-center transition-[filter,opacity] duration-150",
+                    banned && "opacity-50 grayscale",
+                  ]}
+                  aria-hidden="true"
+                >
+                  <span class="tile-frame size-[2.9rem] rotate-45" data-rarity="veryrare"></span>
+                  {#if icon}
+                    <img
+                      src={icon}
+                      alt=""
+                      width="128"
+                      height="128"
+                      loading="lazy"
+                      decoding="async"
+                      class="relative size-16"
+                    />
+                  {/if}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <h3
+                    class="font-display text-2xl leading-tight font-semibold text-ink"
+                    translate="no"
+                  >
+                    {entry.perk.name}
+                  </h3>
+                  <p class="text-sm text-quiet italic">
+                    {[
+                      ownerLabel(entry),
+                      ...entry.perk.categories.map((c) => categoryLabel(c).toLowerCase()),
+                    ].join(", ")}
+                  </p>
+                  {#if banned || entry.disabled}
+                    <p class="mt-1 text-sm">
+                      {#if banned}<span class="text-stain-text">Banned: never rolled.</span>{/if}
+                      {#if entry.disabled}
+                        <span class="text-quiet">Turned off in the game for now.</span>
+                      {/if}
+                    </p>
+                  {/if}
+                </div>
+                <button
+                  type="button"
+                  data-ban
+                  disabled={!settings.ready}
+                  class={[
+                    "shrink-0 rounded-md border px-3 py-1 font-display text-base disabled:opacity-50",
+                    pressable,
+                    banned
+                      ? "border-stain/70 bg-stain/15 text-ink hover:bg-stain/30"
+                      : "border-rule text-quiet hover:border-quiet hover:text-ink",
+                  ]}
+                  onclick={() => toggleBan(entry)}
+                >
+                  {banned ? "Unban" : "Ban"}<span class="sr-only">{` ${entry.perk.name}`}</span>
+                </button>
+              </div>
+              <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
+              <div class="perk-text mt-3 text-sm leading-relaxed text-quiet">
+                {@html entry.perk.descriptionHtml}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {:else if failed}
+      <p class="py-8 text-quiet">Couldn’t load the perks. Reload the page to try again.</p>
+    {:else}
+      <p class="py-8 text-quiet italic">Gathering the perks…</p>
+    {/if}
+  </div>
+</div>
+
+<p class="sr-only" aria-live="polite">{announcement}</p>
+
+<style>
+  /* Long lists: let the browser skip laying out cards far off screen. */
+  .perk-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 14rem;
+  }
+  /* The perk a link pointed at glows once. */
+  .linked {
+    animation: linked 1.6s ease-out 1;
+  }
+  @keyframes linked {
+    from {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .linked {
+      animation: none;
+      border-color: var(--accent);
+    }
+  }
+</style>

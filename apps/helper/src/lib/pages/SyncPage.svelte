@@ -273,8 +273,12 @@
         <ul class="mt-1 list-disc space-y-0.5 pl-5 text-quiet">
           <li>Your streak, rules, mode and every result.</li>
           <li>
-            Owned characters, perk pool and filters. Set them on the website; this PC rolls from
-            them{helper.prefs.owned ? ` (${helper.prefs.owned.length} characters owned)` : ""}.
+            Owned characters, perk pool, banned perks and filters. Set them on the website; this PC
+            rolls from them{helper.prefs.owned
+              ? ` (${helper.prefs.owned.length} characters owned)`
+              : ""}{helper.prefs.banned.length > 0
+              ? `, ${helper.prefs.banned.length} perks banned`
+              : ""}.
           </li>
           <li>The website's roll history.</li>
         </ul>
