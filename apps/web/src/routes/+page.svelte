@@ -19,7 +19,7 @@
   } from "@fogroll/engine";
   import type { Rarity } from "@fogroll/schema";
   import { goto } from "$app/navigation";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import OwnedDialog from "#lib/components/OwnedDialog.svelte";
   import SlotControls from "#lib/components/SlotControls.svelte";
   import { iconUrl, loadData, type Icons } from "#lib/data.ts";
@@ -182,15 +182,24 @@
 
   const anyLocked = $derived(pinned.size > 0);
   /** Read out after each roll, since the new loadout otherwise changes silently. */
-  const announcement = $derived(
-    character && perks.length > 0
-      ? `${character.name}, with ${perks.map(({ perk }) => perk.name).join(", ")}. ` +
-          `${extras
-            .filter((e) => e.rarity !== null)
-            .map((e) => e.name)
-            .join(", ")}.`
-      : "",
-  );
+  /** The slot the last single re-roll changed, so only that is read out; null after a full roll. */
+  let rerolled = $state<Slot | null>(null);
+  const announcement = $derived.by(() => {
+    if (!character || perks.length === 0) return "";
+    // Re-rolling the character or item can change other slots too, so those read it all.
+    if (typeof rerolled === "number") {
+      const perk = perks.find(({ slot }) => slot === rerolled)?.perk;
+      if (perk) return `Perk ${rerolled + 1}: ${perk.name}.`;
+    } else if (rerolled !== null && rerolled !== "character" && rerolled !== "item") {
+      const extra = extras.find((e) => e.slot === rerolled);
+      if (extra) return `${extra.label.replace(/^./, (c) => c.toUpperCase())}: ${extra.name}.`;
+    }
+    const kept = extras.filter((e) => e.rarity !== null).map((e) => e.name);
+    return (
+      `${character.name}, with ${perks.map(({ perk }) => perk.name).join(", ")}.` +
+      (kept.length > 0 ? ` ${kept.join(", ")}.` : "")
+    );
+  });
   let rollButton: HTMLButtonElement | undefined = $state();
   /** Non-uniform stagger, so the perks clear one after another without feeling mechanical. */
   const STAGGER_MS = [0, 40, 70, 95];
@@ -263,6 +272,7 @@
 
   function rollAll() {
     if (!index) return;
+    rerolled = null;
     const free = new Set(ALL_SLOTS.filter((s) => !pinned.has(s)));
     const locks = loadout ? lockLoadout(loadout, free) : {};
     apply(roll(index, settings.rollSettings, newSeed(), locks), pinnedIds());
@@ -279,6 +289,7 @@
   function rerollOne(slot: Slot | null) {
     if (!index || !loadout || slot === null) return;
     const before = loadout;
+    rerolled = slot;
     apply(rerollSlot(index, settings.rollSettings, before, slot, newSeed(), pinned), pinnedIds());
     // Say why a re-roll changed nothing, rather than leave the button looking broken.
     if (loadout !== before && valueIn(loadout, slot) === valueIn(before, slot)) {
@@ -299,12 +310,19 @@
 
   const COPY_FAILED = "Couldn’t copy the link. Copy it from your browser’s address bar instead.";
 
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
   async function copyLink() {
     if (!loadout) return;
     const link = `${location.origin}${location.pathname}?${encodeLoadout(loadout)}`;
     try {
       await navigator.clipboard.writeText(link);
+      // Off, then on once the DOM has caught up, so a second copy is read out again.
+      copied = false;
+      await tick();
       copied = true;
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => (copied = false), 2500);
       if (notice === COPY_FAILED) notice = null;
     } catch {
       notice = COPY_FAILED;

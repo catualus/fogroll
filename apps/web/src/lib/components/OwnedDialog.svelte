@@ -130,10 +130,14 @@
                 class="sr-only"
                 value={pool.value}
                 checked={selected}
+                aria-labelledby="pool-{pool.value}"
+                aria-describedby="pool-{pool.value}-hint"
                 onchange={() => settings.setPerkPool(pool.value)}
               />
-              <span class="block font-display text-lg font-semibold">{pool.label}</span>
-              <span class="block text-sm text-quiet">{pool.hint}</span>
+              <span id="pool-{pool.value}" class="block font-display text-lg font-semibold">
+                {pool.label}
+              </span>
+              <span id="pool-{pool.value}-hint" class="block text-sm text-quiet">{pool.hint}</span>
             </label>
           {/each}
         </div>
@@ -148,11 +152,17 @@
                 type="checkbox"
                 class="size-4 translate-y-0.5 accent-[var(--accent)]"
                 checked={settings.filters[option.key]}
+                aria-labelledby="filter-{option.key}"
+                aria-describedby="filter-{option.key}-hint"
                 onchange={(event) => settings.setFilter(option.key, event.currentTarget.checked)}
               />
               <span>
-                <span class="font-display text-lg font-semibold">{option.label}</span>
-                <span class="block text-sm text-quiet">{option.hint}</span>
+                <span id="filter-{option.key}" class="font-display text-lg font-semibold">
+                  {option.label}
+                </span>
+                <span id="filter-{option.key}-hint" class="block text-sm text-quiet">
+                  {option.hint}
+                </span>
               </span>
             </label>
           {/each}

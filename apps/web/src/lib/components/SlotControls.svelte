@@ -10,7 +10,11 @@
   let { label, locked, onToggleLock, onReroll }: Props = $props();
 
   const iconButton =
-    "inline-flex size-9 items-center justify-center rounded-md transition-[color,background-color,transform] duration-150 ease-out hover:bg-raised active:scale-[0.94]";
+    "relative inline-flex size-9 items-center justify-center rounded-md transition-[color,background-color,transform] duration-150 ease-out hover:bg-raised active:scale-[0.94] after:absolute after:-inset-y-1 after:content-['']";
+  // The buttons look 36 px but answer taps over 44 × 44: each grows 7 px away from the other
+  // and 1 px into the gap between them, so the two areas meet without overlapping.
+  const reachLeft = "after:-left-[7px] after:-right-px";
+  const reachRight = "after:-left-px after:-right-[7px]";
 </script>
 
 <div class="flex shrink-0 gap-0.5">
@@ -18,6 +22,7 @@
     type="button"
     class={[
       iconButton,
+      reachLeft,
       "text-quiet hover:text-ink disabled:pointer-events-none disabled:opacity-35",
     ]}
     aria-label={`Re-roll ${label}`}
@@ -42,7 +47,7 @@
   </button>
   <button
     type="button"
-    class={[iconButton, locked ? "text-accent" : "text-quiet hover:text-ink"]}
+    class={[iconButton, reachRight, locked ? "text-accent" : "text-quiet hover:text-ink"]}
     aria-label={`Lock ${label}`}
     aria-pressed={locked}
     title={locked ? "Unlock: rolls will change this slot" : "Lock: rolls keep this slot"}
