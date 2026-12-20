@@ -5,7 +5,7 @@
 //! which would bring it to the foreground.
 
 use serde::Deserialize;
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 pub const LABEL: &str = "overlay";
 
@@ -15,10 +15,11 @@ const HEIGHT: f64 = 176.0;
 /// Gap to the screen's edge, in logical pixels.
 const MARGIN: f64 = 24.0;
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Corner {
     TopLeft,
+    #[default]
     TopRight,
     BottomLeft,
     BottomRight,
@@ -40,21 +41,52 @@ pub fn prepare(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Sizes the overlay for `scale` and puts it in a corner of the main screen's work area.
-pub fn place(app: &AppHandle, corner: Corner, scale: f64) -> Result<(), String> {
+/// Where the player wants the overlay; kept so it can follow the game to another screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Placement {
+    pub corner: Corner,
+    pub scale: f64,
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Placement { corner: Corner::default(), scale: 1.0 }
+    }
+}
+
+/// Sizes the overlay and puts it in a corner of the work area of `screen` (the top-left corner
+/// of the screen the game is on), or of the main screen if that's unknown or gone.
+pub fn place(app: &AppHandle, placement: Placement, screen: Option<(i32, i32)>) -> Result<(), String> {
+    let Placement { corner, scale } = placement;
     let overlay = window(app)?;
-    let monitor = overlay
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "No screen found.".to_string())?;
+    let on_game_screen = screen.and_then(|(x, y)| {
+        overlay
+            .available_monitors()
+            .ok()?
+            .into_iter()
+            .find(|m| m.position().x == x && m.position().y == y)
+    });
+    let monitor = match on_game_screen {
+        Some(monitor) => monitor,
+        None => overlay
+            .primary_monitor()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "No screen found.".to_string())?,
+    };
     let dpi = monitor.scale_factor();
     let scale = scale.clamp(0.75, 1.5);
-    let size = LogicalSize::new(WIDTH * scale, HEIGHT * scale);
-    overlay.set_size(size).map_err(|e| e.to_string())?;
-
     let area = monitor.work_area();
-    let (w, h) = (size.width * dpi, size.height * dpi);
+    let (w, h) = (WIDTH * scale * dpi, HEIGHT * scale * dpi);
     let margin = MARGIN * dpi;
+    // Screens can have different scaling, and Windows rescales a window that crosses to one.
+    // So: first onto the target screen, then the size in that screen's pixels, then the corner.
+    overlay
+        .set_position(PhysicalPosition::new(area.position.x, area.position.y))
+        .map_err(|e| e.to_string())?;
+    overlay
+        .set_size(PhysicalSize::new(w.round() as u32, h.round() as u32))
+        .map_err(|e| e.to_string())?;
+
     let left = area.position.x as f64 + margin;
     let top = area.position.y as f64 + margin;
     let right = area.position.x as f64 + area.size.width as f64 - w - margin;

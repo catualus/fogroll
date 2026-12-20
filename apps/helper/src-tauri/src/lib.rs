@@ -18,6 +18,7 @@ const FILES: [&str; 3] = ["streak.json", "settings.json", "data-cache.json"];
 struct Shared {
     hotkeys: Mutex<hotkeys::Hotkeys>,
     game: Mutex<game::GameStatus>,
+    placement: Mutex<overlay::Placement>,
 }
 
 fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
@@ -102,8 +103,16 @@ fn reset_hotkeys(
 }
 
 #[tauri::command]
-fn place_overlay(app: AppHandle, corner: overlay::Corner, scale: f64) -> Result<(), String> {
-    overlay::place(&app, corner, scale)
+fn place_overlay(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    corner: overlay::Corner,
+    scale: f64,
+) -> Result<(), String> {
+    let placement = overlay::Placement { corner, scale };
+    *state.placement.lock().unwrap() = placement;
+    let screen = state.game.lock().unwrap().screen;
+    overlay::place(&app, placement, screen)
 }
 
 #[tauri::command]
@@ -115,13 +124,19 @@ fn set_overlay_visible(app: AppHandle, visible: bool) -> Result<(), String> {
 fn watch_game(app: AppHandle) {
     std::thread::spawn(move || loop {
         let now = game::status();
-        let changed = {
-            let shared = app.state::<Shared>();
+        let shared = app.state::<Shared>();
+        let (changed, moved) = {
             let mut last = shared.game.lock().unwrap();
             let changed = *last != now;
+            // Follow the game to another screen; when its window closes, stay put.
+            let moved = now.screen.is_some() && now.screen != last.screen;
             *last = now.clone();
-            changed
+            (changed, moved)
         };
+        if moved {
+            let placement = *shared.placement.lock().unwrap();
+            let _ = overlay::place(&app, placement, now.screen);
+        }
         if changed {
             let _ = app.emit("game", now);
         }
@@ -156,6 +171,7 @@ pub fn run() {
             app.manage(Shared {
                 hotkeys: Mutex::new(keys),
                 game: Mutex::new(game::status()),
+                placement: Mutex::new(overlay::Placement::default()),
             });
             overlay::prepare(&handle)?;
             watch_game(handle);

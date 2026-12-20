@@ -2,7 +2,8 @@
 //! over.
 //!
 //! The one rule (PLAN.md §8.1): never touch the game. The process check reads the system's list
-//! of running programs, the way Task Manager does, and never opens the game's process. The
+//! of running programs, the way Task Manager does, and never opens the game's process. Which
+//! screen the game is on comes from the list of open windows, the way Alt+Tab finds them. The
 //! display check reads the game's plain-text settings file, read-only.
 
 use serde::Serialize;
@@ -24,19 +25,25 @@ pub struct GameStatus {
     pub store: Option<&'static str>,
     /// From GameUserSettings.ini: 0 exclusive fullscreen, 1 borderless, 2 windowed.
     pub fullscreen_mode: Option<u8>,
+    /// The top-left corner of the screen the game's window is on, in physical pixels, so the
+    /// overlay can go on the same screen. None before the game's window opens.
+    #[serde(skip)]
+    pub screen: Option<(i32, i32)>,
 }
 
 pub fn status() -> GameStatus {
-    let store = running_store();
+    let game = running_game();
     GameStatus {
-        running: store.is_some(),
-        store,
+        running: game.is_some(),
+        store: game.map(|(store, _)| store),
         fullscreen_mode: fullscreen_mode(),
+        screen: game.and_then(|(_, id)| screen_of(id)),
     }
 }
 
+/// The game's store and process id, if it's running.
 #[cfg(windows)]
-fn running_store() -> Option<&'static str> {
+fn running_game() -> Option<(&'static str, u32)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -64,7 +71,7 @@ fn running_store() -> Option<&'static str> {
                 .iter()
                 .find(|(exe, _)| exe.eq_ignore_ascii_case(&name))
             {
-                found = Some(*store);
+                found = Some((*store, entry.th32ProcessID));
                 break;
             }
             more = Process32NextW(snapshot, &mut entry) != 0;
@@ -75,7 +82,67 @@ fn running_store() -> Option<&'static str> {
 }
 
 #[cfg(not(windows))]
-fn running_store() -> Option<&'static str> {
+fn running_game() -> Option<(&'static str, u32)> {
+    None
+}
+
+/// The screen holding the largest visible window the game's process owns. Only the window list
+/// is read (owner, visibility, position); nothing is sent to the game's windows.
+#[cfg(windows)]
+fn screen_of(process: u32) -> Option<(i32, i32)> {
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
+
+    struct Search {
+        process: u32,
+        best: Option<(i64, HWND)>,
+    }
+
+    unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: data is the Search below, alive for the whole EnumWindows call.
+        let search = unsafe { &mut *(data as *mut Search) };
+        let mut owner = 0;
+        // SAFETY: reads the window list only; the game's process is never opened.
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut owner);
+            if owner != search.process || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+                return 1;
+            }
+            let mut rect: RECT = std::mem::zeroed();
+            if GetWindowRect(hwnd, &mut rect) == 0 {
+                return 1;
+            }
+            let area = i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
+            if search.best.is_none_or(|(best, _)| area > best) {
+                search.best = Some((area, hwnd));
+            }
+        }
+        1
+    }
+
+    let mut search = Search { process, best: None };
+    // SAFETY: the callback only reads window facts; search outlives the call.
+    unsafe {
+        EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
+        let (_, hwnd) = search.best?;
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+        Some((info.rcMonitor.left, info.rcMonitor.top))
+    }
+}
+
+#[cfg(not(windows))]
+fn screen_of(_process: u32) -> Option<(i32, i32)> {
     None
 }
 

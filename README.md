@@ -59,10 +59,12 @@ storage.
 ## The desktop helper
 
 `apps/helper` is a small Windows app (Tauri) that keeps your win streak and shows it over the
-game in a corner of the screen, with your current character and perks. It never reads, injects
-into or changes Dead by Daylight: it checks the system's list of running programs to see whether
-the game is open, and reads the game's settings file to warn you if it's in exclusive fullscreen,
-where no overlay can show. Switch the game to borderless (windowed fullscreen) to see it.
+game in a corner of the screen, with your current character and perks. With more than one
+screen, the overlay goes on the one the game is on, and follows the game if you move it. It never
+reads, injects into or changes Dead by Daylight: it checks the system's list of running programs
+to see whether the game is open, the list of open windows (as Alt+Tab does) to see which screen
+it's on, and reads the game's settings file to warn you if it's in exclusive fullscreen, where no
+overlay can show. Switch the game to borderless (windowed fullscreen) to see it.
 
 You enter each result yourself after the match, and the helper judges it against your win rules.
 
