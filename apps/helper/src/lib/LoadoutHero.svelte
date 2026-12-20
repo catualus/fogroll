@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { iconUrl } from "./data.ts";
+  import type { Helper } from "./helper.svelte.ts";
+
+  let { helper }: { helper: Helper } = $props();
+
+  const shown = $derived(helper.shown);
+  const icons = $derived(helper.data?.icons);
+  const killer = $derived(shown?.character.role === "killer");
+  const portrait = $derived(shown ? iconUrl(icons?.characters[shown.character.id]) : null);
+</script>
+
+<!--
+  The stage: the character stands in their light (the lantern, or the killer's red stain) and fades
+  into the fog at their feet; the perks sit beside them as the game draws them. A new loadout
+  replays the reveal; a result doesn't, so entering results stays instant.
+-->
+<section
+  aria-labelledby={shown ? "loadout-name" : undefined}
+  aria-label={shown ? undefined : "Loadout"}
+  class="@container relative isolate overflow-hidden rounded-xl border border-rule bg-raised/60"
+>
+  {#if shown}
+    {#key helper.streak.loadout}
+      <div class="grid @lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <div class="relative h-56 @lg:h-auto @lg:min-h-64" aria-hidden="true">
+          <div
+            class={[
+              "glow absolute inset-x-[-15%] top-[2%] bottom-[-10%]",
+              killer ? "light-killer heartbeat" : "light-survivor flicker",
+            ]}
+          ></div>
+          {#if portrait}
+            <!-- The bust fills the stage's height; its square edges are cut by the column. -->
+            <div
+              class="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,black_75%,transparent)]"
+            >
+              <img
+                src={portrait}
+                alt=""
+                class="rise fade-feet absolute bottom-0 left-1/2 h-[104%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom"
+              />
+            </div>
+          {:else}
+            <svg
+              viewBox="0 0 64 64"
+              class="rise absolute inset-x-0 bottom-0 mx-auto h-4/5 text-rule"
+              fill="currentColor"
+            >
+              <circle cx="32" cy="25" r="12" />
+              <path d="M8 64c0-15 10.7-24 24-24s24 9 24 24z" />
+            </svg>
+          {/if}
+          <!-- The fog bank the portrait stands in, thickest at the floor. -->
+          <div
+            class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-raised to-transparent"
+          ></div>
+        </div>
+
+        <div class="relative min-w-0 px-5 pt-3 pb-5 @lg:pt-5 @lg:pl-1">
+          <p
+            class={[
+              "rise font-display text-lg font-semibold",
+              killer ? "text-stain-text" : "text-accent",
+            ]}
+          >
+            {killer ? "Killer" : "Survivor"}
+          </p>
+          <h2
+            id="loadout-name"
+            class="rise font-display text-[2.6rem] leading-[0.95] font-bold tracking-tight @2xl:text-5xl"
+            style:--delay="40ms"
+            translate="no"
+          >
+            {shown.character.name}
+          </h2>
+
+          <ul class="mt-5 grid grid-cols-4 gap-2" aria-label="Perks">
+            {#each shown.perks as perk, i (perk.id)}
+              <li
+                class="turn-up flex min-w-0 flex-col items-center text-center"
+                style:--delay="{60 + i * 40}ms"
+              >
+                <span class="relative grid size-16 place-items-center" aria-hidden="true">
+                  <span class="tile-frame size-[2.65rem] rotate-45" data-rarity="veryrare"></span>
+                  {#if iconUrl(icons?.perks[perk.id])}
+                    <img src={iconUrl(icons?.perks[perk.id])} alt="" class="relative size-16" />
+                  {/if}
+                </span>
+                <span
+                  class="mt-1 line-clamp-2 font-display text-[0.95rem] leading-tight font-medium"
+                  translate="no"
+                >
+                  {perk.name}
+                </span>
+              </li>
+            {/each}
+          </ul>
+
+          {#if shown.extras.length > 0}
+            <ul class="mt-5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-rule/70 pt-4">
+              {#each shown.extras as extra, i (i)}
+                <li class="fog-clear flex min-w-0 items-center gap-2.5" style:--delay="200ms">
+                  <span
+                    class="relative grid size-10 shrink-0 place-items-center"
+                    data-rarity={extra.rarity}
+                    aria-hidden="true"
+                  >
+                    {#if extra.icon}
+                      <span class="tile-frame inset-0 rounded-[3px]"></span>
+                      <img src={extra.icon} alt="" class="relative size-10" />
+                    {:else}
+                      <span class="size-9 rounded border border-dashed border-rule"></span>
+                    {/if}
+                  </span>
+                  <span class="min-w-0 leading-tight">
+                    <span class="block font-display text-sm text-quiet">{extra.label}</span>
+                    <span class="block truncate font-display text-base font-medium" translate="no">
+                      {extra.name}
+                    </span>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      </div>
+    {/key}
+  {:else}
+    <div class="grid min-h-72 place-items-center p-6 text-center">
+      {#if helper.problem}
+        <p class="max-w-md">{helper.problem}</p>
+      {:else if helper.dataError}
+        <p class="max-w-md text-quiet">No game data yet, so nothing to roll.</p>
+      {:else}
+        <p class="text-quiet italic">Loading the game data…</p>
+      {/if}
+    </div>
+  {/if}
+</section>

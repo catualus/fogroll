@@ -1,0 +1,192 @@
+<script lang="ts">
+  import type { Corner } from "../bridge.ts";
+  import type { Helper } from "../helper.svelte.ts";
+  import OverlayCard from "../OverlayCard.svelte";
+
+  let { helper }: { helper: Helper } = $props();
+
+  const CORNERS: { value: Corner; label: string; place: string }[] = [
+    { value: "top-left", label: "Top left", place: "top-0 left-0 items-start justify-start" },
+    { value: "top-right", label: "Top right", place: "top-0 right-0 items-start justify-end" },
+    {
+      value: "bottom-left",
+      label: "Bottom left",
+      place: "bottom-0 left-0 items-end justify-start",
+    },
+    {
+      value: "bottom-right",
+      label: "Bottom right",
+      place: "bottom-0 right-0 items-end justify-end",
+    },
+  ];
+  const SIZES = [
+    { value: 0.85, label: "Small" },
+    { value: 1, label: "Medium" },
+    { value: 1.2, label: "Large" },
+  ];
+
+  /** The preview is a screen 1600 points wide, drawn at whatever width fits here. */
+  let width = $state(0);
+  const zoom = $derived(width / 1600);
+
+  const status = $derived(
+    helper.overlayShowing
+      ? "Showing now, over the game."
+      : helper.overlay.enabled
+        ? "Appears when Dead by Daylight starts."
+        : "Turned off.",
+  );
+</script>
+
+{#snippet toggle(label: string, checked: boolean, disabled: boolean, change: (on: boolean) => void)}
+  <label
+    class={[
+      "flex cursor-pointer items-center justify-between gap-4 border-b border-rule/70 py-3",
+      disabled && "cursor-default opacity-50",
+    ]}
+  >
+    <span class="font-display text-lg font-medium">{label}</span>
+    <input
+      type="checkbox"
+      role="switch"
+      class="peer sr-only"
+      {checked}
+      {disabled}
+      onchange={(e) => change(e.currentTarget.checked)}
+    />
+    <span
+      class="relative h-6 w-11 shrink-0 rounded-full border border-rule bg-sunk transition-colors duration-150 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent after:absolute after:top-0.5 after:left-0.5 after:size-[1.125rem] after:rounded-full after:bg-quiet after:transition-transform after:duration-150 after:ease-out peer-checked:after:translate-x-5 peer-checked:after:bg-on-accent"
+      aria-hidden="true"
+    ></span>
+  </label>
+{/snippet}
+
+<div class="space-y-6">
+  <header>
+    <h1 class="font-display text-4xl leading-none font-bold">Overlay</h1>
+    <p class="mt-1.5 max-w-prose text-quiet">
+      A small card over the game with your streak and loadout. It never takes clicks or focus from
+      the game, and needs the game in borderless or windowed mode.
+    </p>
+  </header>
+
+  <div class="@container">
+    <div class="grid gap-8 @3xl:grid-cols-[17rem_minmax(0,1fr)]">
+      <div>
+        {@render toggle("Show the overlay", helper.overlay.enabled, false, (on) =>
+          helper.updateOverlay({ enabled: on }),
+        )}
+        {@render toggle(
+          "Only while the game runs",
+          helper.overlay.autoHide,
+          !helper.overlay.enabled,
+          (on) => helper.updateOverlay({ autoHide: on }),
+        )}
+
+        <fieldset class="mt-5">
+          <legend class="font-display text-lg font-medium">Size</legend>
+          <div class="mt-2 flex rounded-lg border border-rule bg-sunk/60 p-1">
+            {#each SIZES as size (size.value)}
+              {@const selected = helper.overlay.scale === size.value}
+              <label
+                class={[
+                  "flex-1 cursor-pointer rounded-md py-1 text-center font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+                  selected ? "bg-lifted text-ink" : "text-quiet hover:text-ink",
+                ]}
+              >
+                <input
+                  type="radio"
+                  name="size"
+                  class="sr-only"
+                  checked={selected}
+                  onchange={() => helper.updateOverlay({ scale: size.value })}
+                />
+                {size.label}
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+
+        <label class="mt-5 block">
+          <span class="flex items-baseline justify-between font-display text-lg font-medium">
+            Opacity
+            <span class="text-base text-quiet tabular-nums">
+              {Math.round(helper.overlay.opacity * 100)}%
+            </span>
+          </span>
+          <input
+            type="range"
+            min="0.4"
+            max="1"
+            step="0.05"
+            class="mt-2 block w-full accent-[var(--accent)]"
+            value={helper.overlay.opacity}
+            oninput={(e) => helper.updateOverlay({ opacity: Number(e.currentTarget.value) })}
+          />
+        </label>
+
+        <p class="mt-5 flex items-center gap-2 font-display text-base text-quiet" role="status">
+          <span
+            class={[
+              "size-2 rounded-full",
+              helper.overlayShowing ? "bg-win" : "border border-quiet",
+            ]}
+            aria-hidden="true"
+          ></span>
+          {status}
+        </p>
+      </div>
+
+      <fieldset class="min-w-0">
+        <legend class="font-display text-lg font-medium">
+          Corner <span class="font-normal text-quiet">(click a corner of the screen)</span>
+        </legend>
+        <div
+          bind:clientWidth={width}
+          class="relative mt-2 aspect-video overflow-hidden rounded-lg border border-rule bg-[radial-gradient(120%_90%_at_50%_110%,#2a3a3f,#111a1e_55%,#0a0e10)]"
+        >
+          <!-- A suggestion of a map in the fog, so the card reads as sitting over the game. -->
+          <div
+            class="absolute inset-x-0 bottom-0 h-2/5 bg-[linear-gradient(to_top,rgb(120_145_155/0.18),transparent)]"
+            aria-hidden="true"
+          ></div>
+          {#each CORNERS as corner (corner.value)}
+            {@const selected = helper.overlay.corner === corner.value}
+            <label
+              class={[
+                "group absolute flex h-1/2 w-1/2 cursor-pointer p-[1.5%] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent",
+                corner.place,
+              ]}
+            >
+              <input
+                type="radio"
+                name="corner"
+                class="sr-only"
+                checked={selected}
+                onchange={() => helper.updateOverlay({ corner: corner.value })}
+              />
+              <span class="sr-only">{corner.label}</span>
+              {#if selected}
+                <span style:zoom aria-hidden="true">
+                  <OverlayCard view={helper.view} animate={false} />
+                </span>
+              {:else}
+                <span
+                  class="grid place-items-center rounded-md border border-dashed border-quiet/40 font-display text-sm text-quiet/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-has-focus-visible:opacity-100"
+                  style:width="{(360 * helper.overlay.scale * zoom) | 0}px"
+                  style:height="{(176 * helper.overlay.scale * zoom) | 0}px"
+                  aria-hidden="true"
+                >
+                  Put it here
+                </span>
+              {/if}
+            </label>
+          {/each}
+        </div>
+        <p class="mt-2 text-sm text-quiet">
+          The overlay goes on whichever screen the game is on, and follows it.
+        </p>
+      </fieldset>
+    </div>
+  </div>
+</div>

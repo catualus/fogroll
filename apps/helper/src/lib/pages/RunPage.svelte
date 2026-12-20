@@ -1,0 +1,82 @@
+<script lang="ts">
+  import type { RoleChoice } from "@fogroll/engine";
+  import type { Helper } from "../helper.svelte.ts";
+  import LoadoutHero from "../LoadoutHero.svelte";
+  import RecentResults from "../RecentResults.svelte";
+  import ResultEntry from "../ResultEntry.svelte";
+  import StreakTally from "../StreakTally.svelte";
+
+  let { helper, onhistory }: { helper: Helper; onhistory: () => void } = $props();
+
+  const MODE_NAME = { classic: "Classic", randomizer: "Randomizer", ironman: "Ironman" } as const;
+  const MODE_HINT = {
+    classic: "One character and build until you roll again.",
+    randomizer: "A new character and build after every result.",
+    ironman: "Win with every killer once. A loss starts over.",
+  } as const;
+  const ROLES: { value: RoleChoice; label: string }[] = [
+    { value: "any", label: "Either" },
+    { value: "survivor", label: "Survivor" },
+    { value: "killer", label: "Killer" },
+  ];
+  const ironman = $derived(helper.streak.mode === "ironman");
+</script>
+
+<div class="space-y-5">
+  <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <div>
+      <h1 class="font-display text-4xl leading-none font-bold">{MODE_NAME[helper.streak.mode]}</h1>
+      <p class="mt-1.5 text-quiet">{MODE_HINT[helper.streak.mode]}</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <fieldset
+        class="flex rounded-lg border border-rule bg-sunk/60 p-1 disabled:opacity-50"
+        disabled={ironman}
+      >
+        <legend class="sr-only">Play as</legend>
+        {#each ROLES as role (role.value)}
+          {@const selected = helper.streak.role === role.value}
+          <label
+            class={[
+              "cursor-pointer rounded-md px-3 py-1 font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+              selected ? "bg-lifted text-ink" : "text-quiet hover:text-ink",
+            ]}
+          >
+            <input
+              type="radio"
+              name="role"
+              class="sr-only"
+              checked={selected}
+              onchange={() => helper.setRole(role.value)}
+            />
+            {role.label}
+          </label>
+        {/each}
+      </fieldset>
+      <button
+        type="button"
+        class="rounded-lg border border-accent/70 px-4 py-1.5 font-display text-lg font-semibold text-accent transition-[color,background-color,transform] duration-150 ease-out hover:bg-accent/10 active:scale-[0.97] disabled:opacity-50"
+        disabled={!helper.data}
+        onclick={() => helper.reroll()}
+      >
+        {ironman ? "Another killer" : "New loadout"}
+      </button>
+    </div>
+  </header>
+
+  {#if helper.problem && helper.shown}
+    <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{helper.problem}</p>
+  {/if}
+
+  <div class="@container">
+    <div class="grid gap-4 @3xl:grid-cols-[minmax(0,1fr)_15rem]">
+      <LoadoutHero {helper} />
+      <div class="flex flex-col gap-5">
+        <StreakTally {helper} />
+        <RecentResults {helper} onall={onhistory} />
+      </div>
+    </div>
+  </div>
+
+  <ResultEntry {helper} />
+</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { HotkeyAction } from "./bridge.ts";
   import type { Helper } from "./helper.svelte.ts";
   import { formatKeys, keysFromEvent, mayBlockAltGr } from "./keys.ts";
@@ -33,27 +34,55 @@
   let problem = $state<{ action: HotkeyAction | null; text: string } | null>(null);
   let busy = $state(false);
 
+  const isCount = (action: HotkeyAction) => action.startsWith("count-");
+  const isResult = (action: HotkeyAction) => action === "win" || action === "loss";
+  /** The table's three row groups: Win and Loss, the count keys, then the rest. */
+  const results = $derived(helper.hotkeys.filter((h) => isResult(h.action)));
+  const counts = $derived(helper.hotkeys.filter((h) => isCount(h.action)));
+  const others = $derived(helper.hotkeys.filter((h) => !isResult(h.action) && !isCount(h.action)));
+
   const altGr = $derived(helper.hotkeys.some((h) => h.keys && mayBlockAltGr(h.keys)));
   const anyTaken = $derived(helper.hotkeys.some((h) => h.keys && !h.registered));
+
+  /** Each row's Change button, so focus can go back to it after listening. */
+  const changeButtons: Partial<Record<HotkeyAction, HTMLButtonElement>> = {};
+  let cancelButton = $state<HTMLButtonElement>();
 
   async function listen(action: HotkeyAction) {
     problem = null;
     await helper.pauseHotkeys();
     listening = action;
+    await tick();
+    cancelButton?.focus();
+  }
+
+  /** Puts focus back on the row's Change button once it is back in the page. */
+  async function refocus(action: HotkeyAction) {
+    await tick();
+    changeButtons[action]?.focus();
   }
 
   async function stopListening() {
-    if (!listening) return;
+    const action = listening;
+    if (!action) return;
     listening = null;
+    helper.announcement = "Hotkey unchanged.";
+    void refocus(action);
     await helper.resumeHotkeys();
+  }
+
+  function fail(action: HotkeyAction | null, text: string) {
+    problem = { action, text };
+    helper.announcement = text;
   }
 
   async function change(action: HotkeyAction, keys: string | null) {
     busy = true;
     const why = await helper.setHotkey(action, keys);
     busy = false;
+    void refocus(action);
     if (why) {
-      problem = { action, text: why };
+      fail(action, why);
     } else {
       problem = null;
       helper.announcement = keys
@@ -76,10 +105,8 @@
     listening = null;
     const other = helper.hotkeys.find((h) => h.action !== action && h.keys === keys);
     if (other) {
-      problem = {
-        action,
-        text: `${formatKeys(keys)} is already used for “${name(other.action)}”.`,
-      };
+      fail(action, `${formatKeys(keys)} is already used for “${name(other.action)}”.`);
+      void refocus(action);
       void helper.resumeHotkeys();
       return;
     }
@@ -90,8 +117,11 @@
     busy = true;
     const why = await helper.resetHotkeys();
     busy = false;
-    problem = why ? { action: null, text: why } : null;
-    if (!why) helper.announcement = "Hotkeys are back to the defaults.";
+    if (why) fail(null, why);
+    else {
+      problem = null;
+      helper.announcement = "Hotkeys are back to the defaults.";
+    }
   }
 </script>
 
@@ -99,31 +129,42 @@
 <svelte:window onkeydowncapture={onKeydown} onblur={() => void stopListening()} />
 
 {#snippet row(action: HotkeyAction, keys: string | null, registered: boolean)}
-  <tr class="border-t border-rule align-top">
-    <td class="py-1.5 pr-3">
+  <tr class="border-t border-rule/60 align-middle">
+    <td class="py-2.5 pr-3 pl-4 font-display text-lg font-medium">
       {#if action.startsWith("count-")}<span class="sr-only">Kills or escapes:</span>{/if}
       {LABELS[action]}
     </td>
-    <td class="py-1.5 text-right whitespace-nowrap">
+    <td class="py-2.5 text-right whitespace-nowrap">
       {#if listening === action}
         <span
-          class="rounded border border-dashed border-accent px-1.5 py-0.5 font-display text-accent"
+          class="rounded-md border border-dashed border-accent px-2 py-1 font-display text-base text-accent"
         >
           Press keys
         </span>
       {:else if keys}
-        <kbd class="rounded border border-rule bg-raised px-1.5 py-0.5 font-display">
+        <kbd
+          class="rounded-md border border-rule border-b-2 bg-lifted px-2 py-0.5 font-display text-base font-medium"
+        >
           {formatKeys(keys)}
         </kbd>
       {:else}
-        <span class="text-quiet">Off</span>
+        <span class="font-display text-base text-quiet">Off</span>
       {/if}
     </td>
-    <td class="py-1 pl-2 text-right whitespace-nowrap">
+    <td class="py-2 pr-3 pl-2 text-right whitespace-nowrap">
       {#if listening === action}
-        <button type="button" class={small} onclick={() => void stopListening()}>Cancel</button>
+        <button
+          bind:this={cancelButton}
+          type="button"
+          class={small}
+          aria-describedby="listening-note"
+          onclick={() => void stopListening()}
+        >
+          Cancel
+        </button>
       {:else}
         <button
+          bind:this={changeButtons[action]}
           type="button"
           class={small}
           disabled={busy || listening !== null}
@@ -149,45 +190,67 @@
   <!-- Notes get their own line, so the table doesn't reflow around them. -->
   {#if listening === action}
     <tr>
-      <td colspan="3" class="pb-2 text-right text-accent" aria-live="assertive">
+      <td id="listening-note" colspan="3" class="px-4 pb-2.5 text-right text-sm text-accent">
         Press the new keys now, holding Ctrl or Alt. Esc cancels.
       </td>
     </tr>
   {:else if problem?.action === action}
     <tr>
-      <td colspan="3" class="pb-2 text-right text-stain">
-        <span role="alert">{problem.text}</span>
+      <td colspan="3" class="px-4 pb-2.5 text-right text-sm text-stain-text">
+        {problem.text}
       </td>
     </tr>
   {:else if keys && !registered}
     <tr>
-      <td colspan="3" class="pb-2 text-right text-stain">
+      <td colspan="3" class="px-4 pb-2.5 text-right text-sm text-stain-text">
         Another program already uses {formatKeys(keys)}.
       </td>
     </tr>
   {/if}
 {/snippet}
 
-<section aria-labelledby="hotkeys-title">
-  <h2 id="hotkeys-title" class="font-display text-xl font-semibold">Hotkeys</h2>
-  <p class="mt-1 text-sm text-quiet">They work while the game has focus.</p>
-  <table class="mt-2 w-full text-sm">
-    <tbody>
-      {#each helper.hotkeys as hotkey (hotkey.action)}
-        {#if hotkey.action === "count-0"}
-          <tr class="border-t border-rule">
-            <th scope="col" colspan="3" class="pt-2 pb-1 text-left font-normal text-quiet">
-              Kills, or survivors who escaped
-            </th>
-          </tr>
-        {/if}
-        {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
-      {/each}
-    </tbody>
-  </table>
+<div class="max-w-3xl">
+  <header>
+    <h1 id="hotkeys-title" class="font-display text-4xl leading-none font-bold">Hotkeys</h1>
+    <p class="mt-1.5 text-quiet">
+      Enter results without leaving the game: they work while the game has focus.
+    </p>
+  </header>
+  <div class="mt-5 overflow-hidden rounded-xl border border-rule bg-raised/60">
+    <table
+      class="w-full [&_tbody:first-child_tr:first-child]:border-t-0"
+      aria-labelledby="hotkeys-title"
+    >
+      <!-- The count keys sit in their own row group, under a heading for the group. -->
+      <tbody>
+        {#each results as hotkey (hotkey.action)}
+          {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+        {/each}
+      </tbody>
+      <tbody>
+        <tr class="border-t border-rule/60 bg-sunk/40">
+          <th
+            scope="rowgroup"
+            colspan="3"
+            class="px-4 pt-3 pb-1.5 text-left font-display text-base font-medium text-quiet"
+          >
+            Kills, or survivors who escaped
+          </th>
+        </tr>
+        {#each counts as hotkey (hotkey.action)}
+          {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+        {/each}
+      </tbody>
+      <tbody>
+        {#each others as hotkey (hotkey.action)}
+          {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+        {/each}
+      </tbody>
+    </table>
+  </div>
 
   {#if problem && problem.action === null}
-    <p class="mt-2 text-sm text-stain" role="alert">{problem.text}</p>
+    <p class="mt-2 text-sm text-stain-text">{problem.text}</p>
   {/if}
   <div class="mt-3 flex flex-wrap gap-2">
     <button
@@ -216,4 +279,4 @@
       that happens, change those hotkeys: Ctrl+Alt with a numpad key, or a function key, is safe.
     </p>
   {/if}
-</section>
+</div>

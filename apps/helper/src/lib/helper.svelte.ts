@@ -11,7 +11,7 @@ import {
   type Locks,
   type RoleChoice,
 } from "@fogroll/engine";
-import type { Character, Perk, Role } from "@fogroll/schema";
+import type { Character, Perk, Rarity, Role } from "@fogroll/schema";
 import {
   characterOf,
   initialState,
@@ -104,8 +104,8 @@ function parseSettings(raw: string | null): OverlaySettings {
 export interface ShownLoadout {
   character: Character;
   perks: Perk[];
-  /** Item or power, add-ons and offering, as name and icon. */
-  extras: { label: string; name: string; icon: string | null }[];
+  /** Item or power, add-ons and offering, as name, icon and bloodweb rarity. */
+  extras: { label: string; name: string; icon: string | null; rarity: Rarity }[];
 }
 
 /**
@@ -165,8 +165,17 @@ export class Helper {
   hotkeys = $state.raw<HotkeyStatus[]>([]);
   /** Why the last roll failed, if it did. */
   problem = $state<string | null>(null);
+  #announcement = $state("");
+  /** Goes up with every announcement, so saying the same thing twice still reads out twice. */
+  announced = $state(0);
   /** Read out by screen readers after each action, and shown under the result buttons. */
-  announcement = $state("");
+  get announcement() {
+    return this.#announcement;
+  }
+  set announcement(text: string) {
+    this.#announcement = text;
+    this.announced++;
+  }
   #lastResult = $state.raw<OverlayView["last"]>(null);
   #resultCount = 0;
 
@@ -317,14 +326,20 @@ export class Helper {
           label: "Power",
           name: power.name,
           icon: iconUrl(data.icons.powers[power.id]),
+          rarity: "none",
         });
       }
     } else {
       const item = locks.itemId ? snapshot.items[locks.itemId] : undefined;
       extras.push(
         item
-          ? { label: "Item", name: item.name, icon: iconUrl(data.icons.items[item.id]) }
-          : { label: "Item", name: "No item", icon: null },
+          ? {
+              label: "Item",
+              name: item.name,
+              icon: iconUrl(data.icons.items[item.id]),
+              rarity: item.rarity,
+            }
+          : { label: "Item", name: "No item", icon: null, rarity: "none" },
       );
     }
     for (const id of locks.addonIds ?? []) {
@@ -334,6 +349,7 @@ export class Helper {
           label: "Add-on",
           name: addon.name,
           icon: iconUrl(data.icons.addons[addon.id]),
+          rarity: addon.rarity,
         });
       }
     }
@@ -343,6 +359,7 @@ export class Helper {
         label: "Offering",
         name: offering.name,
         icon: iconUrl(data.icons.offerings[offering.id]),
+        rarity: offering.rarity,
       });
     }
     return { character, perks, extras };
@@ -360,12 +377,15 @@ export class Helper {
     void saveText("streak.json", serializeState(next));
   }
 
+  /** The last settings write; each waits for the one before, so a slider's writes land in order. */
+  #settingsSaved: Promise<unknown> = Promise.resolve();
+
   #setOverlay(next: OverlaySettings) {
     this.overlay = next;
-    void saveText(
-      "settings.json",
-      JSON.stringify({ version: 1, overlay: next } satisfies SettingsV1),
-    );
+    const text = JSON.stringify({ version: 1, overlay: next } satisfies SettingsV1);
+    this.#settingsSaved = this.#settingsSaved
+      .catch(() => {})
+      .then(() => saveText("settings.json", text));
   }
 
   #roll(role: RoleChoice, locks: Locks = {}): boolean {

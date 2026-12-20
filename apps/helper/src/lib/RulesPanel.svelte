@@ -59,7 +59,7 @@
 {/snippet}
 
 <section aria-labelledby="rules-title">
-  <h2 id="rules-title" class="font-display text-xl font-semibold">Win rules</h2>
+  <h2 id="rules-title" class="font-display text-2xl font-semibold">Win rules</h2>
   {#if !rules}
     <p class="mt-1 rounded-md border-l-4 border-accent bg-raised px-3 py-2 text-sm">
       Pick the rules your streak follows. Until you do, Win and Loss are your own call, and the kill
@@ -77,10 +77,13 @@
       {@const selected = (pending ? presetOf(pending) : preset)?.id === p.id}
       <label
         class={[
-          "cursor-pointer rounded-md border-2 px-4 py-2 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-          selected ? "border-accent bg-raised" : "border-rule hover:border-quiet",
+          "relative cursor-pointer overflow-hidden rounded-lg border px-4 py-2.5 transition-[background-color,border-color] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+          selected ? "border-accent/70 bg-lifted" : "border-rule bg-raised/60 hover:border-quiet",
         ]}
       >
+        {#if selected}
+          <span class="absolute inset-y-0 left-0 w-1 bg-accent" aria-hidden="true"></span>
+        {/if}
         <input
           type="radio"
           name="preset"
@@ -89,12 +92,13 @@
           aria-describedby="preset-{p.id}"
           onchange={() => choose(p.rules)}
         />
-        <span class="block font-display text-lg font-semibold">{p.name}</span>
+        <span class="block font-display text-xl font-bold">{p.name}</span>
         <span id="preset-{p.id}" class="block text-sm text-quiet">{p.description}</span>
       </label>
     {/each}
     {#if rules && !preset && !pending}
-      <p class="rounded-md border-2 border-accent bg-raised px-4 py-2">
+      <p class="relative overflow-hidden rounded-lg border border-accent/70 bg-lifted px-4 py-2.5">
+        <span class="absolute inset-y-0 left-0 w-1 bg-accent" aria-hidden="true"></span>
         <span class="block font-display text-lg font-semibold">Your own rules</span>
         <span class="block text-sm text-quiet">Set below.</span>
       </p>
@@ -105,7 +109,7 @@
     type="button"
     class="mt-3 font-display text-lg text-accent underline-offset-4 hover:underline"
     aria-expanded={adjusting}
-    aria-controls="rules-editor"
+    aria-controls={adjusting ? "rules-editor" : undefined}
     onclick={() => (adjusting = !adjusting)}
   >
     {adjusting ? "Hide the rule settings" : "Adjust the rules"}

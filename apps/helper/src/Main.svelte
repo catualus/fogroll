@@ -1,24 +1,30 @@
 <script lang="ts">
-  import type { RoleChoice } from "@fogroll/engine";
-  import type { Mode } from "@fogroll/streak";
-  import { onMount } from "svelte";
-  import { onOverlayReady, sendView, type Corner } from "./lib/bridge.ts";
-  import { iconUrl } from "./lib/data.ts";
-  import { detailLabel, Helper } from "./lib/helper.svelte.ts";
+  import { onMount, tick } from "svelte";
+  import { onOverlayReady, sendView } from "./lib/bridge.ts";
+  import { Helper } from "./lib/helper.svelte.ts";
   import HotkeysPanel from "./lib/HotkeysPanel.svelte";
-  import ResultEntry from "./lib/ResultEntry.svelte";
+  import { Motion } from "./lib/motion.svelte.ts";
+  import HistoryPage from "./lib/pages/HistoryPage.svelte";
+  import OverlayPage from "./lib/pages/OverlayPage.svelte";
+  import RunPage from "./lib/pages/RunPage.svelte";
+  import StreakPage from "./lib/pages/StreakPage.svelte";
+  import Rail, { type Page } from "./lib/Rail.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
-  import RulesPanel from "./lib/RulesPanel.svelte";
 
   const helper = new Helper();
+  const motion = new Motion();
   let startError = $state<string | null>(null);
+  let page = $state<Page>("run");
+  let content = $state<HTMLElement>();
 
   onMount(() => {
+    const stopMotion = motion.start();
     helper.start().catch((error: unknown) => {
       startError = error instanceof Error ? error.message : String(error);
     });
     const stop = onOverlayReady(() => void sendView(helper.view));
     return () => {
+      stopMotion();
       helper.stop();
       void stop.then((unlisten) => unlisten());
     };
@@ -33,391 +39,99 @@
     helper.syncOverlayWindow();
   });
 
-  const STORE_NAMES = { steam: "Steam", epic: "Epic Games", microsoft: "Microsoft Store" };
-  const RESULT_LOOK = {
-    win: "text-win",
-    loss: "text-stain",
-    draw: "text-ink",
-    void: "text-quiet",
-  } as const;
-  const RESULT_WORD = { win: "Win", loss: "Loss", draw: "Draw", void: "Void" } as const;
+  // The live region empties, then takes the new text a moment later: a screen reader only
+  // speaks a change, so this is what makes a repeated message ("Nothing to undo.") read again.
+  let spoken = $state("");
+  $effect(() => {
+    void helper.announced;
+    const text = helper.announcement;
+    spoken = "";
+    const timer = setTimeout(() => (spoken = text), 60);
+    return () => clearTimeout(timer);
+  });
 
-  const MODES: { value: Mode; label: string; hint: string }[] = [
-    {
-      value: "classic",
-      label: "Classic",
-      hint: "One character and build until you roll again.",
-    },
-    {
-      value: "randomizer",
-      label: "Randomizer",
-      hint: "A new character and build after every result.",
-    },
-    {
-      value: "ironman",
-      label: "Ironman",
-      hint: "Win with every killer once. A loss starts over.",
-    },
-  ];
-  const ROLES: { value: RoleChoice; label: string }[] = [
-    { value: "any", label: "Either side" },
-    { value: "survivor", label: "Survivor" },
-    { value: "killer", label: "Killer" },
-  ];
-  const CORNERS: { value: Corner; label: string }[] = [
-    { value: "top-left", label: "Top left" },
-    { value: "top-right", label: "Top right" },
-    { value: "bottom-left", label: "Bottom left" },
-    { value: "bottom-right", label: "Bottom right" },
-  ];
-  const SIZES = [
-    { value: 0.85, label: "Small" },
-    { value: 1, label: "Medium" },
-    { value: 1.2, label: "Large" },
-  ];
-
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-  const pressable =
-    "transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50";
-  const ironman = $derived(helper.streak.mode === "ironman");
-  const quietButton = `rounded-md border border-rule px-3 py-1.5 font-display text-lg text-ink hover:border-quiet hover:bg-lifted ${pressable}`;
-  const choice =
-    "cursor-pointer rounded-md px-3 py-1 font-display text-lg has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent";
+  async function go(next: Page) {
+    page = next;
+    content?.scrollTo({ top: 0 });
+    // Move focus to the new page's heading, so keyboard and screen-reader users land on it.
+    await tick();
+    const heading = content?.querySelector<HTMLElement>("h1");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 </script>
 
-<p class="sr-only" aria-live="polite">{helper.announcement}</p>
+<p class="sr-only" aria-live="polite">{spoken}</p>
 
-<div class="mx-auto max-w-5xl px-6 py-5">
-  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
-    <h1 class="font-display text-3xl font-semibold">Fogroll Helper</h1>
-    <p class="flex items-center gap-2 text-sm" role="status">
-      <span
-        class={[
-          "size-2.5 rounded-full",
-          helper.game.running ? "bg-win" : "border border-quiet bg-transparent",
-        ]}
-        aria-hidden="true"
-      ></span>
-      {#if helper.game.running}
-        Dead by Daylight is running{helper.game.store ? ` (${STORE_NAMES[helper.game.store]})` : ""}
-      {:else}
-        <span class="text-quiet">Dead by Daylight isn't running</span>
-      {/if}
-    </p>
-  </header>
+<div class="grid h-full grid-cols-[auto_minmax(0,1fr)]">
+  <Rail {page} {helper} {motion} onpage={go} />
 
-  {#if startError}
-    <p class="mt-4 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
-      The helper couldn't start: {startError}
-    </p>
-  {/if}
-  {#if helper.game.fullscreenMode === 0}
-    <p class="mt-4 rounded-md border-l-4 border-accent bg-raised px-4 py-3">
-      Dead by Daylight is set to exclusive fullscreen, where no overlay can show. In the game's
-      graphics settings, switch the display mode to borderless (windowed fullscreen).
-    </p>
-  {/if}
-  <UpdateNotice gameRunning={helper.game.running} />
-  {#if helper.dataError}
-    <div class="mt-4 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
-      <p>{helper.dataError}</p>
-      <button type="button" class={[quietButton, "mt-2"]} onclick={() => helper.reloadData()}>
-        Try again
-      </button>
+  <div class="relative isolate min-h-0 overflow-hidden">
+    <!-- The fog the pages sit in, behind everything and never in the way of a click. -->
+    <div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+      <div
+        class="absolute inset-0 bg-[radial-gradient(60rem_26rem_at_20%_110%,rgb(120_145_155/0.1),transparent_70%),radial-gradient(50rem_30rem_at_95%_-10%,rgb(150_170_178/0.07),transparent_70%)]"
+      ></div>
+      <div class="fog-bank fog-far"></div>
+      <div class="fog-bank fog-near"></div>
     </div>
-  {/if}
 
-  <div class="mt-6 grid gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-    <div class="space-y-8">
-      <ResultEntry {helper} />
-
-      <fieldset>
-        <legend class="font-display text-xl font-semibold">Mode</legend>
-        <div class="mt-2 grid gap-2 sm:grid-cols-3">
-          {#each MODES as mode (mode.value)}
-            {@const selected = helper.streak.mode === mode.value}
-            <label
-              class={[
-                "cursor-pointer rounded-md border-2 px-4 py-2.5 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-                selected ? "border-accent bg-raised" : "border-rule hover:border-quiet",
-              ]}
-            >
-              <input
-                type="radio"
-                name="mode"
-                class="sr-only"
-                checked={selected}
-                aria-describedby="mode-{mode.value}-hint"
-                onchange={() => helper.setMode(mode.value)}
-              />
-              <span class="block font-display text-lg font-semibold">{mode.label}</span>
-              <span id="mode-{mode.value}-hint" class="block text-sm text-quiet">{mode.hint}</span>
-            </label>
-          {/each}
-        </div>
-        <p class="mt-2 text-sm text-quiet">
-          Changing mode ends the current streak; your best stays.
-        </p>
-      </fieldset>
-
-      <RulesPanel {helper} />
-
-      <section aria-labelledby="loadout-title">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="loadout-title" class="font-display text-xl font-semibold">Loadout</h2>
-          <div class="flex flex-wrap items-center gap-2">
-            <fieldset class="flex gap-1 rounded-md border border-rule p-1" disabled={ironman}>
-              <legend class="sr-only">Play as</legend>
-              {#each ROLES as role (role.value)}
-                {@const selected = helper.streak.role === role.value}
-                <label
-                  class={[
-                    choice,
-                    selected ? "bg-ink text-paper" : "text-quiet hover:bg-lifted hover:text-ink",
-                  ]}
-                >
-                  <input
-                    type="radio"
-                    name="role"
-                    class="sr-only"
-                    checked={selected}
-                    onchange={() => helper.setRole(role.value)}
-                  />
-                  {role.label}
-                </label>
-              {/each}
-            </fieldset>
+    <main bind:this={content} class="h-full overflow-y-auto [&_h1]:outline-none" tabindex="-1">
+      <div class="mx-auto max-w-6xl px-8 py-7">
+        {#if startError}
+          <p class="mb-5 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
+            The helper couldn't start: {startError}
+          </p>
+        {/if}
+        {#if helper.game.fullscreenMode === 0}
+          <p class="mb-5 rounded-md border-l-4 border-accent bg-raised px-4 py-3">
+            Dead by Daylight is set to exclusive fullscreen, where no overlay can show. In the
+            game's graphics settings, switch the display mode to borderless (windowed fullscreen).
+          </p>
+        {/if}
+        <UpdateNotice gameRunning={helper.game.running} />
+        {#if helper.dataError}
+          <div class="mb-5 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
+            <p>{helper.dataError}</p>
             <button
               type="button"
-              class={quietButton}
-              disabled={!helper.data}
-              onclick={() => helper.reroll()}
+              class="mt-2 rounded-md border border-rule px-3 py-1 font-display text-base hover:border-quiet hover:bg-lifted"
+              onclick={() => helper.reloadData()}
             >
-              {ironman ? "Another killer" : "New loadout"}
+              Try again
             </button>
           </div>
-        </div>
-        {#if helper.problem}
-          <p class="mt-3 rounded-md border-l-4 border-accent bg-raised px-4 py-3">
-            {helper.problem}
-          </p>
         {/if}
-        {#if helper.shown}
-          {@const shown = helper.shown}
-          {@const icons = helper.data?.icons}
-          <div class="mt-3 rounded-lg border border-rule bg-raised p-4">
-            <div class="flex items-center gap-4">
-              {#if iconUrl(icons?.characters[shown.character.id])}
-                <img
-                  src={iconUrl(icons?.characters[shown.character.id])}
-                  alt=""
-                  class={[
-                    "size-20 rounded-md border bg-paper object-cover",
-                    shown.character.role === "killer" ? "border-stain/60" : "border-accent/60",
-                  ]}
-                />
-              {/if}
-              <div class="min-w-0">
-                <p
-                  class={[
-                    "font-display text-base",
-                    shown.character.role === "killer" ? "text-stain" : "text-accent",
-                  ]}
-                >
-                  {shown.character.role === "killer" ? "Killer" : "Survivor"}
-                </p>
-                <p class="font-display text-3xl leading-tight font-bold" translate="no">
-                  {shown.character.name}
-                </p>
-              </div>
-            </div>
-            <ul class="mt-4 grid grid-cols-2 gap-x-4 gap-y-2">
-              {#each shown.perks as perk (perk.id)}
-                <li class="flex min-w-0 items-center gap-2">
-                  <span
-                    class="relative grid size-11 shrink-0 place-items-center"
-                    aria-hidden="true"
-                  >
-                    <span class="perk-tile size-[1.85rem] rotate-45"></span>
-                    {#if iconUrl(icons?.perks[perk.id])}
-                      <img src={iconUrl(icons?.perks[perk.id])} alt="" class="relative size-11" />
-                    {/if}
-                  </span>
-                  <span class="truncate font-display text-lg" translate="no">{perk.name}</span>
-                </li>
-              {/each}
-            </ul>
-            {#if shown.extras.length > 0}
-              <ul class="mt-4 space-y-1 border-t border-rule pt-3 text-sm">
-                {#each shown.extras as extra, i (i)}
-                  <li class="flex items-center gap-2">
-                    {#if extra.icon}
-                      <img src={extra.icon} alt="" class="size-7" />
-                    {:else}
-                      <span class="size-7 rounded border border-dashed border-rule"></span>
-                    {/if}
-                    <span class="text-quiet">{extra.label}:</span>
-                    <span translate="no">{extra.name}</span>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-        {:else if !helper.dataError}
-          <p class="mt-3 text-quiet italic">Loading the game data…</p>
-        {/if}
-      </section>
-    </div>
 
-    <div class="space-y-8">
-      <section aria-labelledby="overlay-title">
-        <h2 id="overlay-title" class="font-display text-xl font-semibold">In-game overlay</h2>
-        <p class="mt-1 text-sm text-quiet">
-          A small card over the game showing your streak and loadout. It never takes clicks or focus
-          from the game, and needs the game in borderless or windowed mode.
-        </p>
-        <div class="mt-3 space-y-1">
-          <label class="flex cursor-pointer items-center gap-2.5 py-1">
-            <input
-              type="checkbox"
-              class="size-4 accent-[var(--accent)]"
-              checked={helper.overlay.enabled}
-              onchange={(e) => helper.updateOverlay({ enabled: e.currentTarget.checked })}
-            />
-            Show the overlay
-          </label>
-          <label class="flex cursor-pointer items-center gap-2.5 py-1">
-            <input
-              type="checkbox"
-              class="size-4 accent-[var(--accent)]"
-              checked={helper.overlay.autoHide}
-              disabled={!helper.overlay.enabled}
-              onchange={(e) => helper.updateOverlay({ autoHide: e.currentTarget.checked })}
-            />
-            Only while Dead by Daylight is running
-          </label>
-        </div>
-        <fieldset class="mt-3">
-          <legend class="font-display text-lg">Corner</legend>
-          <div class="mt-1 grid grid-cols-2 gap-1.5">
-            {#each CORNERS as corner (corner.value)}
-              {@const selected = helper.overlay.corner === corner.value}
-              <label
-                class={[
-                  choice,
-                  "border text-center",
-                  selected
-                    ? "border-accent bg-raised text-ink"
-                    : "border-rule text-quiet hover:text-ink",
-                ]}
-              >
-                <input
-                  type="radio"
-                  name="corner"
-                  class="sr-only"
-                  checked={selected}
-                  onchange={() => helper.updateOverlay({ corner: corner.value })}
-                />
-                {corner.label}
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-        <fieldset class="mt-3">
-          <legend class="font-display text-lg">Size</legend>
-          <div class="mt-1 flex gap-1.5">
-            {#each SIZES as size (size.value)}
-              {@const selected = helper.overlay.scale === size.value}
-              <label
-                class={[
-                  choice,
-                  "flex-1 border text-center",
-                  selected
-                    ? "border-accent bg-raised text-ink"
-                    : "border-rule text-quiet hover:text-ink",
-                ]}
-              >
-                <input
-                  type="radio"
-                  name="size"
-                  class="sr-only"
-                  checked={selected}
-                  onchange={() => helper.updateOverlay({ scale: size.value })}
-                />
-                {size.label}
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-        <label class="mt-3 block">
-          <span class="font-display text-lg">Opacity</span>
-          <span class="ml-2 text-sm text-quiet tabular-nums">
-            {Math.round(helper.overlay.opacity * 100)}%
-          </span>
-          <input
-            type="range"
-            min="0.4"
-            max="1"
-            step="0.05"
-            class="mt-1 block w-full accent-[var(--accent)]"
-            value={helper.overlay.opacity}
-            oninput={(e) => helper.updateOverlay({ opacity: Number(e.currentTarget.value) })}
-          />
-        </label>
-        <p class="mt-2 text-sm text-quiet">
-          {helper.overlayShowing
-            ? "The overlay is showing now."
-            : helper.overlay.enabled
-              ? "The overlay appears when Dead by Daylight starts."
-              : "The overlay is off."}
-        </p>
-      </section>
-
-      <HotkeysPanel {helper} />
-
-      <section aria-labelledby="recent-title">
-        <h2 id="recent-title" class="font-display text-xl font-semibold">Recent results</h2>
-        {#if helper.recent.length === 0}
-          <p class="mt-2 text-sm text-quiet italic">
-            Nothing yet. Enter each result after the match, here or with the hotkeys in game.
-          </p>
+        {#if page === "run"}
+          <RunPage {helper} onhistory={() => go("history")} />
+        {:else if page === "streak"}
+          <StreakPage {helper} />
+        {:else if page === "overlay"}
+          <OverlayPage {helper} />
+        {:else if page === "hotkeys"}
+          <HotkeysPanel {helper} />
         {:else}
-          <ol class="mt-2 text-sm">
-            {#each helper.recent as match (match.at)}
-              <li class="flex items-center gap-3 border-t border-rule py-1.5">
-                <span
-                  class={["w-10 font-display text-base font-semibold", RESULT_LOOK[match.result]]}
-                >
-                  {RESULT_WORD[match.result]}
-                </span>
-                <span class="min-w-0 flex-1 truncate">
-                  <span translate="no">{helper.characterName(match.loadout)}</span>
-                  {#if detailLabel(match) && match.result !== "void"}
-                    <span class="text-quiet">· {detailLabel(match)}</span>
-                  {/if}
-                </span>
-                <span class="text-quiet tabular-nums">{time.format(match.at)}</span>
-              </li>
-            {/each}
-          </ol>
+          <HistoryPage {helper} />
         {/if}
-      </section>
-    </div>
-  </div>
 
-  <footer class="mt-10 border-t border-rule pt-4 text-xs leading-relaxed text-quiet">
-    {#if helper.data}
-      <p>
-        Game data for Dead by Daylight {helper.data.meta.gameVersion}{helper.data.source === "cache"
-          ? ", from the saved copy (the site couldn't be reached)"
-          : ""}.
-      </p>
-    {/if}
-    <p class="mt-1">
-      Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour
-      Interactive. Dead by Daylight and all related names and art are trademarks or copyrights of
-      Behaviour Interactive Inc. The helper never reads, injects into or changes the game.
-    </p>
-  </footer>
+        <footer class="mt-12 border-t border-rule/70 pt-4 text-xs leading-relaxed text-quiet">
+          {#if helper.data}
+            <p>
+              Game data for Dead by Daylight {helper.data.meta.gameVersion}{helper.data.source ===
+              "cache"
+                ? ", from the saved copy (the site couldn't be reached)"
+                : ""}.
+            </p>
+          {/if}
+          <p class="mt-1">
+            Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour
+            Interactive. Dead by Daylight and all related names and art are trademarks or copyrights
+            of Behaviour Interactive Inc. The helper never reads, injects into or changes the game.
+          </p>
+        </footer>
+      </div>
+    </main>
+  </div>
 </div>

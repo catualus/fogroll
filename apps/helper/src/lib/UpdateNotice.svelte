@@ -35,14 +35,14 @@
 </script>
 
 {#if update}
-  <div class="mt-4 rounded-md border-l-4 border-accent bg-raised px-4 py-3" role="status">
+  <div class="mb-5 rounded-md border-l-4 border-accent bg-raised px-4 py-3" role="status">
     {#if stage === "installing"}
       <p>Installing Fogroll Helper {update.version}. The helper restarts when it's done.</p>
     {:else}
       <p>
         Fogroll Helper {update.version} is ready to install (you have {update.currentVersion}).
         {#if stage === "failed"}
-          <span class="text-stain">The last try didn't finish; you can try again.</span>
+          <span class="text-stain-text">The last try didn't finish; you can try again.</span>
         {/if}
       </p>
       <div class="mt-2 flex flex-wrap items-center gap-3">

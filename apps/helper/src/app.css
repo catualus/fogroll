@@ -1,16 +1,25 @@
 @import "tailwindcss";
+@import "@fontsource/barlow-condensed/500.css";
 @import "@fontsource/barlow-condensed/600.css";
 @import "@fontsource/barlow-condensed/700.css";
 @import "@fontsource/spectral/400.css";
 @import "@fontsource/spectral/400-italic.css";
 
 /*
- * The website's fog-and-lantern palette (apps/web/src/app.css), so the helper and overlay look like
- * the same product. Every text colour meets WCAG AA on paper, raised and lifted.
+ * The website's fog-and-lantern look (apps/web/src/app.css), so the helper, its overlay and the
+ * site read as one product. Keep the shared parts in step with that file.
+ *
+ *   paper   the night the app sits in          raised  fog banks: panels and cards
+ *   lifted  fog in front: hover, inputs        rule    hairlines, decorative only
+ *   ink     bone-white text                    quiet   mist: secondary text
+ *   accent  the lantern: the main action       stain   the killer's light, losses
+ *
+ * Every text colour meets WCAG AA on paper, raised and lifted.
  */
 :root {
   color-scheme: dark;
   --paper: #0e1316;
+  --sunk: #0a0e10;
   --raised: #151c20;
   --lifted: #1d262b;
   --rule: #2c373d;
@@ -20,13 +29,19 @@
   --accent-hover: #f8bb66;
   --on-accent: #1b1204;
   --stain: #e0564b;
+  /* Stain is for fills, borders and light; text in red uses this lighter one (5:1 and up). */
+  --stain-text: #f07468;
+  --blood: #c41e2a;
   --win: #6fcf8e;
+  --gold: #e8c15a;
   --veryrare: #7d3fb8;
+  --tile: #1b2428;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @theme inline {
   --color-paper: var(--paper);
+  --color-sunk: var(--sunk);
   --color-raised: var(--raised);
   --color-lifted: var(--lifted);
   --color-rule: var(--rule);
@@ -36,9 +51,13 @@
   --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
   --color-stain: var(--stain);
+  --color-stain-text: var(--stain-text);
+  --color-blood: var(--blood);
   --color-win: var(--win);
+  --color-gold: var(--gold);
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-serif: "Spectral", Georgia, serif;
+  --ease-out: var(--ease-out);
 }
 
 @layer base {
@@ -55,6 +74,12 @@
     overflow: hidden;
     user-select: none;
   }
+  /* The main window is an app, not a page: the content area scrolls, never the window. */
+  html.app,
+  html.app body {
+    height: 100%;
+    overflow: hidden;
+  }
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -62,9 +87,68 @@
   button:not(:disabled) {
     cursor: pointer;
   }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 35%, transparent);
+  }
+  /* Scrollbars that sit in the fog instead of Windows grey. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
 }
 
-/* The perk slot: a bevelled diamond in tier III purple, as on the website. */
+/*
+ * Bloodweb tiles: the rarity colour glows from the centre and darkens to the edge, with a bevelled
+ * rim and a grain. Perks are drawn at tier III, purple. The rarity is never the only cue: the
+ * item's name is always written beside its tile.
+ */
+[data-rarity="common"] {
+  --rarity: #8a5a2e;
+}
+[data-rarity="uncommon"] {
+  --rarity: #b89a24;
+}
+[data-rarity="rare"] {
+  --rarity: #2f8a3c;
+}
+[data-rarity="veryrare"] {
+  --rarity: #7d3fb8;
+}
+[data-rarity="visceral"] {
+  --rarity: #c21f4f;
+}
+[data-rarity="none"] {
+  --rarity: #4a5a62;
+}
+
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+.tile-frame {
+  --tint: var(--rarity, var(--tile));
+  position: absolute;
+  background:
+    var(--grain),
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in oklab, var(--tint) 78%, #0b0e10),
+      color-mix(in oklab, var(--tint) 30%, #07090a) 78%
+    );
+  background-blend-mode: soft-light, normal;
+  box-shadow:
+    inset 1.5px 1.5px 0 rgb(255 255 255 / 0.2),
+    inset -1.5px -1.5px 0 rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(0 0 0 / 0.75),
+    0 0 0 2px color-mix(in oklab, var(--tint) 55%, #9aa9af);
+}
+
+/* The overlay's smaller perk slot (no grain: it's drawn over the game every frame). */
 .perk-tile {
   position: absolute;
   background: radial-gradient(
@@ -79,7 +163,124 @@
     0 0 0 2px color-mix(in oklab, var(--veryrare) 55%, #9aa9af);
 }
 
-/* The streak number when a result lands: a short pop, green for a win, red for a loss. */
+/* The light behind a character: the lantern for survivors, the red stain for killers. */
+.light-survivor {
+  --light: var(--accent);
+}
+.light-killer {
+  --light: var(--stain);
+}
+.glow {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--light, var(--accent)) 30%, transparent),
+    color-mix(in oklab, var(--light, var(--accent)) 8%, transparent) 60%,
+    transparent
+  );
+}
+
+/* A killer's light beats like a heart; a survivor's flickers like a campfire. */
+@keyframes heartbeat {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  8% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  16% {
+    opacity: 0.8;
+    transform: scale(1.01);
+  }
+  26% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+  45% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+}
+.heartbeat {
+  animation: heartbeat 1.15s ease-out infinite;
+}
+@keyframes flicker {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  9% {
+    opacity: 0.78;
+  }
+  14% {
+    opacity: 0.96;
+  }
+  31% {
+    opacity: 0.84;
+  }
+  38% {
+    opacity: 1;
+  }
+  57% {
+    opacity: 0.8;
+  }
+  64% {
+    opacity: 0.93;
+  }
+  83% {
+    opacity: 0.86;
+  }
+}
+.flicker {
+  animation: flicker 3.4s steps(18, jump-none) infinite;
+}
+
+/* Portraits fade into the fog at their feet. */
+.fade-feet {
+  mask-image: linear-gradient(to bottom, black 62%, transparent);
+}
+
+/*
+ * The reveal when a new loadout rolls: the character rises out of the fog and the perks turn
+ * face-up one after another. Short, because people roll many times in a row.
+ */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+/* Transform and opacity only: a blur on the large portrait would repaint it every frame. */
+.rise {
+  animation: rise 260ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+}
+@keyframes turn-up {
+  from {
+    opacity: 0;
+    transform: perspective(700px) rotateY(-55deg) translateX(-8px);
+  }
+}
+.turn-up {
+  animation: turn-up 240ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+  transform-origin: left center;
+}
+/* A new result's mark, and the loadout's extras, clear out of the fog. Small, so the blur is cheap. */
+@keyframes fog-clear {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+.fog-clear {
+  animation: fog-clear 220ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* The streak number when a result lands (on the overlay): a short pop. */
 @keyframes pop {
   0% {
     transform: scale(1.35);
@@ -91,8 +292,90 @@
 .pop {
   animation: pop 320ms var(--ease-out);
 }
-@media (prefers-reduced-motion: reduce) {
-  .pop {
+
+/*
+ * The living fog behind the app: banks of SVG noise (tileable, so they loop without a seam)
+ * rolling slowly sideways. Moved with transform only, so it costs the compositor, not the page.
+ */
+.fog-bank {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(100% + var(--tile-w));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='520'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0035 0.009' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.66 0 0 0 0 0.73 0 0 0 0 0.76 0 0 0 1.6 -0.62'/%3E%3C/filter%3E%3Crect width='900' height='520' filter='url(%23f)'/%3E%3C/svg%3E");
+  background-size: var(--tile-w) auto;
+  background-repeat: repeat;
+  animation: fog-roll var(--roll) linear infinite;
+  will-change: transform;
+}
+@keyframes fog-roll {
+  to {
+    transform: translateX(calc(var(--tile-w) * -1));
+  }
+}
+.fog-far {
+  --tile-w: 900px;
+  --roll: 140s;
+  opacity: 0.16;
+  mask-image: linear-gradient(to bottom, transparent, black 30%, black);
+}
+.fog-near {
+  --tile-w: 1400px;
+  --roll: 80s;
+  opacity: 0.21;
+  animation-direction: reverse;
+  mask-image: linear-gradient(to bottom, transparent 35%, black 85%);
+}
+
+/*
+ * Calm motion: when the rail's Motion switch is off, or when Windows asks for reduced motion and
+ * the switch hasn't been turned on (lib/motion.svelte.ts sets data-motion). Ambient motion stops
+ * and reveals become a short fade.
+ */
+@keyframes fog-fade {
+  from {
+    opacity: 0;
+  }
+}
+.rise,
+.turn-up,
+.fog-clear {
+  :root[data-motion="off"] & {
+    animation: fog-fade 150ms ease both;
+    animation-delay: 0ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      animation: fog-fade 150ms ease both;
+      animation-delay: 0ms;
+    }
+  }
+}
+.fog-bank,
+.heartbeat,
+.flicker,
+.pop {
+  :root[data-motion="off"] & {
     animation: none;
   }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      animation: none;
+    }
+  }
+}
+
+/*
+ * The helper runs beside the game the whole session, so the fog stops while its window is in the
+ * background (lib/motion.svelte.ts sets data-idle), and the near bank is dropped on weak PCs.
+ */
+:root[data-idle] {
+  .fog-bank,
+  .heartbeat,
+  .flicker {
+    animation-play-state: paused;
+  }
+}
+:root[data-fx="lite"] .fog-near {
+  display: none;
 }
