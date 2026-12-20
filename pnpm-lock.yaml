@@ -143,6 +143,9 @@ importers:
       '@fogroll/engine':
         specifier: workspace:*
         version: link:../engine
+      '@fogroll/schema':
+        specifier: workspace:*
+        version: link:../schema
     devDependencies:
       fast-check:
         specifier: 5.0.1

@@ -4,7 +4,9 @@
   import { onMount } from "svelte";
   import { onOverlayReady, sendView, type Corner, type HotkeyAction } from "./lib/bridge.ts";
   import { iconUrl } from "./lib/data.ts";
-  import { Helper } from "./lib/helper.svelte.ts";
+  import { detailLabel, Helper } from "./lib/helper.svelte.ts";
+  import ResultEntry from "./lib/ResultEntry.svelte";
+  import RulesPanel from "./lib/RulesPanel.svelte";
 
   const helper = new Helper();
   let startError = $state<string | null>(null);
@@ -14,7 +16,10 @@
       startError = error instanceof Error ? error.message : String(error);
     });
     const stop = onOverlayReady(() => void sendView(helper.view));
-    return () => void stop.then((unlisten) => unlisten());
+    return () => {
+      helper.stop();
+      void stop.then((unlisten) => unlisten());
+    };
   });
 
   // Keep the overlay window in step: what it draws, and whether it shows.
@@ -27,23 +32,62 @@
   });
 
   const STORE_NAMES = { steam: "Steam", epic: "Epic Games", microsoft: "Microsoft Store" };
-  const ACTION_LABELS: Record<HotkeyAction, string> = {
-    win: "Record a win",
-    loss: "Record a loss",
+  const ACTION_LABELS: Partial<Record<HotkeyAction, string>> = {
+    win: "Win, or you escaped",
+    loss: "Loss, or you died",
+    hatch: "Mark the hatch on the last result",
+    void: "Void a match that shouldn't count",
     undo: "Undo the last result",
     reroll: "Roll a new loadout",
     overlay: "Show or hide the overlay",
   };
+
+  /** The hotkey list, with the five count keys as one row. */
+  const hotkeyRows = $derived.by(() => {
+    const counts = helper.hotkeys.filter((h) => h.action.startsWith("count-"));
+    const taken = counts.filter((h) => !h.registered).map((h) => h.keys);
+    const rows = helper.hotkeys
+      .filter((h) => !h.action.startsWith("count-"))
+      .map((h) => ({
+        id: h.action as string,
+        label: ACTION_LABELS[h.action] ?? h.action,
+        keys: h.keys,
+        taken: h.registered ? [] : [h.keys],
+      }));
+    if (counts.length > 0) {
+      rows.splice(2, 0, {
+        id: "count",
+        label: "Kills, or survivors who escaped",
+        keys: "Ctrl+Alt+0 to 4",
+        taken,
+      });
+    }
+    return rows;
+  });
+
+  const RESULT_LOOK = {
+    win: "text-win",
+    loss: "text-stain",
+    draw: "text-ink",
+    void: "text-quiet",
+  } as const;
+  const RESULT_WORD = { win: "Win", loss: "Loss", draw: "Draw", void: "Void" } as const;
+
   const MODES: { value: Mode; label: string; hint: string }[] = [
     {
       value: "classic",
       label: "Classic",
-      hint: "Keep one character and build; roll a new one when you choose.",
+      hint: "One character and build until you roll again.",
     },
     {
       value: "randomizer",
       label: "Randomizer",
-      hint: "Every result rolls a new character and build for the next match.",
+      hint: "A new character and build after every result.",
+    },
+    {
+      value: "ironman",
+      label: "Ironman",
+      hint: "Win with every killer once. A loss starts over.",
     },
   ];
   const ROLES: { value: RoleChoice; label: string }[] = [
@@ -67,6 +111,7 @@
 
   const pressable =
     "transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50";
+  const ironman = $derived(helper.streak.mode === "ironman");
   const quietButton = `rounded-md border border-rule px-3 py-1.5 font-display text-lg text-ink hover:border-quiet hover:bg-lifted ${pressable}`;
   const choice =
     "cursor-pointer rounded-md px-3 py-1 font-display text-lg has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent";
@@ -115,54 +160,11 @@
 
   <div class="mt-6 grid gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
     <div class="space-y-8">
-      <section aria-labelledby="streak-title">
-        <h2 id="streak-title" class="sr-only">Streak</h2>
-        <div class="flex items-end gap-8">
-          <div>
-            <p class="font-display text-lg text-quiet">Current streak</p>
-            <p class="font-display text-8xl leading-[0.85] font-bold tabular-nums">
-              {helper.summary.current}
-            </p>
-          </div>
-          <dl class="grid grid-cols-[auto_auto] gap-x-3 pb-1 font-display text-lg">
-            <dt class="text-quiet">Best</dt>
-            <dd class="tabular-nums">{helper.summary.best}</dd>
-            <dt class="text-quiet">Wins</dt>
-            <dd class="tabular-nums">{helper.summary.wins}</dd>
-            <dt class="text-quiet">Losses</dt>
-            <dd class="tabular-nums">{helper.summary.losses}</dd>
-          </dl>
-        </div>
-        <div class="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            class={`min-w-28 rounded-md bg-accent px-5 py-2 font-display text-xl font-semibold text-on-accent hover:bg-accent-hover ${pressable}`}
-            onclick={() => helper.record("win")}
-          >
-            Win
-          </button>
-          <button
-            type="button"
-            class={`min-w-28 rounded-md border border-stain/70 bg-stain/15 px-5 py-2 font-display text-xl font-semibold text-ink hover:bg-stain/30 ${pressable}`}
-            onclick={() => helper.record("loss")}
-          >
-            Loss
-          </button>
-          <button type="button" class={quietButton} onclick={() => helper.undo()}>Undo</button>
-          <button
-            type="button"
-            class={quietButton}
-            disabled={helper.summary.current === 0}
-            onclick={() => helper.endStreak()}
-          >
-            End streak
-          </button>
-        </div>
-      </section>
+      <ResultEntry {helper} />
 
       <fieldset>
         <legend class="font-display text-xl font-semibold">Mode</legend>
-        <div class="mt-2 grid gap-2 sm:grid-cols-2">
+        <div class="mt-2 grid gap-2 sm:grid-cols-3">
           {#each MODES as mode (mode.value)}
             {@const selected = helper.streak.mode === mode.value}
             <label
@@ -189,11 +191,13 @@
         </p>
       </fieldset>
 
+      <RulesPanel {helper} />
+
       <section aria-labelledby="loadout-title">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="loadout-title" class="font-display text-xl font-semibold">Loadout</h2>
           <div class="flex flex-wrap items-center gap-2">
-            <fieldset class="flex gap-1 rounded-md border border-rule p-1">
+            <fieldset class="flex gap-1 rounded-md border border-rule p-1" disabled={ironman}>
               <legend class="sr-only">Play as</legend>
               {#each ROLES as role (role.value)}
                 {@const selected = helper.streak.role === role.value}
@@ -220,7 +224,7 @@
               disabled={!helper.data}
               onclick={() => helper.reroll()}
             >
-              New loadout
+              {ironman ? "Another killer" : "New loadout"}
             </button>
           </div>
         </div>
@@ -405,16 +409,18 @@
         <p class="mt-1 text-sm text-quiet">They work while the game has focus.</p>
         <table class="mt-2 w-full text-sm">
           <tbody>
-            {#each helper.hotkeys as hotkey (hotkey.action)}
+            {#each hotkeyRows as row (row.id)}
               <tr class="border-t border-rule">
-                <td class="py-1.5 pr-3">{ACTION_LABELS[hotkey.action]}</td>
+                <td class="py-1.5 pr-3">{row.label}</td>
                 <td class="py-1.5 text-right whitespace-nowrap">
-                  {#if hotkey.registered}
-                    <kbd class="rounded border border-rule bg-raised px-1.5 py-0.5 font-display">
-                      {hotkey.keys}
-                    </kbd>
-                  {:else}
-                    <span class="text-stain">{hotkey.keys} is taken by another program</span>
+                  <kbd class="rounded border border-rule bg-raised px-1.5 py-0.5 font-display">
+                    {row.keys}
+                  </kbd>
+                  {#if row.taken.length > 0}
+                    <span class="mt-0.5 block text-stain">
+                      {row.taken.join(", ")}
+                      {row.taken.length === 1 ? "is" : "are"} taken by another program
+                    </span>
                   {/if}
                 </td>
               </tr>
@@ -427,22 +433,22 @@
         <h2 id="recent-title" class="font-display text-xl font-semibold">Recent results</h2>
         {#if helper.recent.length === 0}
           <p class="mt-2 text-sm text-quiet italic">
-            Nothing yet. Press Win or Loss after a match, or use the hotkeys in game.
+            Nothing yet. Enter each result after the match, here or with the hotkeys in game.
           </p>
         {:else}
           <ol class="mt-2 text-sm">
             {#each helper.recent as match (match.at)}
               <li class="flex items-center gap-3 border-t border-rule py-1.5">
                 <span
-                  class={[
-                    "w-10 font-display text-base font-semibold",
-                    match.outcome === "win" ? "text-win" : "text-stain",
-                  ]}
+                  class={["w-10 font-display text-base font-semibold", RESULT_LOOK[match.result]]}
                 >
-                  {match.outcome === "win" ? "Win" : "Loss"}
+                  {RESULT_WORD[match.result]}
                 </span>
-                <span class="min-w-0 flex-1 truncate" translate="no">
-                  {helper.characterName(match.loadout)}
+                <span class="min-w-0 flex-1 truncate">
+                  <span translate="no">{helper.characterName(match.loadout)}</span>
+                  {#if detailLabel(match) && match.result !== "void"}
+                    <span class="text-quiet">· {detailLabel(match)}</span>
+                  {/if}
                 </span>
                 <span class="text-quiet tabular-nums">{time.format(match.at)}</span>
               </li>

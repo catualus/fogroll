@@ -9,7 +9,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@fogroll/engine": "workspace:*"
+    "@fogroll/engine": "workspace:*",
+    "@fogroll/schema": "workspace:*"
   },
   "devDependencies": {
     "fast-check": "5.0.1"

@@ -15,9 +15,17 @@ use tauri_plugin_global_shortcut::{
 };
 
 /// What each hotkey does; sent to the main window as the "hotkey" event.
-const HOTKEYS: [(&str, &str, Code); 5] = [
+const HOTKEYS: [(&str, &str, Code); 12] = [
     ("win", "Ctrl+Alt+W", Code::KeyW),
     ("loss", "Ctrl+Alt+L", Code::KeyL),
+    // Kills (killer) or survivors escaped (survivor); the win rules judge the count.
+    ("count-0", "Ctrl+Alt+0", Code::Digit0),
+    ("count-1", "Ctrl+Alt+1", Code::Digit1),
+    ("count-2", "Ctrl+Alt+2", Code::Digit2),
+    ("count-3", "Ctrl+Alt+3", Code::Digit3),
+    ("count-4", "Ctrl+Alt+4", Code::Digit4),
+    ("hatch", "Ctrl+Alt+H", Code::KeyH),
+    ("void", "Ctrl+Alt+V", Code::KeyV),
     ("undo", "Ctrl+Alt+Z", Code::KeyZ),
     ("reroll", "Ctrl+Alt+R", Code::KeyR),
     ("overlay", "Ctrl+Alt+O", Code::KeyO),

@@ -1,35 +1,138 @@
 /**
- * Streak keeping. The state is a log of what happened (match results, and resets), and the
+ * Streak keeping. The state is a log of what happened (match results and resets), and the
  * current and best streak are worked out from it, so undo is just "drop the last entry" and can
  * never leave the numbers out of step.
  *
+ * Each match keeps what the player entered (kills, escapes, the hatch, or their own call) and
+ * the result the win rules gave it then. Changing the rules ends a running streak, so a streak
+ * is always judged by one set of rules.
+ *
  * Every function returns a new state; nothing is mutated. The helper saves the state as JSON.
  */
-import type { RoleChoice } from "@fogroll/engine";
+import { decodeLoadout, type RoleChoice } from "@fogroll/engine";
+import type { Role } from "@fogroll/schema";
 
 /**
- * classic:    one character and build; you re-roll by hand when you want something new.
- * randomizer: every recorded match rolls a fresh character and build.
+ * classic:    one character and build; you roll a new one when you want.
+ * randomizer: every result rolls a new character and build.
+ * ironman:    win with every killer once, in random order; the streak ends at a loss.
  */
-export type Mode = "classic" | "randomizer";
-export const MODES: readonly Mode[] = ["classic", "randomizer"];
+export type Mode = "classic" | "randomizer" | "ironman";
+export const MODES: readonly Mode[] = ["classic", "randomizer", "ironman"];
 
 export type Outcome = "win" | "loss";
+/** draw: one short of the rule, when the rules say that doesn't count. void: doesn't count. */
+export type Result = Outcome | "draw" | "void";
+
+export interface KillerRule {
+  /** Kills needed to win, 1 to 4. */
+  minKills: number;
+  /** What a survivor escaping through the hatch counts as. */
+  hatch: "escape" | "kill";
+}
+
+export interface SurvivorRule {
+  /** me: I escaped. team: at least `minEscapes` survivors escaped. either: one or the other. */
+  need: "me" | "team" | "either";
+  /** Survivors who must escape (you included) for a team win, 1 to 4. */
+  minEscapes: number;
+  /** Whether escaping through the hatch counts as escaping. */
+  hatchCounts: boolean;
+}
+
+export interface Rules {
+  killer: KillerRule;
+  survivor: SurvivorRule;
+  /** One short of a count rule (a 2K on a 3K rule): a loss, or a draw that counts neither way. */
+  nearMiss: "loss" | "draw";
+  /** Losses a streak survives, 0 to 3. */
+  lives: number;
+}
+
+export interface Preset {
+  id: "community" | "hard" | "team";
+  name: string;
+  description: string;
+  rules: Rules;
+}
+
+const base: Pick<Rules, "nearMiss" | "lives"> = { nearMiss: "loss", lives: 0 };
+
+export const PRESETS: readonly Preset[] = [
+  {
+    id: "community",
+    name: "Community standard",
+    description: "Killer: 3 kills or more. Survivor: you escape.",
+    rules: {
+      ...base,
+      killer: { minKills: 3, hatch: "escape" },
+      survivor: { need: "me", minEscapes: 1, hatchCounts: true },
+    },
+  },
+  {
+    id: "hard",
+    name: "Hard mode",
+    description: "Killer: all 4 kills. Survivor: you escape.",
+    rules: {
+      ...base,
+      killer: { minKills: 4, hatch: "escape" },
+      survivor: { need: "me", minEscapes: 1, hatchCounts: true },
+    },
+  },
+  {
+    id: "team",
+    name: "Team player",
+    description: "Killer: 3 kills or more. Survivor: 2 or more of the team escape.",
+    rules: {
+      ...base,
+      killer: { minKills: 3, hatch: "escape" },
+      survivor: { need: "team", minEscapes: 2, hatchCounts: true },
+    },
+  },
+];
+
+export const sameRules = (a: Rules | null, b: Rules | null) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** The preset these rules are, if any. */
+export const presetOf = (rules: Rules | null): Preset | null =>
+  PRESETS.find((p) => sameRules(p.rules, rules)) ?? null;
+
+/**
+ * What the player entered for a match. `judged` is their own call and overrides the rest;
+ * otherwise the rules decide from the counts.
+ */
+export interface MatchDetails {
+  /** The side played; null when unknown (then only `judged` can be used). */
+  side: Role | null;
+  judged?: Outcome;
+  /** Killer: survivors killed or sacrificed, 0 to 4. */
+  kills?: number;
+  /** Survivor: whether I escaped. */
+  escaped?: boolean;
+  /** Survivor: how many survivors escaped, me included, 0 to 4. */
+  escapes?: number;
+  /** Killer: the last survivor took the hatch. Survivor: I escaped through the hatch. */
+  hatch?: boolean;
+}
 
 export interface MatchEntry {
   kind: "match";
-  outcome: Outcome;
+  result: Result;
+  details: MatchDetails;
+  /** The rules' lives when this was recorded, so the numbers never change afterwards. */
+  lives: number;
   /** When it was recorded, in ms since the epoch. */
   at: number;
   /** The loadout played, as its share-link code; null if none was set. */
   loadout: string | null;
 }
 
-/** Ends the current streak without a loss: by hand, or because the mode changed. */
+/** Ends the current streak without a loss: by hand, or because the mode or rules changed. */
 export interface ResetEntry {
   kind: "reset";
   at: number;
-  reason: "manual" | "mode";
+  reason: "manual" | "mode" | "rules";
 }
 
 export type Entry = MatchEntry | ResetEntry;
@@ -40,12 +143,18 @@ export interface Carry {
   best: number;
   /** The streak still running where the log now starts. */
   run: number;
+  /** Losses already taken in that streak. */
+  lost: number;
+  /** Characters won with in that streak, for Ironman. */
+  beaten: string[];
 }
 
 export interface StreakState {
-  version: 1;
+  version: 2;
   mode: Mode;
   role: RoleChoice;
+  /** Null until the player picks rules; until then only their own win or loss call counts. */
+  rules: Rules | null;
   /** The loadout being played now, as its share-link code. */
   loadout: string | null;
   carry: Carry;
@@ -56,43 +165,101 @@ export interface StreakState {
 /** The log keeps this many entries; older ones are folded into `carry`. */
 export const LOG_LIMIT = 500;
 
+const EMPTY_CARRY: Carry = { best: 0, run: 0, lost: 0, beaten: [] };
+
 export function initialState(): StreakState {
   return {
-    version: 1,
+    version: 2,
     mode: "classic",
     role: "any",
+    rules: null,
     loadout: null,
-    carry: { best: 0, run: 0 },
+    carry: EMPTY_CARRY,
     log: [],
   };
 }
 
+/** The character a loadout code names. */
+export const characterOf = (loadout: string | null): string | null =>
+  (loadout ? decodeLoadout(loadout)?.characterId : null) ?? null;
+
 function step(acc: Carry, entry: Entry): Carry {
-  if (entry.kind === "match" && entry.outcome === "win") {
-    const run = acc.run + 1;
-    return { run, best: Math.max(acc.best, run) };
+  if (entry.kind === "reset") return { ...EMPTY_CARRY, best: acc.best };
+  switch (entry.result) {
+    case "win": {
+      const run = acc.run + 1;
+      const id = characterOf(entry.loadout);
+      const beaten = id && !acc.beaten.includes(id) ? [...acc.beaten, id] : acc.beaten;
+      return { run, lost: acc.lost, beaten, best: Math.max(acc.best, run) };
+    }
+    case "loss": {
+      const lost = acc.lost + 1;
+      return lost > entry.lives ? { ...EMPTY_CARRY, best: acc.best } : { ...acc, lost };
+    }
+    default:
+      return acc;
   }
-  return { run: 0, best: acc.best };
 }
 
 export interface Summary {
   current: number;
   best: number;
+  /** Losses the current streak can still take. */
+  livesLeft: number;
+  /** Characters won with in the current streak, in order, each once. */
+  beaten: string[];
   wins: number;
   losses: number;
+  draws: number;
+  voids: number;
 }
 
-/** The current and best streak, and the win and loss counts in the log. */
+/** The current and best streak, and the result counts in the log. */
 export function summarize(state: StreakState): Summary {
-  const { run, best } = state.log.reduce(step, state.carry);
-  let wins = 0;
-  let losses = 0;
-  for (const entry of state.log) {
-    if (entry.kind !== "match") continue;
-    if (entry.outcome === "win") wins++;
-    else losses++;
+  const end = state.log.reduce(step, state.carry);
+  const counts = { win: 0, loss: 0, draw: 0, void: 0 };
+  for (const entry of state.log) if (entry.kind === "match") counts[entry.result]++;
+  return {
+    current: end.run,
+    best: end.best,
+    livesLeft: Math.max(0, (state.rules?.lives ?? 0) - end.lost),
+    beaten: end.beaten,
+    wins: counts.win,
+    losses: counts.loss,
+    draws: counts.draw,
+    voids: counts.void,
+  };
+}
+
+const running = (state: StreakState) => {
+  const end = state.log.reduce(step, state.carry);
+  return end.run > 0 || end.lost > 0;
+};
+
+/** What the rules make of a match; null when the details don't fit them (e.g. no count). */
+export function judge(rules: Rules | null, d: MatchDetails): Result | null {
+  if (d.judged) return d.judged;
+  if (!rules || !d.side) return null;
+  const near = (have: number, need: number): Result =>
+    have >= need
+      ? "win"
+      : need >= 2 && have === need - 1 && rules.nearMiss === "draw"
+        ? "draw"
+        : "loss";
+
+  if (d.side === "killer") {
+    if (d.kills === undefined) return null;
+    const hatchKill = d.hatch && rules.killer.hatch === "kill" ? 1 : 0;
+    return near(Math.min(4, d.kills + hatchKill), rules.killer.minKills);
   }
-  return { current: run, best, wins, losses };
+
+  const r = rules.survivor;
+  const meWin = d.escaped === true && (!d.hatch || r.hatchCounts);
+  if (r.need === "me") return d.escaped === undefined ? null : meWin ? "win" : "loss";
+  if (r.need === "team") return d.escapes === undefined ? null : near(d.escapes, r.minEscapes);
+  if (meWin) return "win";
+  if (d.escapes !== undefined) return near(d.escapes, r.minEscapes);
+  return d.escaped === undefined ? null : "loss";
 }
 
 function withEntry(state: StreakState, entry: Entry): StreakState {
@@ -102,14 +269,51 @@ function withEntry(state: StreakState, entry: Entry): StreakState {
   return { ...state, carry, log };
 }
 
-/** Records a match result, with the loadout being played. */
-export function record(state: StreakState, outcome: Outcome, at: number): StreakState {
-  return withEntry(state, { kind: "match", outcome, at, loadout: state.loadout });
+/**
+ * Records a match with the loadout being played. Returns null when the rules can't judge the
+ * details given (a kill count with no rules picked, say).
+ */
+export function record(state: StreakState, details: MatchDetails, at: number): StreakState | null {
+  const result = judge(state.rules, details);
+  if (!result) return null;
+  return withEntry(state, {
+    kind: "match",
+    result,
+    details,
+    lives: state.rules?.lives ?? 0,
+    at,
+    loadout: state.loadout,
+  });
+}
+
+/** Records a match that shouldn't count either way (a disconnect, a crash). */
+export function voidMatch(state: StreakState, side: Role | null, at: number): StreakState {
+  return withEntry(state, {
+    kind: "match",
+    result: "void",
+    details: { side },
+    lives: state.rules?.lives ?? 0,
+    at,
+    loadout: state.loadout,
+  });
+}
+
+/**
+ * Marks or unmarks the hatch on the last match and judges it again. Null when the last entry
+ * isn't a match judged from counts (your own call or a void has nothing to change).
+ */
+export function toggleHatch(state: StreakState): StreakState | null {
+  const last = state.log.at(-1);
+  if (last?.kind !== "match" || last.result === "void" || last.details.judged) return null;
+  const details = { ...last.details, hatch: !last.details.hatch };
+  const result = judge(state.rules, details);
+  if (!result) return null;
+  return { ...state, log: [...state.log.slice(0, -1), { ...last, details, result }] };
 }
 
 /** Ends the current streak (the best is kept). Does nothing if there's no streak to end. */
 export function reset(state: StreakState, at: number): StreakState {
-  if (summarize(state).current === 0) return state;
+  if (!running(state)) return state;
   return withEntry(state, { kind: "reset", at, reason: "manual" });
 }
 
@@ -120,16 +324,18 @@ export function undo(state: StreakState): { state: StreakState; undone: Entry } 
   return { state: { ...state, log: state.log.slice(0, -1) }, undone };
 }
 
-/**
- * Switches mode. A streak in one mode doesn't carry into another, so a running streak ends
- * (the best is kept).
- */
+/** Switches mode. A streak doesn't carry into another mode, so a running one ends. */
 export function setMode(state: StreakState, mode: Mode, at: number): StreakState {
   if (mode === state.mode) return state;
   const next = { ...state, mode };
-  return summarize(state).current === 0
-    ? next
-    : withEntry(next, { kind: "reset", at, reason: "mode" });
+  return running(state) ? withEntry(next, { kind: "reset", at, reason: "mode" }) : next;
+}
+
+/** Changes the win rules. A running streak ends, so it's judged by one set of rules. */
+export function setRules(state: StreakState, rules: Rules, at: number): StreakState {
+  if (sameRules(rules, state.rules)) return state;
+  const next = { ...state, rules };
+  return running(state) ? withEntry(next, { kind: "reset", at, reason: "rules" }) : next;
 }
 
 export function setRole(state: StreakState, role: RoleChoice): StreakState {
@@ -140,7 +346,7 @@ export function setLoadout(state: StreakState, loadout: string | null): StreakSt
   return loadout === state.loadout ? state : { ...state, loadout };
 }
 
-/** The last `count` match results, newest first. */
+/** The last `count` matches, newest first. */
 export function recentMatches(state: StreakState, count: number): MatchEntry[] {
   const matches: MatchEntry[] = [];
   for (let i = state.log.length - 1; i >= 0 && matches.length < count; i--) {
@@ -150,30 +356,81 @@ export function recentMatches(state: StreakState, count: number): MatchEntry[] {
   return matches;
 }
 
+/** Ironman: the killers of `all` not yet won with in the current streak. */
+export function ironmanLeft(state: StreakState, all: readonly string[]): string[] {
+  const beaten = new Set(summarize(state).beaten);
+  return all.filter((id) => !beaten.has(id));
+}
+
+// Reading saved state. Anything malformed is repaired or left out, never trusted.
+
 const ROLE_CHOICES: readonly RoleChoice[] = ["any", "survivor", "killer"];
 
+type Loose = Record<string, unknown>;
+const obj = (value: unknown): Loose | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Loose) : null;
 const count = (value: unknown) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+const intIn = (value: unknown, lo: number, hi: number, fallback: number) =>
+  typeof value === "number" && Number.isInteger(value) && value >= lo && value <= hi
+    ? value
+    : fallback;
+const text = (value: unknown) => (typeof value === "string" && value.length > 0 ? value : null);
 
-function parseEntry(value: unknown): Entry | null {
-  if (typeof value !== "object" || value === null) return null;
-  const v = value as Record<string, unknown>;
-  if (typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
-  if (v.kind === "match" && (v.outcome === "win" || v.outcome === "loss")) {
+function parseRules(value: unknown): Rules | null {
+  const v = obj(value);
+  const k = obj(v?.killer);
+  const s = obj(v?.survivor);
+  if (!v || !k || !s) return null;
+  return {
+    killer: { minKills: intIn(k.minKills, 1, 4, 3), hatch: k.hatch === "kill" ? "kill" : "escape" },
+    survivor: {
+      need: s.need === "team" || s.need === "either" ? s.need : "me",
+      minEscapes: intIn(s.minEscapes, 1, 4, 2),
+      hatchCounts: s.hatchCounts !== false,
+    },
+    nearMiss: v.nearMiss === "draw" ? "draw" : "loss",
+    lives: intIn(v.lives, 0, 3, 0),
+  };
+}
+
+function parseDetails(value: unknown): MatchDetails {
+  const v = obj(value) ?? {};
+  const d: MatchDetails = { side: v.side === "killer" || v.side === "survivor" ? v.side : null };
+  if (v.judged === "win" || v.judged === "loss") d.judged = v.judged;
+  if (v.kills !== undefined) d.kills = intIn(v.kills, 0, 4, 0);
+  if (typeof v.escaped === "boolean") d.escaped = v.escaped;
+  if (v.escapes !== undefined) d.escapes = intIn(v.escapes, 0, 4, 0);
+  if (v.hatch === true) d.hatch = true;
+  return d;
+}
+
+const RESULTS: readonly Result[] = ["win", "loss", "draw", "void"];
+
+function parseEntry(value: unknown, version: number): Entry | null {
+  const v = obj(value);
+  if (!v || typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
+  if (v.kind === "match") {
+    // Version 1 kept only the player's own call, as `outcome`.
+    const result = version === 1 ? v.outcome : v.result;
+    if (!RESULTS.includes(result as Result)) return null;
     return {
       kind: "match",
-      outcome: v.outcome,
+      result: result as Result,
+      details: version === 1 ? { side: null, judged: result as Outcome } : parseDetails(v.details),
+      lives: intIn(v.lives, 0, 3, 0),
       at: v.at,
-      loadout: typeof v.loadout === "string" && v.loadout.length > 0 ? v.loadout : null,
+      loadout: text(v.loadout),
     };
   }
   if (v.kind === "reset") {
-    return { kind: "reset", at: v.at, reason: v.reason === "mode" ? "mode" : "manual" };
+    const reason = v.reason === "mode" || v.reason === "rules" ? v.reason : "manual";
+    return { kind: "reset", at: v.at, reason };
   }
   return null;
 }
 
-/** Reads a saved state, leaving out anything malformed. Unreadable data gives a fresh state. */
+/** Reads a saved state (this version or the one before), repairing what it can. */
 export function parseState(raw: string | null): StreakState {
   if (raw === null) return initialState();
   let value: unknown;
@@ -182,22 +439,26 @@ export function parseState(raw: string | null): StreakState {
   } catch {
     return initialState();
   }
-  if (typeof value !== "object" || value === null) return initialState();
-  const v = value as Partial<Record<keyof StreakState, unknown>>;
-  if (v.version !== 1) return initialState();
-  const carry = (typeof v.carry === "object" && v.carry !== null ? v.carry : {}) as Record<
-    string,
-    unknown
-  >;
+  const v = obj(value);
+  if (!v || (v.version !== 1 && v.version !== 2)) return initialState();
+  const carry = obj(v.carry) ?? {};
   const run = count(carry.run);
   return {
-    version: 1,
+    version: 2,
     mode: MODES.includes(v.mode as Mode) ? (v.mode as Mode) : "classic",
     role: ROLE_CHOICES.includes(v.role as RoleChoice) ? (v.role as RoleChoice) : "any",
-    loadout: typeof v.loadout === "string" && v.loadout.length > 0 ? v.loadout : null,
-    carry: { run, best: Math.max(count(carry.best), run) },
+    rules: parseRules(v.rules),
+    loadout: text(v.loadout),
+    carry: {
+      run,
+      best: Math.max(count(carry.best), run),
+      lost: count(carry.lost),
+      beaten: Array.isArray(carry.beaten)
+        ? carry.beaten.filter((id): id is string => typeof id === "string")
+        : [],
+    },
     log: (Array.isArray(v.log) ? v.log : [])
-      .map(parseEntry)
+      .map((e) => parseEntry(e, v.version as number))
       .filter((e): e is Entry => e !== null)
       .slice(-LOG_LIMIT),
   };

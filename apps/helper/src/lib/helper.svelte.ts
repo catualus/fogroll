@@ -8,11 +8,14 @@ import {
   encodeLoadout,
   newSeed,
   roll,
+  type Locks,
   type RoleChoice,
 } from "@fogroll/engine";
-import type { Character, Perk } from "@fogroll/schema";
+import type { Character, Perk, Role } from "@fogroll/schema";
 import {
+  characterOf,
   initialState,
+  ironmanLeft,
   parseState,
   record,
   recentMatches,
@@ -21,10 +24,16 @@ import {
   setLoadout,
   setMode,
   setRole,
+  setRules,
   summarize,
+  toggleHatch,
   undo,
+  voidMatch,
+  type MatchDetails,
+  type MatchEntry,
   type Mode,
-  type Outcome,
+  type Result,
+  type Rules,
   type StreakState,
 } from "@fogroll/streak";
 import {
@@ -41,6 +50,7 @@ import {
   type HotkeyAction,
   type HotkeyStatus,
 } from "./bridge.ts";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { iconUrl, loadGameData, type GameData } from "./data.ts";
 import type { OverlayView } from "./view.ts";
 
@@ -94,7 +104,53 @@ export interface ShownLoadout {
   extras: { label: string; name: string; icon: string | null }[];
 }
 
-const OUTCOME_WORD: Record<Outcome, string> = { win: "Win", loss: "Loss" };
+/**
+ * What the current rules ask for after a match on this side:
+ * call: Win or Loss (no rules yet, or the side isn't known).
+ * escape: whether you escaped.  kills / escapes: a count.  either: escaped, or a team count.
+ */
+export type Ask = "call" | "escape" | "kills" | "escapes" | "either";
+
+export function askFor(rules: Rules | null, side: Role | null): Ask {
+  if (!rules || !side) return "call";
+  if (side === "killer") return "kills";
+  const need = rules.survivor.need;
+  return need === "me" ? "escape" : need === "team" ? "escapes" : "either";
+}
+
+/** The win rule for one side, as a few words. */
+export function ruleLabel(rules: Rules | null, side: Role | null): string {
+  if (!rules || !side) return "Your call";
+  if (side === "killer") {
+    const k = rules.killer.minKills;
+    return k === 4 ? "4K" : `${k}K or more`;
+  }
+  const s = rules.survivor;
+  const team = `${s.minEscapes}+ escape`;
+  return s.need === "me" ? "You escape" : s.need === "team" ? team : `You escape or ${team}`;
+}
+
+/** A match's details as a few words, for the results list. */
+export function detailLabel(m: MatchEntry): string {
+  const d = m.details;
+  if (m.result === "void") return "Void";
+  if (d.judged) return "Your call";
+  const hatch = d.hatch ? ", hatch" : "";
+  if (d.kills !== undefined) return `${d.kills}K${hatch}`;
+  if (d.escapes !== undefined) {
+    const me = d.escaped === true ? "Escaped" : d.escaped === false ? "Died" : "";
+    return `${me ? `${me}, ` : ""}${d.escapes} escaped`;
+  }
+  if (d.escaped !== undefined) return `${d.escaped ? "Escaped" : "Died"}${hatch}`;
+  return "";
+}
+
+const RESULT_WORD: Record<Result, string> = {
+  win: "Win",
+  loss: "Loss",
+  draw: "Draw",
+  void: "Void",
+};
 
 export class Helper {
   streak = $state.raw<StreakState>(initialState());
@@ -105,7 +161,7 @@ export class Helper {
   hotkeys = $state.raw<HotkeyStatus[]>([]);
   /** Why the last roll failed, if it did. */
   problem = $state<string | null>(null);
-  /** Read out by screen readers after each action. */
+  /** Read out by screen readers after each action, and shown under the result buttons. */
   announcement = $state("");
   #lastResult = $state.raw<OverlayView["last"]>(null);
   #resultCount = 0;
@@ -115,13 +171,35 @@ export class Helper {
 
   shown = $derived.by((): ShownLoadout | null => this.#lookUp(this.streak.loadout));
 
+  /** The side being played: the loadout's, or the chosen role. */
+  side = $derived.by((): Role | null => {
+    const role = this.shown?.character.role ?? this.streak.role;
+    return role === "any" ? null : role;
+  });
+
+  ask = $derived(askFor(this.streak.rules, this.side));
+
+  /** Every killer the randomizer can roll, for Ironman. */
+  killers = $derived(this.data?.index.characters.killer.map((c) => c.id) ?? []);
+
+  ironman = $derived.by(() => {
+    if (this.streak.mode !== "ironman") return null;
+    const total = this.killers.length;
+    const left = ironmanLeft(this.streak, this.killers).length;
+    return { beaten: total - left, total, complete: total > 0 && left === 0 };
+  });
+
   view = $derived.by((): OverlayView => {
     const shown = this.shown;
     const icons = this.data?.icons;
+    const lives = this.streak.rules?.lives ?? 0;
     return {
       current: this.summary.current,
       best: this.summary.best,
       mode: this.streak.mode,
+      rule: ruleLabel(this.streak.rules, this.side),
+      lives: lives > 0 ? { left: this.summary.livesLeft, max: lives } : null,
+      ironman: this.ironman ? { beaten: this.ironman.beaten, total: this.ironman.total } : null,
       character: shown
         ? {
             name: shown.character.name,
@@ -133,7 +211,7 @@ export class Helper {
         name: perk.name,
         icon: iconUrl(icons?.perks[perk.id]),
       })),
-      recent: recentMatches(this.streak, 5).map((m) => m.outcome),
+      recent: recentMatches(this.streak, 6).map((m) => m.result),
       last: this.#lastResult,
       opacity: this.overlay.opacity,
       scale: this.overlay.scale,
@@ -154,10 +232,25 @@ export class Helper {
     this.overlay = parseSettings(settings);
     this.game = game;
     this.hotkeys = hotkeys;
-    await onGame((status) => (this.game = status));
-    await onHotkey((action) => this.#onHotkey(action));
+    this.#listeners.push(
+      await onGame((status) => (this.game = status)),
+      await onHotkey((action) => this.#onHotkey(action)),
+    );
+    if (this.#stopped) this.stop();
     await placeOverlay(this.overlay.corner, this.overlay.scale);
     await this.reloadData();
+  }
+
+  #listeners: UnlistenFn[] = [];
+  #stopped = false;
+
+  /**
+   * Stops listening for hotkeys and game changes. Without this, remounting the window (as hot
+   * reload does) would leave the old helper answering hotkeys too, each saving over the other.
+   */
+  stop() {
+    this.#stopped = true;
+    for (const unlisten of this.#listeners.splice(0)) unlisten();
   }
 
   async reloadData() {
@@ -240,34 +333,134 @@ export class Helper {
     );
   }
 
-  /** Rolls a new character and build for the chosen side. */
-  reroll() {
+  #roll(role: RoleChoice, locks: Locks = {}): boolean {
     const data = this.data;
-    if (!data) return;
+    if (!data) return false;
     const result = roll(
       data.index,
-      { role: this.streak.role, ownedCharacterIds: null, perkPool: "all" },
+      { role, ownedCharacterIds: null, perkPool: "all" },
       newSeed(),
+      locks,
     );
     if (!result.ok) {
       this.problem = describeRollError(result.error);
-      return;
+      return false;
     }
     this.problem = null;
     this.#setStreak(setLoadout(this.streak, encodeLoadout(result.loadout)));
+    return true;
+  }
+
+  /** Ironman: a killer not yet won with in this streak, other than the current one if possible. */
+  #rollIronman(): boolean {
+    const left = ironmanLeft(this.streak, this.killers);
+    if (left.length === 0) return false;
+    const current = this.shown?.character.id;
+    const pool = left.length > 1 ? left.filter((id) => id !== current) : left;
+    return this.#roll("killer", { characterId: pool[newSeed() % pool.length] });
+  }
+
+  /** Rolls a new character and build (in Ironman, the next killer). */
+  reroll() {
+    const rolled =
+      this.streak.mode === "ironman" ? this.#rollIronman() : this.#roll(this.streak.role);
     const shown = this.shown;
-    if (shown) {
+    if (rolled && shown) {
       this.announcement = `New loadout: ${shown.character.name}, with ${shown.perks.map((p) => p.name).join(", ")}.`;
     }
   }
 
-  record(outcome: Outcome) {
-    this.#setStreak(record(this.streak, outcome, Date.now()));
-    this.#lastResult = { outcome, id: ++this.#resultCount };
-    const { current } = this.summary;
-    this.announcement = `${OUTCOME_WORD[outcome]} recorded. Streak ${current}.`;
-    // In a randomizer streak, every match is played with a fresh roll.
+  /** Records a match from what was entered. */
+  enter(input: { outcome: "win" | "loss" } | { count: number }) {
+    const side = this.side;
+    const ask = this.ask;
+    let details: MatchDetails;
+    if ("outcome" in input) {
+      const won = input.outcome === "win";
+      // For a survivor rule about your own escape, Win and Loss mean escaped and died.
+      details =
+        side === "survivor" && (ask === "escape" || ask === "either")
+          ? { side, escaped: won }
+          : { side, judged: input.outcome };
+    } else if (ask === "kills") {
+      details = { side, kills: input.count };
+    } else if (ask === "escapes" || ask === "either") {
+      details = { side, escapes: input.count };
+    } else {
+      this.announcement =
+        ask === "escape"
+          ? "Your survivor rule only asks whether you escaped: press Win or Loss."
+          : "Pick win rules first to enter kills or escapes; until then, press Win or Loss.";
+      return;
+    }
+    const next = record(this.streak, details, Date.now());
+    if (!next) return;
+    this.#afterResult(next);
+  }
+
+  voidMatch() {
+    this.#afterResult(voidMatch(this.streak, this.side, Date.now()));
+  }
+
+  /** Marks or unmarks the hatch on the last match. */
+  toggleHatch() {
+    const next = toggleHatch(this.streak);
+    if (!next) {
+      this.announcement =
+        "The hatch can only be marked on a result entered as kills, escapes or your escape.";
+      return;
+    }
+    const last = next.log.at(-1) as MatchEntry;
+    this.#setStreak(next);
+    this.#lastResult = { result: last.result, id: ++this.#resultCount };
+    const marked = last.details.hatch ? "Hatch marked" : "Hatch unmarked";
+    this.announcement = `${marked}: that match is now a ${RESULT_WORD[last.result].toLowerCase()}. Streak ${this.summary.current}.`;
+    if (this.streak.mode === "ironman") this.#ironmanNext(last);
+  }
+
+  /** Whether the streak just ended on this entry (a loss with no lives left). */
+  #ended(entry: MatchEntry): boolean {
+    const lives = this.streak.rules?.lives ?? 0;
+    return (
+      entry.result === "loss" && this.summary.current === 0 && this.summary.livesLeft === lives
+    );
+  }
+
+  /**
+   * Ironman: after a result, a win moves on to a killer not yet beaten, and a streak that ended
+   * starts over with any killer. Anything else replays the same killer and build.
+   */
+  #ironmanNext(entry: MatchEntry) {
+    const played = characterOf(entry.loadout);
+    const current = this.shown?.character.id ?? null;
+    if (entry.result === "win" || this.#ended(entry)) {
+      if (this.ironman?.complete) {
+        this.announcement += " Ironman complete: you won with every killer.";
+      } else if (current === played || !ironmanLeft(this.streak, this.killers).includes(current!)) {
+        this.reroll();
+      }
+    } else if (entry.loadout && this.streak.loadout !== entry.loadout) {
+      this.#setStreak(setLoadout(this.streak, entry.loadout));
+    }
+  }
+
+  #afterResult(next: StreakState) {
+    const entry = next.log.at(-1) as MatchEntry;
+    const livesBefore = this.summary.livesLeft;
+    this.#setStreak(next);
+    this.#lastResult = { result: entry.result, id: ++this.#resultCount };
+    const { current, livesLeft } = this.summary;
+    const lives = this.streak.rules?.lives ?? 0;
+    let note = `${RESULT_WORD[entry.result]} recorded. Streak ${current}.`;
+    if (entry.result === "loss" && lives > 0) {
+      note += livesLeft < livesBefore ? ` ${livesLeft} of ${lives} lives left.` : " Out of lives.";
+    }
+    this.announcement = note;
+
+    // A void match doesn't count, so it's played again with the same loadout.
+    if (entry.result === "void") return;
     if (this.streak.mode === "randomizer") this.reroll();
+    if (this.streak.mode === "ironman") this.#ironmanNext(entry);
   }
 
   undo() {
@@ -277,25 +470,41 @@ export class Helper {
       return;
     }
     let next = result.state;
-    // Taking back a randomizer result brings back the loadout it was played with.
-    if (result.undone.kind === "match" && next.mode === "randomizer" && result.undone.loadout) {
+    // In modes that roll after each result, taking one back brings back the loadout it was
+    // played with.
+    if (result.undone.kind === "match" && next.mode !== "classic" && result.undone.loadout) {
       next = setLoadout(next, result.undone.loadout);
     }
     this.#setStreak(next);
     this.#lastResult = null;
     this.announcement =
       result.undone.kind === "match"
-        ? `Took back the ${result.undone.outcome}. Streak ${this.summary.current}.`
+        ? `Took back the ${RESULT_WORD[result.undone.result].toLowerCase()}. Streak ${this.summary.current}.`
         : `Streak restored to ${this.summary.current}.`;
   }
 
   endStreak() {
     this.#setStreak(reset(this.streak, Date.now()));
     this.announcement = "Streak ended.";
+    if (this.streak.mode === "ironman") this.reroll();
   }
 
   setMode(mode: Mode) {
     this.#setStreak(setMode(this.streak, mode, Date.now()));
+    if (mode === "ironman") {
+      // Ironman is killers only.
+      this.#setStreak(setRole(this.streak, "killer"));
+      const current = this.shown?.character.id;
+      if (!current || !ironmanLeft(this.streak, this.killers).includes(current)) this.reroll();
+    }
+  }
+
+  setRules(rules: Rules) {
+    const running = this.summary.current > 0;
+    this.#setStreak(setRules(this.streak, rules, Date.now()));
+    this.announcement = running
+      ? "Win rules changed; the streak starts again."
+      : "Win rules saved.";
   }
 
   setRole(role: RoleChoice) {
@@ -323,7 +532,13 @@ export class Helper {
     switch (action) {
       case "win":
       case "loss":
-        this.record(action);
+        this.enter({ outcome: action });
+        break;
+      case "hatch":
+        this.toggleHatch();
+        break;
+      case "void":
+        this.voidMatch();
         break;
       case "undo":
         this.undo();
@@ -334,6 +549,8 @@ export class Helper {
       case "overlay":
         this.updateOverlay({ enabled: !this.overlay.enabled });
         break;
+      default:
+        this.enter({ count: Number(action.slice("count-".length)) });
     }
   }
 }

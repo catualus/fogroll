@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Result } from "@fogroll/streak";
   import { onMount } from "svelte";
   import { askForView, onView } from "./lib/bridge.ts";
   import type { OverlayView } from "./lib/view.ts";
@@ -12,7 +13,20 @@
     return () => void stop.then((unlisten) => unlisten());
   });
 
-  const OUTCOME_LETTER = { win: "W", loss: "L" } as const;
+  const MODE_LABEL = { classic: "Streak", randomizer: "Randomizer", ironman: "Ironman" } as const;
+  const LETTER: Record<Result, string> = { win: "W", loss: "L", draw: "D", void: "V" };
+  const CHIP: Record<Result, string> = {
+    win: "bg-win/25 text-win",
+    loss: "bg-stain/25 text-stain",
+    draw: "bg-lifted text-quiet",
+    void: "border border-rule text-quiet",
+  };
+  const NUMBER: Record<Result, string> = {
+    win: "text-win",
+    loss: "text-stain",
+    draw: "text-ink",
+    void: "text-ink",
+  };
 </script>
 
 <!--
@@ -30,25 +44,33 @@
       class="grid h-[168px] w-[352px] grid-cols-[104px_1fr] gap-3 rounded-xl border border-rule bg-paper p-3 shadow-[0_8px_30px_rgb(0_0_0/0.5)]"
     >
       <div class="flex flex-col items-center justify-center border-r border-rule/70 pr-3">
-        <span class="font-display text-base leading-none text-quiet">
-          {view.mode === "randomizer" ? "Randomizer" : "Streak"}
-        </span>
+        <span class="font-display text-base leading-none text-quiet">{MODE_LABEL[view.mode]}</span>
         {#key view.last?.id}
           <span
             class={[
-              "font-display text-[4.5rem] leading-[0.95] font-bold tabular-nums",
+              "font-display text-[4.25rem] leading-[0.95] font-bold tabular-nums",
               view.last && "pop",
-              view.last?.outcome === "win"
-                ? "text-win"
-                : view.last?.outcome === "loss"
-                  ? "text-stain"
-                  : "text-ink",
+              view.last ? NUMBER[view.last.result] : "text-ink",
             ]}
           >
-            {view.current}
+            {view.ironman ? view.ironman.beaten : view.current}
           </span>
         {/key}
-        <span class="font-display text-base leading-none text-quiet">Best {view.best}</span>
+        <span class="font-display text-base leading-none text-quiet">
+          {view.ironman ? `of ${view.ironman.total}` : `Best ${view.best}`}
+        </span>
+        {#if view.lives}
+          <span class="mt-2 flex gap-1">
+            {#each { length: view.lives.max }, i (i)}
+              <span
+                class={[
+                  "size-2 rotate-45",
+                  i < view.lives.left ? "bg-accent" : "border border-quiet/60",
+                ]}
+              ></span>
+            {/each}
+          </span>
+        {/if}
       </div>
 
       <div class="flex min-w-0 flex-col justify-between">
@@ -64,8 +86,15 @@
                 <img src={view.character.portrait} alt="" class="size-full object-cover" />
               {/if}
             </span>
-            <span class="truncate font-display text-[1.35rem] leading-tight font-semibold text-ink">
-              {view.character.name}
+            <span class="min-w-0">
+              <span
+                class="block truncate font-display text-[1.3rem] leading-tight font-semibold text-ink"
+              >
+                {view.character.name}
+              </span>
+              <span class="block truncate font-display text-sm leading-tight text-quiet">
+                Win: {view.rule}
+              </span>
             </span>
           </div>
           <div class="flex gap-1.5">
@@ -81,15 +110,15 @@
         {:else}
           <span class="text-sm text-quiet italic">No loadout yet</span>
         {/if}
-        <div class="flex items-center gap-1">
-          {#each view.recent as outcome, i (i)}
+        <div class="flex h-5 items-center gap-1">
+          {#each view.recent as result, i (i)}
             <span
               class={[
                 "grid size-5 place-items-center rounded-sm font-display text-xs font-bold",
-                outcome === "win" ? "bg-win/25 text-win" : "bg-stain/25 text-stain",
+                CHIP[result],
               ]}
             >
-              {OUTCOME_LETTER[outcome]}
+              {LETTER[result]}
             </span>
           {/each}
         </div>

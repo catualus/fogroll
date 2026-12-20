@@ -64,18 +64,30 @@ into or changes Dead by Daylight: it checks the system's list of running program
 the game is open, and reads the game's settings file to warn you if it's in exclusive fullscreen,
 where no overlay can show. Switch the game to borderless (windowed fullscreen) to see it.
 
-You record each result yourself; you decide what counts as a win.
+You enter each result yourself after the match, and the helper judges it against your win rules.
 
-| Hotkey     | Does                                   |
-| ---------- | -------------------------------------- |
-| Ctrl+Alt+W | Record a win                           |
-| Ctrl+Alt+L | Record a loss                          |
-| Ctrl+Alt+Z | Undo the last result (or a streak end) |
-| Ctrl+Alt+R | Roll a new loadout                     |
-| Ctrl+Alt+O | Show or hide the overlay               |
+| Hotkey          | Does                                                           |
+| --------------- | -------------------------------------------------------------- |
+| Ctrl+Alt+0 to 4 | Kills as killer, or survivors who escaped as survivor          |
+| Ctrl+Alt+W      | A win, or "I escaped" as survivor                              |
+| Ctrl+Alt+L      | A loss, or "I died" as survivor                                |
+| Ctrl+Alt+H      | Mark (or unmark) the hatch on the last result, and judge again |
+| Ctrl+Alt+V      | Void a match that shouldn't count (a disconnect, a bugged map) |
+| Ctrl+Alt+Z      | Undo the last result (or a streak end)                         |
+| Ctrl+Alt+R      | Roll a new loadout                                             |
+| Ctrl+Alt+O      | Show or hide the overlay                                       |
 
-Two streak modes: **Classic** keeps one loadout until you roll a new one; **Randomizer** rolls a
-new character and build after every result. Changing mode ends the current streak; your best stays.
+**Win rules.** Pick a preset (Community standard: 3K or more, or you escape; Hard mode: 4K, or you
+escape; Team player: 3K or more, or 2 or more of the team escape) or set your own: the kills a
+killer needs, whether a hatch escape counts as an escape or a kill, whether a survivor wins by
+escaping, by enough of the team escaping or either, whether a match one short of the rule is a
+draw or a loss, and lives (losses a streak survives, up to 3). Without rules, W and L are your
+own call. Changing the rules ends the current streak, so each streak follows one set of rules.
+
+Three streak modes: **Classic** keeps one loadout until you roll a new one; **Randomizer** rolls a
+new character and build after every result; **Ironman** is for killers: win once with every
+killer, in random order, and a loss (after any lives) starts the run over. Changing mode ends the
+current streak; your best stays.
 The streak, settings and a copy of the game data are kept
 in `%APPDATA%\dev.catualus.fogroll.helper`. The game data comes from the website
 (`/helper/latest.json` names the current file), so the installer holds none of Behaviour's data
