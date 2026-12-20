@@ -147,6 +147,9 @@ fn watch_game(app: AppHandle) {
 
 pub fn run() {
     let app = tauri::Builder::default()
+        // Updates come from GitHub releases (see tauri.conf.json); the window offers them.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, pressed, event| {
@@ -173,6 +176,11 @@ pub fn run() {
                 game: Mutex::new(game::status()),
                 placement: Mutex::new(overlay::Placement::default()),
             });
+            // The windows are made only now ("create": false in tauri.conf.json): made earlier,
+            // a fast page could call a command before the state above exists.
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
+            }
             overlay::prepare(&handle)?;
             watch_game(handle);
             Ok(())

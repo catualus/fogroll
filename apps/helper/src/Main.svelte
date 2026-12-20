@@ -7,6 +7,7 @@
   import { detailLabel, Helper } from "./lib/helper.svelte.ts";
   import HotkeysPanel from "./lib/HotkeysPanel.svelte";
   import ResultEntry from "./lib/ResultEntry.svelte";
+  import UpdateNotice from "./lib/UpdateNotice.svelte";
   import RulesPanel from "./lib/RulesPanel.svelte";
 
   const helper = new Helper();
@@ -117,6 +118,7 @@
       graphics settings, switch the display mode to borderless (windowed fullscreen).
     </p>
   {/if}
+  <UpdateNotice gameRunning={helper.game.running} />
   {#if helper.dataError}
     <div class="mt-4 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
       <p>{helper.dataError}</p>

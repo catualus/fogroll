@@ -109,6 +109,47 @@ pnpm --filter @fogroll/helper dev     # the helper, reading the local site
 pnpm --filter @fogroll/helper build   # a release build and installer, reading fogroll.catualus.dev
 ```
 
+### Installing and updates
+
+Download `Fogroll-Helper_<version>_x64-setup.exe` from the
+[latest release](https://github.com/catualus/fogroll/releases/latest) and run it. It installs for
+your Windows user only, so it needs no administrator rights. The installer isn't code-signed yet,
+so Windows SmartScreen may say it's from an unknown publisher: choose **More info**, then **Run
+anyway**. Each release lists the installer's SHA-256 so you can check the download
+(`Get-FileHash .\Fogroll-Helper_<version>_x64-setup.exe`).
+
+The helper checks for a new release when it starts and offers it in its window. It never
+installs while Dead by Daylight is running, and only installs a file signed with the project's
+update key.
+
+### Making a release
+
+1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` and
+   `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
+2. Once Check has passed on that commit, tag it and push the tag:
+   `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
+3. [Helper release](.github/workflows/helper-release.yml) builds the installer, signs it for the
+   updater, writes `latest.json` and publishes the release. Installed helpers offer it on their
+   next start. Keep this repository's releases for the helper only: the updater reads the latest
+   one.
+
+**The update key.** Updates are signed with a key made once:
+
+```powershell
+pnpm --filter @fogroll/helper exec tauri signer generate -w "$env:USERPROFILE\.tauri\fogroll-helper.key"
+```
+
+Its public half (`fogroll-helper.key.pub`) goes in `plugins.updater.pubkey` in `tauri.conf.json`.
+The private half and its password go in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the
+file's contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Back both up somewhere safe: a lost key
+means installed helpers can't be updated, and everyone would have to reinstall by hand.
+
+**Code signing** through [SignPath Foundation](https://signpath.org/) (free for open-source
+projects) is wired into the workflow but off. Once the project is approved, set the repository
+variable `SIGNPATH_ORGANIZATION_ID` and secret `SIGNPATH_API_TOKEN`, and name the SignPath project
+`fogroll` with a signing policy `release-signing`; the next release is then signed before the
+update signature is made.
+
 ## The data sync
 
 `pnpm sync` fetches game data from [dbd.tricky.lol](https://dbd.tricky.lol/api/), validates it,

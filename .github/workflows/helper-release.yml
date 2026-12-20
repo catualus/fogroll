@@ -1,0 +1,110 @@
+name: Helper release
+
+# Pushing a tag like helper-v0.2.0 builds the desktop helper's installer, signs it for the
+# updater, and publishes a GitHub release; installed helpers offer it on their next start.
+# Tag a commit that has passed Check, and set the version in apps/helper first (see README).
+on:
+  push:
+    tags: ["helper-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helper-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and publish
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # to create the release
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/helper/src-tauri
+
+      - name: Check the tag matches the helper's version
+        run: |
+          $version = $env:TAG -replace '^helper-v', ''
+          $conf = (Get-Content apps/helper/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $pkg = (Get-Content apps/helper/package.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path apps/helper/src-tauri/Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          if ($env:TAG -notmatch '^helper-v\d+\.\d+\.\d+$' -or $conf -ne $version -or $pkg -ne $version -or $cargo -ne $version) {
+            throw "Tag $env:TAG doesn't match the helper's version (tauri.conf.json $conf, package.json $pkg, Cargo.toml $cargo)."
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the installer
+        run: |
+          pnpm --filter @fogroll/helper build
+          New-Item -ItemType Directory -Force out | Out-Null
+          # GitHub rewrites spaces in asset names, so give it one without.
+          Copy-Item "apps/helper/src-tauri/target/release/bundle/nsis/Fogroll Helper_${env:VERSION}_x64-setup.exe" "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
+
+      # Windows code signing through SignPath Foundation. Off until the project is approved and
+      # the repository variable SIGNPATH_ORGANIZATION_ID and secret SIGNPATH_API_TOKEN are set.
+      - name: Upload the installer for signing
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installer
+          path: out/Fogroll-Helper_${{ env.VERSION }}_x64-setup.exe
+          retention-days: 1
+
+      - name: Sign the installer with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: fogroll
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: out
+
+      # The updater only installs files signed with the key whose public half is in
+      # tauri.conf.json. This signs the final installer, after any code signing above.
+      - name: Sign for the updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm --filter @fogroll/helper exec tauri signer sign --app-version $env:VERSION "$PWD/out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
+
+      - name: Write latest.json
+        run: node apps/helper/scripts/release-manifest.ts "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe" $env:TAG $env:GITHUB_REPOSITORY out/latest.json
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          $notes = @"
+          Fogroll Helper $env:VERSION for Windows 10 and 11. Download **Fogroll-Helper_${env:VERSION}_x64-setup.exe** and run it; installed helpers offer this update on their next start.
+
+          SHA-256 of the installer: ``$hash``
+          "@
+          gh release create $env:TAG $installer "$installer.sig" out/latest.json --repo $env:GITHUB_REPOSITORY --title "Fogroll Helper $env:VERSION" --notes $notes
