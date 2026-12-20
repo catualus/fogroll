@@ -104,6 +104,14 @@ addresses keep working across restarts; each holds a secret, and **Make new addr
 if one is seen by others. The page's Custom CSS can restyle the parts (`.fogroll-panel`,
 `.fogroll-streak`, `.fogroll-loadout`, `.fogroll-results`).
 
+**From your phone.** Turn on phone control on the Phone page and scan its code: your phone opens
+`fogroll.catualus.dev/remote/`, shows your streak and loadout, and has the same result buttons as
+the helper. No app to install. Both sides encrypt everything with a key from the code, which stays
+after the `#` in the link, so the website never sees it. The relay between them
+([`apps/relay`](apps/relay)) only passes sealed messages along. **Unpair all phones** makes a new
+code if the old one was seen. To try it locally, run `pnpm --filter @fogroll/relay dev` beside the
+site's preview: the preview passes `/relay` to it.
+
 The streak, settings and a copy of the game data are kept
 in `%APPDATA%\dev.catualus.fogroll.helper`. The game data comes from the website
 (`/helper/latest.json` names the current file), so the installer holds none of Behaviour's data

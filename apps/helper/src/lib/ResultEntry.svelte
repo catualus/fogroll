@@ -23,12 +23,6 @@
   const side = $derived(helper.side);
   const lives = $derived(rules?.lives ?? 0);
   const preview = (details: MatchDetails): Result => judge(rules, details) ?? "loss";
-  /** Whether the hatch can change a result under these rules. */
-  const hatchMatters = $derived(
-    !!rules &&
-      ((side === "killer" && rules.killer.hatch === "kill") ||
-        (side === "survivor" && rules.survivor.need !== "team" && !rules.survivor.hatchCounts)),
-  );
   const COUNTS = [0, 1, 2, 3, 4];
 
   /** The keys bound to an action, as shown on its button; null when it's turned off. */
@@ -122,7 +116,7 @@
   {/if}
 
   <div class="mt-4 flex flex-wrap items-center gap-1 border-t border-rule/70 pt-3">
-    {#if hatchMatters}
+    {#if helper.hatchMatters}
       <button type="button" class={quiet} onclick={() => helper.toggleHatch()}>
         Hatch on last result
       </button>

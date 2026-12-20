@@ -111,6 +111,45 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Until the first deploy, the site answers 404: `current` doesn't exist yet.
 
+**5. The phone relay.** Phone control in the desktop helper goes through a small service,
+[`apps/relay/relay.mjs`](../apps/relay/relay.mjs): one file, Node's standard library only. It only
+passes along messages the helper and phone have already encrypted, and it keeps no logs or files.
+The site deploy doesn't touch it: install it once, and again only when `relay.mjs` changes. It needs
+Node 20 or later at `/usr/bin/node`; if `command -v node` says otherwise, change `ExecStart` in the
+unit to match. (A Node under someone's home folder won't do: the service can't see home folders.)
+
+Fetch the three files from a commit you trust, as above, and compare their hashes with your
+checkout's:
+
+```sh
+commit=PUT-THE-FULL-COMMIT-ID-HERE
+mkdir -p ~/fogroll-setup/relay && cd ~/fogroll-setup
+base="https://raw.githubusercontent.com/catualus/fogroll/$commit"
+curl -fsSL -o relay/relay.mjs "$base/apps/relay/relay.mjs"
+curl -fsSL -o relay/fogroll-relay.service "$base/deploy/relay/fogroll-relay.service"
+curl -fsSL -o relay/fogroll.catualus.dev.conf "$base/deploy/nginx/fogroll.catualus.dev.conf"
+sha256sum relay/*
+node --version   # v20 or later
+```
+
+Then install and start it, and give nginx the `/relay/` route:
+
+```sh
+sudo install -d -m 755 /opt/fogroll-relay
+sudo install -m 644 relay/relay.mjs /opt/fogroll-relay/
+sudo install -m 644 relay/fogroll-relay.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now fogroll-relay
+curl -s http://127.0.0.1:8790/relay/health   # ok
+
+sudo install -m 644 relay/fogroll.catualus.dev.conf /etc/nginx/sites-available/
+sudo nginx -t && sudo systemctl reload nginx
+curl -s https://fogroll.catualus.dev/relay/health   # ok
+```
+
+**Updating it** after a change to `relay.mjs`: fetch and compare it as above, then
+`sudo install -m 644 relay/relay.mjs /opt/fogroll-relay/ && sudo systemctl restart fogroll-relay`.
+Connected phones and helpers reconnect by themselves within seconds.
+
 ## One-time setup on GitHub
 
 **1. Let the sync open pull requests:** Settings → Actions → General → Workflow permissions →

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Page = "run" | "streak" | "overlay" | "hotkeys" | "history";
+  export type Page = "run" | "streak" | "overlay" | "phone" | "hotkeys" | "history";
 </script>
 
 <script lang="ts">
@@ -32,6 +32,12 @@
       id: "overlay",
       label: "Overlay",
       path: "M3.5 5h17v11h-17ZM9 20h6M12 16v4M14 7.5h4.5v3H14Z",
+    },
+    // A phone.
+    {
+      id: "phone",
+      label: "Phone",
+      path: "M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3ZM10.5 18h3",
     },
     {
       id: "hotkeys",

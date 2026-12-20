@@ -6,6 +6,7 @@
   import { Motion } from "./lib/motion.svelte.ts";
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
   import OverlayPage from "./lib/pages/OverlayPage.svelte";
+  import PhonePage from "./lib/pages/PhonePage.svelte";
   import RunPage from "./lib/pages/RunPage.svelte";
   import StreakPage from "./lib/pages/StreakPage.svelte";
   import Rail, { type Page } from "./lib/Rail.svelte";
@@ -35,6 +36,12 @@
     const view = helper.view;
     void sendView(view);
     sendStreamView(view).catch(() => {});
+  });
+  // And paired phones: the streak, the loadout and how to draw the result buttons.
+  $effect(() => {
+    void helper.view;
+    void helper.pad;
+    helper.phone.update();
   });
   $effect(() => {
     void helper.overlayShowing;
@@ -112,6 +119,8 @@
           <StreakPage {helper} />
         {:else if page === "overlay"}
           <OverlayPage {helper} />
+        {:else if page === "phone"}
+          <PhonePage {helper} />
         {:else if page === "hotkeys"}
           <HotkeysPanel {helper} />
         {:else}

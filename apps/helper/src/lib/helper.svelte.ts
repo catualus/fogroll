@@ -16,6 +16,7 @@ import {
   characterOf,
   initialState,
   ironmanLeft,
+  judge,
   parseState,
   record,
   recentMatches,
@@ -54,7 +55,9 @@ import {
   type HotkeyAction,
   type HotkeyStatus,
 } from "./bridge.ts";
+import { isSecret, type RemotePad } from "@fogroll/remote";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { Phone } from "./phone.svelte.ts";
 import { iconUrl, loadGameData, type GameData } from "./data.ts";
 import type { OverlayView } from "./view.ts";
 
@@ -67,9 +70,30 @@ export interface OverlaySettings {
   opacity: number;
 }
 
+/** Phone control: whether it's on, and the pairing secret phones were given (see phone.svelte.ts). */
+export interface PhoneSettings {
+  enabled: boolean;
+  secret: string | null;
+}
+
 interface SettingsV1 {
   version: 1;
   overlay: OverlaySettings;
+  /** Added with phone control; missing in older files. */
+  phone?: PhoneSettings;
+}
+
+function parsePhoneSettings(raw: string | null): PhoneSettings {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<SettingsV1> | null;
+    const p = v?.version === 1 ? v.phone : undefined;
+    return {
+      enabled: p?.enabled === true,
+      secret: isSecret(p?.secret) ? p.secret : null,
+    };
+  } catch {
+    return { enabled: false, secret: null };
+  }
 }
 
 const DEFAULT_OVERLAY: OverlaySettings = {
@@ -159,6 +183,9 @@ const RESULT_WORD: Record<Result, string> = {
 export class Helper {
   streak = $state.raw<StreakState>(initialState());
   overlay = $state.raw<OverlaySettings>(DEFAULT_OVERLAY);
+  phoneSettings = $state.raw<PhoneSettings>({ enabled: false, secret: null });
+  /** The connection to paired phones, through the relay. */
+  phone = new Phone(this);
   data = $state.raw<GameData | null>(null);
   dataError = $state<string | null>(null);
   game = $state.raw<GameStatus>({ running: false, store: null, fullscreenMode: null });
@@ -231,6 +258,29 @@ export class Helper {
     };
   });
 
+  /** Whether the hatch can change a result under these rules. */
+  hatchMatters = $derived.by(() => {
+    const rules = this.streak.rules;
+    const side = this.side;
+    return (
+      !!rules &&
+      ((side === "killer" && rules.killer.hatch === "kill") ||
+        (side === "survivor" && rules.survivor.need !== "team" && !rules.survivor.hatchCounts))
+    );
+  });
+
+  /** The result buttons, as a phone draws them. */
+  pad = $derived.by((): RemotePad => {
+    const rules = this.streak.rules;
+    const side = this.side;
+    const counts: Result[] = [0, 1, 2, 3, 4].map((n) => {
+      const details: MatchDetails | null =
+        side === "killer" ? { side, kills: n } : side === "survivor" ? { side, escapes: n } : null;
+      return (details && judge(rules, details)) ?? "loss";
+    });
+    return { ask: this.ask, counts, hatch: this.hatchMatters, overlay: this.overlay.enabled };
+  });
+
   /** Whether the overlay window should be showing now. */
   overlayShowing = $derived(this.overlay.enabled && (!this.overlay.autoHide || this.game.running));
 
@@ -244,6 +294,8 @@ export class Helper {
     ]);
     this.streak = parseState(streak);
     this.overlay = parseSettings(settings);
+    this.phoneSettings = parsePhoneSettings(settings);
+    if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
     this.game = game;
     this.hotkeys = hotkeys;
     this.#listeners.push(
@@ -295,6 +347,7 @@ export class Helper {
   stop() {
     this.#stopped = true;
     for (const unlisten of this.#listeners.splice(0)) unlisten();
+    this.phone.close();
   }
 
   async reloadData() {
@@ -382,7 +435,21 @@ export class Helper {
 
   #setOverlay(next: OverlaySettings) {
     this.overlay = next;
-    const text = JSON.stringify({ version: 1, overlay: next } satisfies SettingsV1);
+    this.#saveSettings();
+  }
+
+  /** Saves phone control's settings; phone.svelte.ts connects or disconnects to match. */
+  setPhoneSettings(next: PhoneSettings) {
+    this.phoneSettings = next;
+    this.#saveSettings();
+  }
+
+  #saveSettings() {
+    const text = JSON.stringify({
+      version: 1,
+      overlay: this.overlay,
+      phone: this.phoneSettings,
+    } satisfies SettingsV1);
     this.#settingsSaved = this.#settingsSaved
       .catch(() => {})
       .then(() => saveText("settings.json", text));
@@ -581,6 +648,11 @@ export class Helper {
   /** Shows or hides the overlay window to match the settings and the game. */
   syncOverlayWindow() {
     void setOverlayVisible(this.overlayShowing);
+  }
+
+  /** Does what a hotkey or a phone asked for. */
+  act(action: HotkeyAction) {
+    this.#onHotkey(action);
   }
 
   #onHotkey(action: HotkeyAction) {

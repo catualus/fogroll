@@ -14,7 +14,15 @@
     "erasableSyntaxOnly": true,
     "isolatedModules": true,
     "resolveJsonModule": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["packages/*/src", "packages/*/test", "apps/*/test", "vitest.config.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "apps/*/test",
+    "apps/relay/relay.mjs",
+    "vitest.config.ts"
+  ]
 }

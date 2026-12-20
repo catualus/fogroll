@@ -146,6 +146,23 @@
     0 0 0 2px color-mix(in oklab, var(--tint) 55%, #9aa9af);
 }
 
+/* A smaller perk slot (the overlay, OBS and the phone page): the tier III purple, without the
+   grain, as the overlay draws it over the game every frame. */
+.perk-tile {
+  --tint: #7d3fb8;
+  position: absolute;
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in oklab, var(--tint) 78%, #0b0e10),
+    color-mix(in oklab, var(--tint) 30%, #07090a) 78%
+  );
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.2),
+    inset -1px -1px 0 rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(0 0 0 / 0.75),
+    0 0 0 2px color-mix(in oklab, var(--tint) 55%, #9aa9af);
+}
+
 /*
  * The light behind a character: the lantern for survivors, the red stain for killers. A soft
  * radial glow that the portrait (a bust on transparency) stands in front of.

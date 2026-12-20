@@ -3,7 +3,13 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
+// The phone relay (apps/relay): nginx passes /relay to it on the server. Locally, run it with
+// `pnpm --filter @fogroll/relay dev` and these pass /relay to it the same way.
+const relay = { "/relay": { target: "http://127.0.0.1:8790" } };
+
 export default defineConfig({
+  server: { proxy: relay },
+  preview: { proxy: relay },
   plugins: [
     tailwindcss(),
     sveltekit({

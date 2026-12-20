@@ -1,0 +1,14 @@
+{
+  "name": "@fogroll/remote",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phone control for the desktop helper: the end-to-end encryption, messages and relay connection shared by the helper and the website's phone page.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@fogroll/streak": "workspace:*"
+  }
+}

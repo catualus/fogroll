@@ -13,12 +13,14 @@
   },
   "dependencies": {
     "@fogroll/engine": "workspace:*",
+    "@fogroll/remote": "workspace:*",
     "@fogroll/schema": "workspace:*",
     "@fogroll/streak": "workspace:*",
     "@fogroll/theme": "workspace:*",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-process": "2.4.0",
-    "@tauri-apps/plugin-updater": "2.14.1"
+    "@tauri-apps/plugin-updater": "2.14.1",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",

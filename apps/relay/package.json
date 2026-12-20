@@ -1,0 +1,14 @@
+{
+  "name": "@fogroll/relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The phone relay: passes end-to-end encrypted messages between the desktop helper and phones. One file, Node's standard library only.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node relay.mjs"
+  },
+  "devDependencies": {
+    "@fogroll/remote": "workspace:*"
+  }
+}

@@ -1,0 +1,52 @@
+# Fogroll's phone relay (apps/relay/relay.mjs): passes end-to-end encrypted messages between the
+# desktop helper and phones. nginx proxies /relay/ on fogroll.catualus.dev to it.
+#
+# Installed at /etc/systemd/system/fogroll-relay.service; the script at
+# /opt/fogroll-relay/relay.mjs (root-owned, read-only to the service). It needs no files, no
+# outbound network and no privileges, so it gets none: a throwaway user, a read-only system,
+# and connections to and from this machine only.
+
+[Unit]
+Description=Fogroll phone relay
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/fogroll-relay/relay.mjs
+Environment=PORT=8790 HOST=127.0.0.1 NODE_ENV=production
+Restart=on-failure
+RestartSec=2
+
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# The relay caps itself at 5,000 open streams.
+LimitNOFILE=16384
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
