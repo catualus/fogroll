@@ -14,6 +14,7 @@
     "dev": "pnpm data && vite dev",
     "build": "pnpm data && vite build",
     "preview": "vite preview",
+    "share-card": "node scripts/share-card.ts",
     "prepare": "svelte-kit sync || echo ''",
     "check": "node scripts/prepare-data.ts --allow-missing && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },

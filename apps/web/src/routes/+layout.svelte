@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import Atmosphere from "#lib/components/Atmosphere.svelte";
   import Logo from "#lib/components/Logo.svelte";
+  import MotionToggle from "#lib/components/MotionToggle.svelte";
   import SoundToggle from "#lib/components/SoundToggle.svelte";
   import { meta } from "#lib/data.ts";
   import type { LayoutProps } from "./$types";
@@ -57,6 +58,7 @@
       >
         Roller
       </a>
+      <MotionToggle />
       <SoundToggle />
     </nav>
   </header>

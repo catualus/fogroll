@@ -22,12 +22,15 @@
   import CharacterPicker from "#lib/components/CharacterPicker.svelte";
   import Crows from "#lib/components/Crows.svelte";
   import Embers from "#lib/components/Embers.svelte";
+  import HistoryPanel from "#lib/components/HistoryPanel.svelte";
   import Portrait from "#lib/components/Portrait.svelte";
   import SettingsPanel from "#lib/components/SettingsPanel.svelte";
   import SlotControls from "#lib/components/SlotControls.svelte";
   import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
+  import { RollHistory } from "#lib/history.svelte.ts";
   import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Reveal } from "#lib/reveal.svelte.ts";
+  import { motion } from "#lib/motion.svelte.ts";
   import { chapterName } from "#lib/roster.ts";
   import { Settings } from "#lib/settings.svelte.ts";
   import { sound } from "#lib/sound.svelte.ts";
@@ -62,6 +65,7 @@
   ];
 
   const settings = new Settings();
+  const history = new RollHistory();
   let data = $state.raw<Data>({ status: "loading" });
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
@@ -73,6 +77,7 @@
   let openEffects = $state.raw<ReadonlySet<number>>(new Set());
   let settingsPanel: SettingsPanel | undefined = $state();
   let picker: CharacterPicker | undefined = $state();
+  let historyPanel: HistoryPanel | undefined = $state();
 
   const index = $derived(data.status === "ready" ? data.index : null);
   const icons = $derived(data.status === "ready" ? data.icons : null);
@@ -203,10 +208,10 @@
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
   /**
-   * A full roll spins (or, with reduced motion, turns up quietly); a single re-roll only clears
+   * A full roll spins (or, with motion off, turns up quietly); a single re-roll only clears
    * its slot out of the fog.
    */
-  const motion = $derived(rerolled !== null ? "fog-clear" : spun ? "" : "turn-up");
+  const entrance = $derived(rerolled !== null ? "fog-clear" : spun ? "" : "turn-up");
   const announcement = $derived.by(() => {
     // Nothing is read out until the spin has landed.
     if (!character || perks.length === 0 || reveal.active) return "";
@@ -231,6 +236,7 @@
 
   onMount(() => {
     settings.load();
+    history.load();
     siteData().then(
       (loaded) => {
         data = { status: "ready", ...loaded };
@@ -289,9 +295,29 @@
         : fromLink
           ? "Parts of this link aren’t in the game anymore, so those slots were rolled fresh."
           : "Some locked slots no longer fit your settings, so they were rolled again.";
-    // The address bar always holds this loadout's link, without adding history entries.
-    void goto(`?${encodeLoadout(result.loadout)}`, { shallow: true, replace: true });
+    // The address bar always holds this loadout's link, without adding browser history entries;
+    // the roll history keeps it instead.
+    const code = encodeLoadout(result.loadout);
+    void goto(`?${code}`, { shallow: true, replace: true });
+    history.add(code);
     return true;
+  }
+
+  /** Brings back a loadout from the history, as it was: no locks, no spin. */
+  function restore(code: string) {
+    if (!index) return;
+    const locks = decodeLoadout(code);
+    if (!locks) return;
+    const chosen = locks.characterId ? index.snapshot.characters[locks.characterId] : undefined;
+    // Keep the side switch truthful, as when picking a character.
+    if (chosen && settings.role !== "any" && settings.role !== chosen.role) {
+      settings.setRole(chosen.role);
+    }
+    reveal.settle();
+    pinned = new Set();
+    rerolled = null;
+    spun = false;
+    apply(roll(index, settings.rollSettings, newSeed(), locks), new Set(), true);
   }
 
   /**
@@ -329,12 +355,13 @@
 
   /**
    * Plays a full roll out as a slot spin: every unlocked slot whirls and lands in turn, with a
-   * thud (if sound is on) and a heartbeat under a killer. Skipped when motion is reduced.
+   * thud (if sound is on) and a heartbeat under a killer. Skipped when motion is off.
    */
   function beginReveal() {
     spun = false;
     clearInterval(heartbeatTimer);
-    if (!loadout || !pools || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    motion.load();
+    if (!loadout || !pools || !motion.on) return;
     const pool = pools[loadout.role];
     const started = reveal.start({
       faces: pool.faces,
@@ -353,12 +380,17 @@
     }
   }
 
-  /** While a spin plays, any click lands it at once and does nothing else. */
+  /**
+   * While a spin plays, any click lands it at once, then does what it does (turning motion off
+   * mid-spin, locking a perk...). Only Roll is held back: pressed again it just lands this roll.
+   */
   function skipSpin(event: MouseEvent) {
     if (!reveal.active) return;
     reveal.finish();
-    event.preventDefault();
-    event.stopPropagation();
+    if (rollButton && event.target instanceof Node && rollButton.contains(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   }
 
   /** The ids in the slots the person locked. */
@@ -409,6 +441,7 @@
     const before = loadout;
     rerolled = slot;
     spun = false;
+    reveal.settle();
     apply(rerollSlot(index, settings.rollSettings, before, slot, newSeed(), pinned), pinnedIds());
     // Say why a re-roll changed nothing, rather than leave the button looking broken.
     if (loadout !== before && valueIn(loadout, slot) === valueIn(before, slot)) {
@@ -499,6 +532,11 @@
 
 <svelte:head>
   <title>Roll a loadout · Fogroll</title>
+  <meta property="og:title" content="A Dead by Daylight loadout, rolled on Fogroll" />
+  <meta
+    property="og:description"
+    content="Open it to see the character, perks, item or power, add-ons and offering, or roll your own."
+  />
 </svelte:head>
 
 <svelte:window onclickcapture={skipSpin} />
@@ -565,6 +603,14 @@
       </button>
       <button
         type="button"
+        class={quietButton}
+        disabled={!index}
+        onclick={() => historyPanel?.open()}
+      >
+        History
+      </button>
+      <button
+        type="button"
         class={[
           "rounded-md border border-rule px-3.5 py-1.5 text-ink hover:border-quiet hover:bg-lifted disabled:opacity-50",
           pressable,
@@ -576,7 +622,7 @@
       </button>
       <!-- On phones this becomes a bar pinned to the bottom of the screen, always in thumb reach. -->
       <div
-        class="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:border-t max-sm:border-rule max-sm:bg-paper/95 max-sm:px-5 max-sm:pt-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:backdrop-blur-sm"
+        class="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:border-t max-sm:border-rule max-sm:bg-paper max-sm:px-5 max-sm:pt-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         <button
           type="button"
@@ -720,7 +766,7 @@
                   perk's line art on top. While it spins, other perks whirl through it.
                 -->
                 <span
-                  class={[motion, "relative grid size-20 place-items-center"]}
+                  class={[entrance, "relative grid size-20 place-items-center"]}
                   style:--delay={delay}
                   aria-hidden="true"
                 >
@@ -757,7 +803,7 @@
             </div>
             {#key perk.id}
               <div
-                class={[motion, "veil mt-2 min-w-0", phase === "spinning" && "veiled"]}
+                class={[entrance, "veil mt-2 min-w-0", phase === "spinning" && "veiled"]}
                 style:--delay={delay}
               >
                 <h3
@@ -824,7 +870,7 @@
               -->
               <span
                 class={[
-                  motion,
+                  entrance,
                   "veil relative grid size-12 shrink-0 place-items-center",
                   veiled && "veiled",
                 ]}
@@ -890,7 +936,7 @@
                 {/if}
               </span>
               <div
-                class={[motion, "veil min-w-0", veiled && "veiled"]}
+                class={[entrance, "veil min-w-0", veiled && "veiled"]}
                 style:--delay={delay}
                 style:transition-delay={spun && !veiled ? delay : null}
               >
@@ -946,5 +992,14 @@
       pinned = next;
       rollAll();
     }}
+  />
+  <HistoryPanel
+    bind:this={historyPanel}
+    snapshot={index.snapshot}
+    {icons}
+    entries={history.entries}
+    current={loadout ? encodeLoadout(loadout) : null}
+    onRestore={restore}
+    onClear={() => history.clear()}
   />
 {/if}

@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import {
+  ago,
+  HISTORY_LIMIT,
+  parseHistory,
+  remember,
+  serializeHistory,
+  type HistoryEntry,
+} from "../src/lib/history.ts";
+
+describe("remember", () => {
+  it("puts the newest loadout first", () => {
+    const list = remember(remember([], "c=1", 10), "c=2", 20);
+    expect(list.map((e) => e.code)).toEqual(["c=2", "c=1"]);
+  });
+
+  it("moves a loadout seen again to the front instead of adding a copy", () => {
+    const list = remember(remember(remember([], "c=1", 10), "c=2", 20), "c=1", 30);
+    expect(list).toEqual([
+      { code: "c=1", at: 30 },
+      { code: "c=2", at: 20 },
+    ]);
+  });
+
+  it("keeps at most the limit, dropping the oldest", () => {
+    let list: HistoryEntry[] = [];
+    for (let i = 0; i < HISTORY_LIMIT + 5; i++) list = remember(list, `c=${i}`, i);
+    expect(list).toHaveLength(HISTORY_LIMIT);
+    expect(list[0]?.code).toBe(`c=${HISTORY_LIMIT + 4}`);
+    expect(list.at(-1)?.code).toBe("c=5");
+  });
+});
+
+describe("parseHistory", () => {
+  it("reads back what was saved", () => {
+    const list = remember(remember([], "c=1", 10), "c=2", 20);
+    expect(parseHistory(serializeHistory(list))).toEqual(list);
+  });
+
+  it("returns nothing for missing, broken or unknown data", () => {
+    expect(parseHistory(null)).toEqual([]);
+    expect(parseHistory("{not json")).toEqual([]);
+    expect(parseHistory('{"version":2,"entries":[]}')).toEqual([]);
+    expect(parseHistory('"c=1"')).toEqual([]);
+  });
+
+  it("leaves out malformed entries and stray fields", () => {
+    const raw = JSON.stringify({
+      version: 1,
+      entries: [
+        { code: "c=1", at: 5, extra: "x" },
+        { code: "", at: 6 },
+        { code: "c=2" },
+        { code: 3, at: 7 },
+        null,
+        { code: "c=4", at: 8 },
+      ],
+    });
+    expect(parseHistory(raw)).toEqual([
+      { code: "c=1", at: 5 },
+      { code: "c=4", at: 8 },
+    ]);
+  });
+});
+
+describe("ago", () => {
+  const now = 1_000_000_000;
+  it("says how long ago in a few words", () => {
+    expect(ago(now - 20_000, now)).toBe("just now");
+    expect(ago(now - 5 * 60_000, now)).toBe("5 min ago");
+    expect(ago(now - 3 * 3_600_000, now)).toBe("3 h ago");
+    expect(ago(now - 30 * 3_600_000, now)).toBe("yesterday");
+    expect(ago(now - 4 * 86_400_000, now)).toBe("4 days ago");
+  });
+});

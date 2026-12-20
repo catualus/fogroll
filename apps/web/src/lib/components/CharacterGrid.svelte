@@ -30,7 +30,7 @@
   let { entries, icons, mode, min = "md", empty = "No one matches." }: Props = $props();
 
   const tile =
-    "group relative flex h-full flex-col overflow-hidden rounded-md border text-left transition-[border-color,background-color,transform,opacity,filter] duration-150 ease-out active:scale-[0.97]";
+    "group relative flex h-full flex-col overflow-hidden rounded-md border text-left transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97]";
 </script>
 
 {#if entries.length === 0}
@@ -50,10 +50,12 @@
       {const off = $derived(mode.kind === "toggle" && !mode.pressed(entry))}
       {const current = $derived(mode.kind === "pick" && mode.current === character.id)}
       {#snippet body()}
+        <!-- Only the picture dims when not owned; the words keep full contrast. -->
         <span
           class={[
-            "relative block aspect-square",
+            "relative block aspect-square transition-[opacity,filter] duration-150",
             character.role === "killer" ? "light-killer" : "light-survivor",
+            off && "opacity-50 grayscale group-hover:opacity-80",
           ]}
         >
           <!-- The side's light, brighter on hover and on the chosen one. -->
@@ -118,7 +120,7 @@
               tile,
               "w-full",
               off
-                ? "border-rule bg-raised opacity-60 grayscale hover:opacity-90"
+                ? "border-dashed border-rule bg-paper hover:border-quiet"
                 : "border-tile-rim bg-raised hover:border-quiet hover:bg-lifted",
             ]}
             onclick={() => mode.onToggle(entry)}

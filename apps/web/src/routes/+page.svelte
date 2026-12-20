@@ -91,6 +91,11 @@
 
 <svelte:head>
   <title>Fogroll: Dead by Daylight loadout randomizer</title>
+  <meta property="og:title" content="Fogroll: Dead by Daylight loadout randomizer" />
+  <meta
+    property="og:description"
+    content="Roll a survivor or killer with four perks, an item or power, add-ons and an offering. Free, unofficial and fan-made."
+  />
 </svelte:head>
 
 <!-- The hero: a headline, then two doors into the fog, one lit by each side's light. -->
@@ -174,7 +179,7 @@
                 class={[
                   "mt-3 inline-flex w-fit items-center rounded-md px-4 py-1.5 font-display text-lg font-semibold transition-colors",
                   door.role === "killer"
-                    ? "bg-stain/15 text-stain group-hover:bg-stain/25"
+                    ? "border border-stain/70 bg-stain/15 text-ink group-hover:bg-stain/30"
                     : "bg-accent text-on-accent group-hover:bg-accent-hover",
                 ]}
                 aria-hidden="true"

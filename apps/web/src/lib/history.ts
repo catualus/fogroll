@@ -1,0 +1,73 @@
+/**
+ * Roll history: the last loadouts rolled on this device, so a good build isn't lost to the next
+ * press of Roll. Each is kept as its share-link code (the part of the link after "?"), which the
+ * roller can open again like any link. Stored in localStorage as versioned JSON.
+ */
+
+/** One loadout from the history: its link code and when it was rolled (ms since the epoch). */
+export interface HistoryEntry {
+  code: string;
+  at: number;
+}
+
+/** How many loadouts are kept. */
+export const HISTORY_LIMIT = 20;
+
+/**
+ * Puts `code` first, dropping any older copy of it (rolling the same loadout twice, or a re-roll
+ * that changed nothing, doesn't fill the list), and keeps at most `limit`.
+ */
+export function remember(
+  entries: readonly HistoryEntry[],
+  code: string,
+  at: number,
+  limit = HISTORY_LIMIT,
+): HistoryEntry[] {
+  return [{ code, at }, ...entries.filter((e) => e.code !== code)].slice(0, limit);
+}
+
+interface StoredV1 {
+  version: 1;
+  entries: HistoryEntry[];
+}
+
+export function serializeHistory(entries: readonly HistoryEntry[]): string {
+  const stored: StoredV1 = { version: 1, entries: [...entries] };
+  return JSON.stringify(stored);
+}
+
+/** Reads a saved history, leaving out anything malformed. */
+export function parseHistory(raw: string | null): HistoryEntry[] {
+  if (raw === null) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return [];
+    const v = value as Partial<StoredV1>;
+    if (v.version !== 1 || !Array.isArray(v.entries)) return [];
+    return v.entries
+      .filter(
+        (e): e is HistoryEntry =>
+          typeof e === "object" &&
+          e !== null &&
+          typeof e.code === "string" &&
+          e.code.length > 0 &&
+          typeof e.at === "number" &&
+          Number.isFinite(e.at),
+      )
+      .map(({ code, at }) => ({ code, at }))
+      .slice(0, HISTORY_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+/** How long ago, in a few words: "just now", "5 min ago", "3 h ago", "2 days ago". */
+export function ago(at: number, now: number): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}

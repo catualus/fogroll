@@ -15,7 +15,8 @@
  *   ink     bone-white text                    quiet   mist: secondary text
  *   accent  the lantern: Roll, focus, locks    stain   the killer's light
  *
- * Every text colour meets WCAG AA (4.5:1) on paper, raised and lifted.
+ * Every text colour meets WCAG AA (4.5:1) on paper, raised and lifted, and quiet text keeps it
+ * over the fog's thickest patches too.
  */
 :root {
   color-scheme: dark;
@@ -24,7 +25,7 @@
   --lifted: #1d262b;
   --rule: #2c373d;
   --ink: #e8e3d8;
-  --quiet: #9aa9af;
+  --quiet: #a3b1b6;
   --accent: #f2a541;
   --accent-hover: #f8bb66;
   --on-accent: #1b1204;
@@ -454,44 +455,93 @@
     transform: translateX(calc(var(--tile-w) * -1));
   }
 }
+/*
+ * Measured on rendered frames: at these strengths the thickest patch still leaves quiet text at
+ * 4.5:1 or better, so text can sit anywhere over the fog.
+ */
 .fog-far {
   --tile-w: 900px;
   --roll: 140s;
-  opacity: 0.22;
+  opacity: 0.16;
   mask-image: linear-gradient(to bottom, transparent, black 30%, black);
 }
 .fog-near {
   --tile-w: 1400px;
   --roll: 80s;
-  opacity: 0.3;
+  opacity: 0.21;
   animation-direction: reverse;
   mask-image: linear-gradient(to bottom, transparent 35%, black 85%);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  @keyframes fog-fade {
-    from {
-      opacity: 0;
-    }
+/*
+ * Calm motion: when the header's Motion switch is off, or when the system asks for reduced motion
+ * and the switch hasn't been turned on here (lib/motion.svelte.ts sets data-motion). Ambient
+ * motion stops, reveals become a short fade, and the decorative extras go away.
+ */
+@keyframes fog-fade {
+  from {
+    opacity: 0;
   }
-  .fog-clear,
-  .rise,
-  .turn-up {
+}
+.fog-clear,
+.rise,
+.turn-up {
+  :root[data-motion="off"] & {
     animation: fog-fade 150ms ease both;
     animation-delay: 0ms;
   }
-  .fog-bank,
-  .heartbeat,
-  .flicker,
-  .slam,
-  .reel {
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      animation: fog-fade 150ms ease both;
+      animation-delay: 0ms;
+    }
+  }
+}
+.fog-bank,
+.heartbeat,
+.flicker,
+.slam,
+.reel {
+  :root[data-motion="off"] & {
     animation: none;
   }
-  .ember,
-  .crow,
-  .flash {
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      animation: none;
+    }
+  }
+}
+.ember,
+.crow,
+.flash {
+  :root[data-motion="off"] & {
     display: none;
   }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      display: none;
+    }
+  }
+}
+
+/*
+ * Lighter atmosphere for weak devices (lib/motion.svelte.ts decides): one fog bank instead of two,
+ * no embers, and no blur behind the side panels.
+ */
+:root[data-fx="lite"] {
+  .fog-near,
+  .ember {
+    display: none;
+  }
+  dialog.panel::backdrop {
+    backdrop-filter: none;
+  }
+}
+
+/* The fog holds still behind an open side panel, so the panel's blurred backdrop isn't redrawn
+   every frame. */
+:root:has(dialog[open]) .fog-bank {
+  animation-play-state: paused;
 }
 
 /* Side panels (settings, character picker): slide in from the right, leave faster. */
@@ -526,7 +576,8 @@ dialog.panel::backdrop {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
+/* With motion off the panels appear in place (the backdrop still fades). */
+:root[data-motion="off"] {
   dialog.panel,
   dialog.panel:not([open]) {
     translate: 0 0;
@@ -534,6 +585,19 @@ dialog.panel::backdrop {
   @starting-style {
     dialog.panel[open] {
       translate: 0 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) {
+    dialog.panel,
+    dialog.panel:not([open]) {
+      translate: 0 0;
+    }
+    @starting-style {
+      dialog.panel[open] {
+        translate: 0 0;
+      }
     }
   }
 }

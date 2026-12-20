@@ -85,6 +85,15 @@ export class Reveal {
     for (const slot of [...this.#pending]) this.#land(slot);
   }
 
+  /**
+   * Lands any spin and forgets what landed, for changes that aren't a full roll (a single re-roll,
+   * a loadout brought back from the history), so slots they redraw don't slam in again.
+   */
+  settle() {
+    this.finish();
+    this.landed = new Set();
+  }
+
   /** Stops without landing anything (a new roll takes over). */
   #stop() {
     for (const timer of this.#timers) clearTimeout(timer);
