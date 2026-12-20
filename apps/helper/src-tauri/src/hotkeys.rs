@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
 /// Every action, with its default keys. The order is the order the window lists them in.
-const DEFAULTS: [(&str, &str); 12] = [
+const DEFAULTS: [(&str, &str); 15] = [
     ("win", "control+alt+KeyW"),
     ("loss", "control+alt+KeyL"),
     // Kills (killer) or survivors escaped (survivor); the win rules judge the count.
@@ -19,7 +19,11 @@ const DEFAULTS: [(&str, &str); 12] = [
     ("count-2", "control+alt+Digit2"),
     ("count-3", "control+alt+Digit3"),
     ("count-4", "control+alt+Digit4"),
+    // A hook during the match, for a rule that needs hooks; with Shift, take one back.
+    ("hook", "control+alt+KeyK"),
+    ("hook-minus", "shift+control+alt+KeyK"),
     ("hatch", "control+alt+KeyH"),
+    ("gates", "control+alt+KeyG"),
     ("void", "control+alt+KeyV"),
     ("undo", "control+alt+KeyZ"),
     ("reroll", "control+alt+KeyR"),

@@ -1,6 +1,16 @@
 <script lang="ts">
-  import { PRESETS, presetOf, type Rules } from "@fogroll/streak";
+  import { MAX_HOOKS, PRESETS, presetOf, type KillerRule, type Rules } from "@fogroll/streak";
   import type { Helper } from "./helper.svelte.ts";
+
+  const HOOK_STEPS = [0, 4, 6, 8, 9, 10, 11, 12];
+
+  /** The killer rule with this many hooks needed; 0 leaves the field out, so presets still match. */
+  function withHooks({ minHooks: _, ...killer }: KillerRule, hooks: number): KillerRule {
+    return hooks > 0 ? { ...killer, minHooks: hooks } : killer;
+  }
+  function withGates({ noGates: _, ...killer }: KillerRule, on: boolean): KillerRule {
+    return on ? { ...killer, noGates: true } : killer;
+  }
 
   let { helper }: { helper: Helper } = $props();
 
@@ -135,6 +145,31 @@
         draft.killer.hatch,
         (v) => edit((r) => ({ ...r, killer: { ...r.killer, hatch: v as "escape" | "kill" } })),
       )}
+      {@render segmented(
+        "Hooks needed as well",
+        "min-hooks",
+        HOOK_STEPS.map((n) => ({
+          value: n,
+          label: n === 0 ? "None" : n === MAX_HOOKS ? "All 12" : `${n}+`,
+        })),
+        draft.killer.minHooks ?? 0,
+        (v) => edit((r) => ({ ...r, killer: withHooks(r.killer, Number(v)) })),
+      )}
+      <p class="mt-1 text-sm text-quiet">
+        12 is every survivor hooked three times. Count them as you go, with a hotkey or your phone.
+      </p>
+      <label class="mt-3 flex cursor-pointer items-center gap-2.5">
+        <input
+          type="checkbox"
+          class="size-4 accent-[var(--accent)]"
+          checked={draft.killer.noGates === true}
+          onchange={(e) => {
+            const on = e.currentTarget.checked;
+            edit((r) => ({ ...r, killer: withGates(r.killer, on) }));
+          }}
+        />
+        A match where the exit gates were opened is a loss
+      </label>
 
       <h3 class="mt-5 font-display text-lg font-semibold">Survivor</h3>
       {@render segmented(

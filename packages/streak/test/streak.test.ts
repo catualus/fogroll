@@ -16,6 +16,7 @@ import {
   setMode,
   setRules,
   summarize,
+  toggleGates,
   toggleHatch,
   undo,
   voidMatch,
@@ -181,6 +182,60 @@ describe("toggleHatch", () => {
     expect(toggleHatch(play(initialState(), "W"))).toBeNull();
     expect(toggleHatch(voidMatch(initialState(), "killer", 1))).toBeNull();
     expect(toggleHatch(initialState())).toBeNull();
+  });
+});
+
+describe("gate and hook rules", () => {
+  const strict: Rules = {
+    ...COMMUNITY,
+    nearMiss: "draw",
+    killer: { ...COMMUNITY.killer, minHooks: 10, noGates: true },
+  };
+  const k = (d: Partial<MatchDetails>): MatchDetails => ({ side: "killer", kills: 3, ...d });
+
+  it("make a match with the kills but not the hooks or with the gates opened a loss", () => {
+    expect(judge(strict, k({ hooks: 10 }))).toBe("win");
+    expect(judge(strict, k({ hooks: 12, gates: false }))).toBe("win");
+    expect(judge(strict, k({ hooks: 9 }))).toBe("loss");
+    expect(judge(strict, k({}))).toBe("loss");
+    expect(judge(strict, k({ hooks: 12, gates: true }))).toBe("loss");
+  });
+
+  it("leave a near miss on kills as it was", () => {
+    expect(judge(strict, k({ kills: 2, hooks: 12 }))).toBe("draw");
+    expect(judge(strict, k({ kills: 1, hooks: 12 }))).toBe("loss");
+  });
+
+  it("don't touch survivor matches or rules without them", () => {
+    expect(judge(strict, { side: "survivor", escaped: true })).toBe("win");
+    expect(judge(COMMUNITY, k({ hooks: 0, gates: true }))).toBe("win");
+  });
+
+  it("let the gates be marked on the last match afterwards", () => {
+    let state = record(setRules(initialState(), strict, 0), k({ hooks: 10 }), 1)!;
+    expect(state.log.at(-1)).toMatchObject({ result: "win" });
+    state = toggleGates(state)!;
+    expect(state.log.at(-1)).toMatchObject({ result: "loss", details: { gates: true } });
+    expect(toggleGates(state)!.log.at(-1)).toMatchObject({ result: "win" });
+  });
+
+  it("can't mark the gates on a survivor match, your own call or a void", () => {
+    const survivor = record(
+      setRules(initialState(), strict, 0),
+      { side: "survivor", escaped: true },
+      1,
+    )!;
+    expect(toggleGates(survivor)).toBeNull();
+    expect(toggleGates(record(initialState(), { side: "killer", judged: "win" }, 1)!)).toBeNull();
+    expect(toggleGates(voidMatch(initialState(), "killer", 1))).toBeNull();
+  });
+
+  it("are saved, and rules without them read back unchanged", () => {
+    const state = record(setRules(initialState(), strict, 0), k({ hooks: 11, gates: true }), 1)!;
+    expect(parseState(serializeState(state))).toEqual(state);
+    const plain = parseState(serializeState(setRules(initialState(), COMMUNITY, 0)));
+    expect(plain.rules).toEqual(COMMUNITY);
+    expect(Object.keys(plain.rules!.killer)).toEqual(["minKills", "hatch"]);
   });
 });
 

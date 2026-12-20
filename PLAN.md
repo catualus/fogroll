@@ -171,7 +171,7 @@ interface Snapshot  { gameVersion: string; generatedAt: string; disabled: string
 | **3. Icons** | wiki.gg index, overrides file, WebP pipeline, coverage report | 100% perk and character icons |
 | **4. Loadout extras** | Item/power + add-ons, offering, filters (bloodweb items only, retired offerings skipped, sometimes no item), share links that encode the loadout's ids; icons for all of them. Map left out (December 2026): it isn't a choice the player makes | Full loadout from a shareable URL |
 | **5. Automation** | Daily Action → PR with diff; deploy on merge; failure alerts. Built December 2026: game data is never committed, so the PR updates `data/lock.json` (versions, counts, content hash) and carries the report; the deploy rebuilds the locked data from cached responses and refuses a mismatch; it publishes to fogroll.catualus.dev with rsync and an atomic link swap (`deploy/`) | A new patch shows up as a PR with no manual work |
-| **6. Desktop helper + in-game overlay** | Tauri app: always-on-top, click-through overlay over borderless DBD, global hotkeys, local streak state, streak modes, process detection, `FullscreenMode` check, signed installer + update feed (see §8). First slice built December 2026 (`apps/helper`, `packages/streak`): overlay, hotkeys (Ctrl+Alt+W/L/Z/R/O), Classic and Randomizer streaks, process and `FullscreenMode` checks, game data fetched from the site and kept for offline use. Then, same month: Ironman (win with every killer once, a loss ends the run), the core win-rule builder (presets, kills to win, hatch handling, team escapes, near miss as a draw, lives), count hotkeys Ctrl+Alt+0–4 plus hatch (H) and void (V). Rebindable hotkeys (each can be changed or turned off, kept in `hotkeys.json`, with a warning about AltGr keyboards); the overlay goes on the screen the game is on, found from the window list. Releases: a `helper-v*` tag builds the installer and publishes it on GitHub Releases with `latest.json`; the helper offers updates in its window, never while the game runs (decided December 2026: unsigned at first, SignPath step wired in but off until approved). Still to come: SignPath approval, gate-opened and hook-state rules | Pressing a hotkey mid-match updates the overlay in under a second, with nothing injected into or read from the game |
+| **6. Desktop helper + in-game overlay** | Tauri app: always-on-top, click-through overlay over borderless DBD, global hotkeys, local streak state, streak modes, process detection, `FullscreenMode` check, signed installer + update feed (see §8). First slice built December 2026 (`apps/helper`, `packages/streak`): overlay, hotkeys (Ctrl+Alt+W/L/Z/R/O), Classic and Randomizer streaks, process and `FullscreenMode` checks, game data fetched from the site and kept for offline use. Then, same month: Ironman (win with every killer once, a loss ends the run), the core win-rule builder (presets, kills to win, hatch handling, team escapes, near miss as a draw, lives), count hotkeys Ctrl+Alt+0–4 plus hatch (H) and void (V). Rebindable hotkeys (each can be changed or turned off, kept in `hotkeys.json`, with a warning about AltGr keyboards); the overlay goes on the screen the game is on, found from the window list. Releases: a `helper-v*` tag builds the installer and publishes it on GitHub Releases with `latest.json`; the helper offers updates in its window, never while the game runs (decided December 2026: unsigned at first, SignPath step wired in but off until approved). Gate and hook rules (built December 2026): "hooks needed as well" (1–12) and "no gates opened", either one missed makes a match with enough kills a loss; hooks are counted live (Ctrl+Alt+K, Shift to take one off, or the phone) and shown on the overlay, the gates are marked on the last result (Ctrl+Alt+G) like the hatch. Released as 0.1.0 (December 2026, before the gate and hook rules). Still to come: SignPath approval, reading hooks from the HUD (§8.9) | Pressing a hotkey mid-match updates the overlay in under a second, with nothing injected into or read from the game |
 | **7. Streamer extras** | Local OBS browser source served by the helper; optional cloud relay for phone control. OBS source built December 2026: a small server in the helper on `127.0.0.1` (random port, kept in `stream.json`, with a 128-bit token in the path and a **Make new addresses** reset), checking the Host header against DNS rebinding and pushing the overlay's state with Server-Sent Events. It serves the whole card and each piece on its own (streak, loadout, last results), drawn by the same components as the in-game card. Phone relay built the same month (decided: on the VPS, QR pairing, results plus a live view, end-to-end encrypted): `apps/relay` is one dependency-free Node file behind nginx at `/relay/`, passing sealed messages over Server-Sent Events and POSTs; `packages/remote` holds the shared crypto (HKDF from a 256-bit secret carried after the `#` of the QR link, giving the room name and an AES-GCM key bound to the message's direction, plus replay protection); the helper's Phone page pairs and unpairs, and `/remote/` on the site is the phone page | The OBS source mirrors the in-game overlay; a phone tap updates both |
 | **8. Scoreboard assist** | Window capture + icon matching that *proposes* the result (see §8.8) | Correct proposal on a labelled test set of real scoreboards at 1080p and 1440p |
 | **9. Nice-to-haves** | Shrine of Secrets panel, challenge modes, roll history (built December 2026: the last 20 rolls, kept in the browser), perk browser (built December 2026: `/perks/`, with search, filters and a ban list that every roll leaves out, synced with the roll settings) | — |
@@ -313,6 +313,28 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
 5. Optionally, it uploads the same screenshot to NightLight for you (via their ShareX-style token), so the two tools work together instead of competing.
 
 **Conclusion:** the game exposes no readable match data on PC. That confirms manual Win/Loss input as the core design, with process detection and the settings file as safe, read-only helpers.
+
+### 8.9 Reading hooks from the HUD (decided December 2026, not built)
+The end-of-match scoreboard shows each survivor's fate but no hook count and nothing about the
+gates, so a hook rule can only be read live, from the in-match HUD. The open-source
+dbd-hook-counter does this with OpenCV, watching each survivor's portrait on the HUD for the hooked
+state. Behaviour's forum is split on whether that is fair play, so the reader is built to give no
+help in the match:
+- **Off by default**, and only for a streak whose rules need hooks. It captures only the game's own
+  window, with Windows Graphics Capture, only while the game runs; never the game's memory, files
+  or input. Frames stay in memory and are never saved or sent anywhere.
+- **Hidden until the match ends.** The overlay shows no read count during a match (the manual
+  counter stays as it is: you counting yourself). The read count fills in the result and can be
+  corrected before it's kept.
+- **Detection:** the four survivor portraits sit at fixed places for a given resolution and HUD
+  scale (`GameUserSettings.ini`). Each portrait is matched against the hooked-state icons (hooked,
+  sacrificed) a few times a second; a new hooked state counts one hook. Colourblind modes and HUD
+  scales each need their own templates.
+- **Needs before building:** real screenshots of the HUD with survivors hooked, at 1080p and
+  1440p and at the default HUD scale, to build the templates and a labelled test set. The target
+  is the same as Phase 8's: every hook counted on a set of recorded matches, with none counted
+  twice.
+- The gates are left manual: the exit gates opening has no reliable HUD sign of its own.
 
 ## 9. Technology choices (researched 2026-12-19)
 Versions were checked against npm, crates.io and the Node.js release index on the day; key ones spot-checked twice.
@@ -482,7 +504,7 @@ Option A remains the fallback if the project outgrows the box or you want it ind
 Every streak has its own rule set, chosen from presets or built by hand, and stored with the streak so history stays meaningful.
 | Part | Options |
 |---|---|
-| **Killer win** | kills ≥ N (1–4); optionally count hatch escapes as losses; optionally "no gates opened"; optionally a minimum number of hook states |
+| **Killer win** | kills ≥ N (1–4); optionally count hatch escapes as losses; optionally "no gates opened"; optionally a minimum number of hooks (all built; missing a gate or hook rule is a loss, never a draw) |
 | **Survivor win** | I escaped / team escapes ≥ N / I escaped *or* team ≥ N; optionally count a hatch escape |
 | **Match exclusions** | Ignore matches with a disconnect, a bot replacement, or a crash (the helper sees `Saved\Crashes`); "void" button for anything else |
 | **Streak behaviour** | Loss resets, or a lives system (N losses allowed); draws (e.g. 2K) count as neutral or as a loss |

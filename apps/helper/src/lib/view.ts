@@ -9,6 +9,8 @@ export interface OverlayView {
   rule: string;
   /** Null when the rules allow no lost matches. */
   lives: { left: number; max: number } | null;
+  /** Hooks counted this match, when the rules need some; null otherwise. */
+  hooks: { count: number; need: number } | null;
   /** Ironman progress: killers won with, out of all of them. */
   ironman: { beaten: number; total: number } | null;
   character: { name: string; role: "survivor" | "killer"; portrait: string | null } | null;

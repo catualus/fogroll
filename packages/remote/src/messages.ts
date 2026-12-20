@@ -12,7 +12,10 @@ export const REMOTE_ACTIONS = [
   "count-2",
   "count-3",
   "count-4",
+  "hook",
+  "hook-minus",
   "hatch",
+  "gates",
   "void",
   "undo",
   "reroll",
@@ -37,6 +40,8 @@ export interface RemoteView {
   mode: Mode;
   rule: string;
   lives: { left: number; max: number } | null;
+  /** Missing from helpers older than this. */
+  hooks?: { count: number; need: number } | null;
   ironman: { beaten: number; total: number } | null;
   character: { name: string; role: "survivor" | "killer"; portrait: string | null } | null;
   perks: { name: string; icon: string | null }[];
@@ -56,6 +61,13 @@ export interface RemotePad {
   hatch: boolean;
   /** Whether the overlay is turned on. */
   overlay: boolean;
+  /**
+   * Hooks counted in the match being played, when the rules need some; null otherwise. Missing
+   * from helpers older than this.
+   */
+  hooks?: { count: number; need: number } | null;
+  /** Whether marking the exit gates opened can change a result. Missing from older helpers. */
+  gates?: boolean;
 }
 
 /** One of the latest results, for the phone's list. */

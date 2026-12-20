@@ -40,4 +40,14 @@
       {/each}
     </span>
   {/if}
+  {#if view.hooks}
+    <span
+      class={[
+        "mt-1.5 font-display text-sm leading-none tabular-nums",
+        view.hooks.count >= view.hooks.need ? "text-win" : "text-quiet",
+      ]}
+    >
+      Hooks {view.hooks.count}/{view.hooks.need}
+    </span>
+  {/if}
 </div>

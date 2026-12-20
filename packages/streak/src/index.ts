@@ -29,7 +29,17 @@ export interface KillerRule {
   minKills: number;
   /** What a survivor escaping through the hatch counts as. */
   hatch: "escape" | "kill";
+  /**
+   * Hooks needed as well, 1 to 12 (every survivor hooked three times); missing when off. A
+   * match that has the kills but not the hooks is a loss.
+   */
+  minHooks?: number;
+  /** Whether the exit gates being opened makes a match a loss; missing when off. */
+  noGates?: true;
 }
+
+/** Most hooks a match can have: three for each of the four survivors. */
+export const MAX_HOOKS = 12;
 
 export interface SurvivorRule {
   /** me: I escaped. team: at least `minEscapes` survivors escaped. either: one or the other. */
@@ -114,6 +124,10 @@ export interface MatchDetails {
   escapes?: number;
   /** Killer: the last survivor took the hatch. Survivor: I escaped through the hatch. */
   hatch?: boolean;
+  /** Killer: hooks counted in the match, 0 to MAX_HOOKS. */
+  hooks?: number;
+  /** Killer: the exit gates were opened. */
+  gates?: boolean;
 }
 
 export interface MatchEntry {
@@ -251,8 +265,14 @@ export function judge(rules: Rules | null, d: MatchDetails): Result | null {
 
   if (d.side === "killer") {
     if (d.kills === undefined) return null;
-    const hatchKill = d.hatch && rules.killer.hatch === "kill" ? 1 : 0;
-    return near(Math.min(4, d.kills + hatchKill), rules.killer.minKills);
+    const k = rules.killer;
+    const hatchKill = d.hatch && k.hatch === "kill" ? 1 : 0;
+    const byKills = near(Math.min(4, d.kills + hatchKill), k.minKills);
+    // The gate and hook rules are part of what a win is: missing one is a loss, never a draw.
+    if (byKills !== "win") return byKills;
+    if (k.noGates && d.gates) return "loss";
+    if (k.minHooks && (d.hooks ?? 0) < k.minHooks) return "loss";
+    return "win";
   }
 
   const r = rules.survivor;
@@ -303,16 +323,31 @@ export function voidMatch(state: StreakState, side: Role | null, at: number): St
 }
 
 /**
- * Marks or unmarks the hatch on the last match and judges it again. Null when the last entry
- * isn't a match judged from counts (your own call or a void has nothing to change).
+ * Changes what was entered for the last match (the hatch, the gates, the hook count) and judges
+ * it again. Null when the last entry isn't a match judged from counts (your own call or a void
+ * has nothing to change) or the change doesn't fit its side.
  */
-export function toggleHatch(state: StreakState): StreakState | null {
+export function amendLast(
+  state: StreakState,
+  change: (details: MatchDetails) => MatchDetails,
+): StreakState | null {
   const last = state.log.at(-1);
   if (last?.kind !== "match" || last.result === "void" || last.details.judged) return null;
-  const details = { ...last.details, hatch: !last.details.hatch };
+  const details = change(last.details);
   const result = judge(state.rules, details);
   if (!result) return null;
   return { ...state, log: [...state.log.slice(0, -1), { ...last, details, result }] };
+}
+
+/** Marks or unmarks the hatch on the last match and judges it again. */
+export const toggleHatch = (state: StreakState) =>
+  amendLast(state, (d) => ({ ...d, hatch: !d.hatch }));
+
+/** Marks or unmarks the exit gates on the last match, a killer one, and judges it again. */
+export function toggleGates(state: StreakState): StreakState | null {
+  const last = state.log.at(-1);
+  if (last?.kind !== "match" || last.details.side !== "killer") return null;
+  return amendLast(state, (d) => ({ ...d, gates: !d.gates }));
 }
 
 /** Ends the current streak (the best is kept). Does nothing if there's no streak to end. */
@@ -386,8 +421,16 @@ function parseRules(value: unknown): Rules | null {
   const k = obj(v?.killer);
   const s = obj(v?.survivor);
   if (!v || !k || !s) return null;
+  const killer: KillerRule = {
+    minKills: intIn(k.minKills, 1, 4, 3),
+    hatch: k.hatch === "kill" ? "kill" : "escape",
+  };
+  // Left out when off, so rules saved before these existed read and compare as they did.
+  const minHooks = intIn(k.minHooks, 1, MAX_HOOKS, 0);
+  if (minHooks > 0) killer.minHooks = minHooks;
+  if (k.noGates === true) killer.noGates = true;
   return {
-    killer: { minKills: intIn(k.minKills, 1, 4, 3), hatch: k.hatch === "kill" ? "kill" : "escape" },
+    killer,
     survivor: {
       need: s.need === "team" || s.need === "either" ? s.need : "me",
       minEscapes: intIn(s.minEscapes, 1, 4, 2),
@@ -406,6 +449,8 @@ function parseDetails(value: unknown): MatchDetails {
   if (typeof v.escaped === "boolean") d.escaped = v.escaped;
   if (v.escapes !== undefined) d.escapes = intIn(v.escapes, 0, 4, 0);
   if (v.hatch === true) d.hatch = true;
+  if (v.hooks !== undefined) d.hooks = intIn(v.hooks, 0, MAX_HOOKS, 0);
+  if (v.gates === true) d.gates = true;
   return d;
 }
 

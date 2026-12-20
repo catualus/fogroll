@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { judge, type MatchDetails, type Result } from "@fogroll/streak";
+  import { judge, MAX_HOOKS, type MatchDetails, type Result } from "@fogroll/streak";
   import type { HotkeyAction } from "./bridge.ts";
   import { ruleLabel, type Helper } from "./helper.svelte.ts";
   import { formatKeys } from "./keys.ts";
@@ -49,6 +49,44 @@
     <p class="font-display text-base text-quiet">To win: {ruleLabel(rules, side)}</p>
   </div>
 
+  {#if helper.hooksNeeded}
+    {@const need = helper.hooksNeeded}
+    <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span id="hooks-l" class="text-sm text-quiet">Hooks this match</span>
+      <div class="flex items-center gap-1.5" role="group" aria-labelledby="hooks-l">
+        <button
+          type="button"
+          class={`size-10 rounded-md border border-rule font-display text-2xl leading-none hover:border-quiet hover:bg-lifted ${pressable}`}
+          disabled={helper.hooks === 0}
+          onclick={() => helper.countHook(-1)}
+        >
+          <span aria-hidden="true">−</span><span class="sr-only">Take a hook off</span>
+        </button>
+        <span
+          class={[
+            "min-w-20 text-center font-display text-3xl font-bold tabular-nums",
+            helper.hooks >= need ? "text-win" : "text-ink",
+          ]}
+        >
+          {helper.hooks}<span class="text-xl font-medium text-quiet">{` of ${need}`}</span>
+        </span>
+        <button
+          type="button"
+          class={`size-10 rounded-md border border-rule font-display text-2xl leading-none hover:border-quiet hover:bg-lifted ${pressable}`}
+          disabled={helper.hooks >= MAX_HOOKS}
+          onclick={() => helper.countHook(1)}
+        >
+          <span aria-hidden="true">+</span><span class="sr-only">Count a hook</span>
+        </button>
+      </div>
+      {#if keysFor("hook")}
+        <span class="text-sm text-quiet">
+          In game: <span class="font-display">{keysFor("hook")}</span>, with Shift to take one off.
+        </span>
+      {/if}
+    </div>
+  {/if}
+
   {#if helper.ask === "kills" || helper.ask === "escapes"}
     {@const killer = helper.ask === "kills"}
     <div
@@ -61,7 +99,13 @@
           type="button"
           class={[
             count,
-            LOOK[preview(killer ? { side: "killer", kills: n } : { side: "survivor", escapes: n })],
+            LOOK[
+              preview(
+                killer
+                  ? { side: "killer", kills: n, hooks: helper.hooks }
+                  : { side: "survivor", escapes: n },
+              )
+            ],
           ]}
           onclick={() => helper.enter({ count: n })}
         >
@@ -119,6 +163,11 @@
     {#if helper.hatchMatters}
       <button type="button" class={quiet} onclick={() => helper.toggleHatch()}>
         Hatch on last result
+      </button>
+    {/if}
+    {#if helper.gatesMatter}
+      <button type="button" class={quiet} onclick={() => helper.toggleGates()}>
+        Gates opened on last result
       </button>
     {/if}
     <button type="button" class={quiet} onclick={() => helper.voidMatch()}>Void last</button>

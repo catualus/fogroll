@@ -291,6 +291,41 @@
       <section aria-labelledby="after" class="mt-6">
         <h2 id="after" class="font-display text-2xl font-semibold">After the match</h2>
 
+        {#if pad.hooks}
+          {@const hooks = pad.hooks}
+          <p id="hooks" class="mt-3 text-sm text-quiet">Hooks this match, as they happen:</p>
+          <div class="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-labelledby="hooks">
+            <button
+              type="button"
+              class={["min-h-14 rounded-lg border border-rule font-display text-3xl", press]}
+              disabled={!ready || !!pending || hooks.count === 0}
+              onclick={() => act("hook-minus")}
+            >
+              <span aria-hidden="true">−</span><span class="sr-only">Take a hook off</span>
+            </button>
+            <span
+              class={[
+                "grid place-items-center font-display text-3xl font-bold tabular-nums",
+                hooks.count >= hooks.need ? "text-win" : "text-ink",
+              ]}
+            >
+              <span>
+                {hooks.count}<span class="text-lg font-medium text-quiet">
+                  {` of ${hooks.need}`}
+                </span>
+              </span>
+            </span>
+            <button
+              type="button"
+              class={["min-h-14 rounded-lg font-display text-3xl font-bold", LOOK.win, press]}
+              disabled={!ready || !!pending || hooks.count >= 12}
+              onclick={() => act("hook")}
+            >
+              <span aria-hidden="true">+</span><span class="sr-only">Count a hook</span>
+            </button>
+          </div>
+        {/if}
+
         {#if pad.ask === "kills" || pad.ask === "escapes"}
           {@const killer = pad.ask === "kills"}
           <div
@@ -361,6 +396,16 @@
               onclick={() => act("hatch")}
             >
               Hatch on last
+            </button>
+          {/if}
+          {#if pad.gates}
+            <button
+              type="button"
+              class={small}
+              disabled={!ready || !!pending}
+              onclick={() => act("gates")}
+            >
+              Gates opened on last
             </button>
           {/if}
           <button

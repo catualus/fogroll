@@ -6,7 +6,17 @@ import type { OverlayView } from "./view.ts";
 export type HelperFile = "streak.json" | "settings.json" | "data-cache.json" | "sync.json";
 
 export type HotkeyAction =
-  "win" | "loss" | `count-${0 | 1 | 2 | 3 | 4}` | "hatch" | "void" | "undo" | "reroll" | "overlay";
+  | "win"
+  | "loss"
+  | `count-${0 | 1 | 2 | 3 | 4}`
+  | "hook"
+  | "hook-minus"
+  | "hatch"
+  | "gates"
+  | "void"
+  | "undo"
+  | "reroll"
+  | "overlay";
 
 export interface HotkeyStatus {
   action: HotkeyAction;

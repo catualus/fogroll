@@ -22,6 +22,7 @@ import {
   initialState,
   ironmanLeft,
   judge,
+  MAX_HOOKS,
   parseState,
   record,
   recentMatches,
@@ -32,6 +33,7 @@ import {
   setRole,
   setRules,
   summarize,
+  toggleGates,
   toggleHatch,
   undo,
   voidMatch,
@@ -65,6 +67,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadGameData, type GameData } from "./data.ts";
+import { askFor, missedBy, ruleLabel } from "./labels.ts";
 import type { OverlayView } from "./view.ts";
 
 export interface OverlaySettings {
@@ -149,46 +152,7 @@ export interface ShownLoadout {
   extras: { label: string; name: string; icon: string | null; rarity: Rarity }[];
 }
 
-/**
- * What the current rules ask for after a match on this side:
- * call: Win or Loss (no rules yet, or the side isn't known).
- * escape: whether you escaped.  kills / escapes: a count.  either: escaped, or a team count.
- */
-export type Ask = "call" | "escape" | "kills" | "escapes" | "either";
-
-export function askFor(rules: Rules | null, side: Role | null): Ask {
-  if (!rules || !side) return "call";
-  if (side === "killer") return "kills";
-  const need = rules.survivor.need;
-  return need === "me" ? "escape" : need === "team" ? "escapes" : "either";
-}
-
-/** The win rule for one side, as a few words. */
-export function ruleLabel(rules: Rules | null, side: Role | null): string {
-  if (!rules || !side) return "Your call";
-  if (side === "killer") {
-    const k = rules.killer.minKills;
-    return k === 4 ? "4K" : `${k}K or more`;
-  }
-  const s = rules.survivor;
-  const team = `${s.minEscapes}+ escape`;
-  return s.need === "me" ? "You escape" : s.need === "team" ? team : `You escape or ${team}`;
-}
-
-/** A match's details as a few words, for the results list. */
-export function detailLabel(m: MatchEntry): string {
-  const d = m.details;
-  if (m.result === "void") return "Void";
-  if (d.judged) return "Your call";
-  const hatch = d.hatch ? ", hatch" : "";
-  if (d.kills !== undefined) return `${d.kills}K${hatch}`;
-  if (d.escapes !== undefined) {
-    const me = d.escaped === true ? "Escaped" : d.escaped === false ? "Died" : "";
-    return `${me ? `${me}, ` : ""}${d.escapes} escaped`;
-  }
-  if (d.escaped !== undefined) return `${d.escaped ? "Escaped" : "Died"}${hatch}`;
-  return "";
-}
+export { askFor, detailLabel, missedBy, ruleLabel, type Ask } from "./labels.ts";
 
 const RESULT_WORD: Record<Result, string> = {
   win: "Win",
@@ -229,6 +193,11 @@ export class Helper {
   }
   #lastResult = $state.raw<OverlayView["last"]>(null);
   #resultCount = 0;
+  /**
+   * Hooks counted in the match being played, by hotkey or phone. Kept with a killer result
+   * and set back to 0 after any result; not saved, as it only lasts one match.
+   */
+  hooks = $state(0);
 
   summary = $derived(summarize(this.streak));
   recent = $derived(recentMatches(this.streak, 10));
@@ -263,6 +232,7 @@ export class Helper {
       mode: this.streak.mode,
       rule: ruleLabel(this.streak.rules, this.side),
       lives: lives > 0 ? { left: this.summary.livesLeft, max: lives } : null,
+      hooks: this.hooksNeeded ? { count: this.hooks, need: this.hooksNeeded } : null,
       ironman: this.ironman ? { beaten: this.ironman.beaten, total: this.ironman.total } : null,
       character: shown
         ? {
@@ -293,16 +263,33 @@ export class Helper {
     );
   });
 
+  /** Hooks the rules need on top of the kills, when playing killer; 0 when they need none. */
+  hooksNeeded = $derived(this.side === "killer" ? (this.streak.rules?.killer.minHooks ?? 0) : 0);
+
+  /** Whether the exit gates being opened can change a result under these rules. */
+  gatesMatter = $derived(this.side === "killer" && !!this.streak.rules?.killer.noGates);
+
   /** The result buttons, as a phone draws them. */
   pad = $derived.by((): RemotePad => {
     const rules = this.streak.rules;
     const side = this.side;
     const counts: Result[] = [0, 1, 2, 3, 4].map((n) => {
       const details: MatchDetails | null =
-        side === "killer" ? { side, kills: n } : side === "survivor" ? { side, escapes: n } : null;
+        side === "killer"
+          ? { side, kills: n, hooks: this.hooks }
+          : side === "survivor"
+            ? { side, escapes: n }
+            : null;
       return (details && judge(rules, details)) ?? "loss";
     });
-    return { ask: this.ask, counts, hatch: this.hatchMatters, overlay: this.overlay.enabled };
+    return {
+      ask: this.ask,
+      counts,
+      hatch: this.hatchMatters,
+      overlay: this.overlay.enabled,
+      hooks: this.hooksNeeded ? { count: this.hooks, need: this.hooksNeeded } : null,
+      gates: this.gatesMatter,
+    };
   });
 
   /** Whether the overlay window should be showing now. */
@@ -542,6 +529,8 @@ export class Helper {
           : { side, judged: input.outcome };
     } else if (ask === "kills") {
       details = { side, kills: input.count };
+      // Kept when the rules need it or some were counted, so a count of 0 isn't noise.
+      if (this.hooksNeeded || this.hooks > 0) details.hooks = this.hooks;
     } else if (ask === "escapes" || ask === "either") {
       details = { side, escapes: input.count };
     } else {
@@ -576,6 +565,33 @@ export class Helper {
     if (this.streak.mode === "ironman") this.#ironmanNext(last);
   }
 
+  /** Marks or unmarks the exit gates being opened on the last match. */
+  toggleGates() {
+    const next = toggleGates(this.streak);
+    if (!next) {
+      this.announcement = "The gates can only be marked on a killer result entered as kills.";
+      return;
+    }
+    const last = next.log.at(-1) as MatchEntry;
+    this.#setStreak(next);
+    this.#lastResult = { result: last.result, id: ++this.#resultCount };
+    const marked = last.details.gates ? "Gates marked as opened" : "Gates unmarked";
+    this.announcement = `${marked}: that match is now a ${RESULT_WORD[last.result].toLowerCase()}. Streak ${this.summary.current}.`;
+    if (this.streak.mode === "ironman") this.#ironmanNext(last);
+  }
+
+  /** Adds a hook to the count for the match being played, or takes one off. */
+  countHook(change: 1 | -1) {
+    const hooks = Math.max(0, Math.min(MAX_HOOKS, this.hooks + change));
+    if (hooks === this.hooks) {
+      this.announcement = hooks === 0 ? "No hooks counted yet." : `All ${MAX_HOOKS} hooks counted.`;
+      return;
+    }
+    this.hooks = hooks;
+    const need = this.hooksNeeded;
+    this.announcement = need ? `Hooks: ${hooks} of ${need}.` : `Hooks: ${hooks}.`;
+  }
+
   /** Whether the streak just ended on this entry (a loss with no lives left). */
   #ended(entry: MatchEntry): boolean {
     const lives = this.streak.rules?.lives ?? 0;
@@ -607,9 +623,12 @@ export class Helper {
     const livesBefore = this.summary.livesLeft;
     this.#setStreak(next);
     this.#lastResult = { result: entry.result, id: ++this.#resultCount };
+    // The count was for the match just entered; the next one starts from nothing.
+    this.hooks = 0;
     const { current, livesLeft } = this.summary;
     const lives = this.streak.rules?.lives ?? 0;
-    let note = `${RESULT_WORD[entry.result]} recorded. Streak ${current}.`;
+    const missed = entry.result === "loss" ? missedBy(this.streak.rules, entry.details) : null;
+    let note = `${RESULT_WORD[entry.result]} recorded${missed ? `: ${missed}` : ""}. Streak ${current}.`;
     if (entry.result === "loss" && lives > 0) {
       note += livesLeft < livesBefore ? ` ${livesLeft} of ${lives} lives left.` : " Out of lives.";
     }
@@ -635,6 +654,10 @@ export class Helper {
     }
     this.#setStreak(next);
     this.#lastResult = null;
+    // Bring back the hook count it was entered with, so it can be fixed and entered again.
+    if (result.undone.kind === "match" && result.undone.details.hooks !== undefined) {
+      this.hooks = result.undone.details.hooks;
+    }
     this.announcement =
       result.undone.kind === "match"
         ? `Took back the ${RESULT_WORD[result.undone.result].toLowerCase()}. Streak ${this.summary.current}.`
@@ -699,6 +722,15 @@ export class Helper {
         break;
       case "hatch":
         this.toggleHatch();
+        break;
+      case "gates":
+        this.toggleGates();
+        break;
+      case "hook":
+        this.countHook(1);
+        break;
+      case "hook-minus":
+        this.countHook(-1);
         break;
       case "void":
         this.voidMatch();

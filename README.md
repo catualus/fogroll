@@ -79,7 +79,9 @@ You enter each result yourself after the match, and the helper judges it against
 | Ctrl+Alt+0 to 4 | Kills as killer, or survivors who escaped as survivor          |
 | Ctrl+Alt+W      | A win, or "I escaped" as survivor                              |
 | Ctrl+Alt+L      | A loss, or "I died" as survivor                                |
+| Ctrl+Alt+K      | Count a hook during the match (Shift+Ctrl+Alt+K takes one off) |
 | Ctrl+Alt+H      | Mark (or unmark) the hatch on the last result, and judge again |
+| Ctrl+Alt+G      | Mark (or unmark) the exit gates opened on the last result      |
 | Ctrl+Alt+V      | Void a match that shouldn't count (a disconnect, a bugged map) |
 | Ctrl+Alt+Z      | Undo the last result (or a streak end)                         |
 | Ctrl+Alt+R      | Roll a new loadout                                             |
@@ -93,10 +95,14 @@ helper runs; Ctrl+Alt with a numpad key, or a function key, avoids that.
 
 **Win rules.** Pick a preset (Community standard: 3K or more, or you escape; Hard mode: 4K, or you
 escape; Team player: 3K or more, or 2 or more of the team escape) or set your own: the kills a
-killer needs, whether a hatch escape counts as an escape or a kill, whether a survivor wins by
+killer needs, whether a hatch escape counts as an escape or a kill, hooks needed as well (up to
+all 12) and whether opening the exit gates loses the match, whether a survivor wins by
 escaping, by enough of the team escaping or either, whether a match one short of the rule is a
 draw or a loss, and lives (losses a streak survives, up to 3). Without rules, W and L are your
 own call. Changing the rules ends the current streak, so each streak follows one set of rules.
+With a hook rule, count hooks as they happen (the hotkey, the helper or your phone); the overlay
+shows the count, and it's kept with the result. A match with the kills but too few hooks, or with
+the gates opened, is a loss. Got the count wrong? Undo the result: the count comes back to fix.
 
 Three streak modes: **Classic** keeps one loadout until you roll a new one; **Randomizer** rolls a
 new character and build after every result; **Ironman** is for killers: win once with every
