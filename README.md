@@ -104,9 +104,16 @@ addresses keep working across restarts; each holds a secret, and **Make new addr
 if one is seen by others. The page's Custom CSS can restyle the parts (`.fogroll-panel`,
 `.fogroll-streak`, `.fogroll-loadout`, `.fogroll-results`).
 
+**Stats.** The History page opens with how your matches have gone:
+
+- your win rate and best streak;
+- how you do as killer and as survivor;
+- a table of every character you've played;
+- a filter by mode.
+
 **From your phone.** Turn on phone control on the Phone page and scan its code: your phone opens
 `fogroll.catualus.dev/remote/`, shows your streak and loadout, and has the same result buttons as
-the helper. No app to install. Both sides encrypt everything with a key from the code, which stays
+the helper. It also shows your recent results and stats. No app to install. Both sides encrypt everything with a key from the code, which stays
 after the `#` in the link, so the website never sees it. The relay between them
 ([`apps/relay`](apps/relay)) only passes sealed messages along. **Unpair all phones** makes a new
 code if the old one was seen. To try it locally, run `pnpm --filter @fogroll/relay dev` beside the

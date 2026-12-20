@@ -58,13 +58,76 @@ export interface RemotePad {
   overlay: boolean;
 }
 
+/** One of the latest results, for the phone's list. */
+export interface RemoteMatch {
+  result: Result;
+  /** The character's name; empty when no loadout was set. */
+  character: string;
+  portrait: string | null;
+  /** The details as a few words: "3K", "Escaped, hatch". */
+  detail: string;
+  at: number;
+}
+
+/** A character's record. Rates are 0 to 1, or null with nothing to count. */
+export interface RemoteCharacter {
+  name: string;
+  side: "survivor" | "killer" | null;
+  matches: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winRate: number | null;
+  /** Killer: kills per match. */
+  kills: number | null;
+  /** Survivor: the share of matches escaped. */
+  escaped: number | null;
+}
+
+/** The stats on the helper's History page, across all modes. */
+export interface RemoteStats {
+  matches: number;
+  winRate: number | null;
+  best: number;
+  killer: { matches: number; winRate: number | null; kills: number | null } | null;
+  survivor: { matches: number; winRate: number | null; escaped: number | null } | null;
+  /** The character being played now. */
+  current: RemoteCharacter | null;
+  /** Most played first, up to REMOTE_CHARACTERS. */
+  characters: RemoteCharacter[];
+  /** Characters played beyond those listed. */
+  more: number;
+}
+
+/** How many characters a state message lists, to keep it well inside the relay's size limit. */
+export const REMOTE_CHARACTERS = 40;
+
 /** Helper → phones: everything a phone shows, sent on every change. */
 export interface StateMessage {
   type: "state";
   view: RemoteView;
   pad: RemotePad;
+  /** The latest results, newest first. Missing from helpers older than this. */
+  history?: RemoteMatch[];
+  stats?: RemoteStats;
   /** What came of a phone's action, for the phone that sent it. */
   reply: { id: string; text: string } | null;
+}
+
+/**
+ * The most a state message may take as JSON. Sealed and base64-encoded it grows by about a third,
+ * and the relay refuses anything over 16 KiB.
+ */
+export const STATE_LIMIT = 11_000;
+
+/** Shortens the character table until the message fits under STATE_LIMIT. */
+export function fit(message: StateMessage) {
+  const stats = message.stats;
+  while (stats && stats.characters.length > 0 && JSON.stringify(message).length > STATE_LIMIT) {
+    const keep = Math.floor(stats.characters.length / 2);
+    stats.more += stats.characters.length - keep;
+    stats.characters = stats.characters.slice(0, keep);
+  }
 }
 
 export function parseAction(value: unknown): ActionMessage | null {

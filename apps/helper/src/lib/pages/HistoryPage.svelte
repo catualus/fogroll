@@ -3,6 +3,7 @@
   import { recentMatches, type Result } from "@fogroll/streak";
   import { iconUrl } from "../data.ts";
   import { detailLabel, type Helper } from "../helper.svelte.ts";
+  import StatsPanel from "../StatsPanel.svelte";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -45,34 +46,25 @@
   }
 </script>
 
-<div class="max-w-3xl space-y-6">
-  <header class="flex flex-wrap items-end justify-between gap-4">
-    <div>
-      <h1 class="font-display text-4xl leading-none font-bold">History</h1>
-      <p class="mt-1.5 text-quiet">Every result in this streak file, newest first.</p>
-    </div>
-    <dl class="flex gap-6 font-display">
-      <div>
-        <dt class="text-sm text-quiet">Played</dt>
-        <dd class="text-2xl font-semibold tabular-nums">{matches.length}</dd>
-      </div>
-      <div>
-        <dt class="text-sm text-quiet">Best streak</dt>
-        <dd class="text-2xl font-semibold text-gold tabular-nums">{helper.summary.best}</dd>
-      </div>
-    </dl>
+<div class="max-w-3xl space-y-8">
+  <header>
+    <h1 class="font-display text-4xl leading-none font-bold">History and stats</h1>
+    <p class="mt-1.5 text-quiet">How your matches have gone, and every result, newest first.</p>
   </header>
 
+  <StatsPanel {helper} />
+
+  <h2 class="font-display text-2xl font-semibold">Matches</h2>
   {#if matches.length === 0}
     <p class="rounded-xl border border-dashed border-rule px-5 py-10 text-center text-quiet">
       No matches yet. Results you enter, here or with the hotkeys in game, show up here.
     </p>
   {:else}
     {#each days as group (group.label)}
-      <section aria-labelledby="day-{group.items[0]!.at}">
-        <h2 id="day-{group.items[0]!.at}" class="font-display text-lg font-medium text-quiet">
+      <section aria-labelledby="day-{group.items[0]!.at}" class="-mt-4">
+        <h3 id="day-{group.items[0]!.at}" class="font-display text-lg font-medium text-quiet">
           {group.label}
-        </h2>
+        </h3>
         <ol class="mt-2 overflow-hidden rounded-xl border border-rule bg-raised/60">
           {#each group.items as match (match.at)}
             {@const src = portrait(match.loadout)}

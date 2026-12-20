@@ -5,17 +5,28 @@
  *
  * Pairing is a secret in the QR code the Phone page shows; "Unpair all phones" makes a new one.
  */
+import { decodeLoadout } from "@fogroll/engine";
 import {
+  fit,
   newSecret,
   parseAction,
   RelayLink,
+  REMOTE_CHARACTERS,
   ReplayGuard,
   type LinkStatus,
   type Peers,
+  type RemoteCharacter,
+  type RemoteMatch,
+  type RemoteStats,
   type StateMessage,
 } from "@fogroll/remote";
-import { SITE } from "./data.ts";
-import type { Helper } from "./helper.svelte.ts";
+import { recentMatches } from "@fogroll/streak";
+import { stats, winRate, type CharacterStats } from "@fogroll/streak/stats";
+import { iconUrl, SITE } from "./data.ts";
+import { detailLabel, type Helper } from "./helper.svelte.ts";
+
+/** Three decimals are plenty for a percentage or an average, and keep the message small. */
+const round = (value: number | null) => (value === null ? null : Math.round(value * 1000) / 1000);
 
 /** The relay, on the website (in development, the local preview passes it to `pnpm relay`). */
 export const RELAY = `${SITE}/relay`;
@@ -124,10 +135,70 @@ export class Phone {
         type: "state",
         view,
         pad: this.#helper.pad,
+        history: this.#history(),
+        stats: this.#stats(),
         reply: this.#reply,
       };
+      fit(message);
       this.#reply = null;
       void link.send(message);
     }, 80);
+  }
+
+  /** The last ten results, as the phone lists them. */
+  #history(): RemoteMatch[] {
+    const helper = this.#helper;
+    return recentMatches(helper.streak, 10).map((m) => {
+      const id = m.loadout ? decodeLoadout(m.loadout)?.characterId : null;
+      return {
+        result: m.result,
+        character: helper.characterName(m.loadout),
+        portrait: id ? iconUrl(helper.data?.icons.characters[id]) : null,
+        detail: m.result === "void" ? "" : detailLabel(m),
+        at: m.at,
+      };
+    });
+  }
+
+  /** The History page's stats, across all modes. */
+  #stats(): RemoteStats {
+    const helper = this.#helper;
+    const characters = helper.data?.index.snapshot.characters;
+    const s = stats(helper.streak, { roleOf: (id) => characters?.[id]?.role ?? null });
+    const remote = (c: CharacterStats): RemoteCharacter => ({
+      name: characters?.[c.id]?.name ?? "Unknown",
+      side: c.side,
+      matches: c.matches,
+      wins: c.wins,
+      losses: c.losses,
+      draws: c.draws,
+      winRate: round(winRate(c)),
+      kills: round(c.kills),
+      escaped: round(c.escaped),
+    });
+    const playing = helper.shown?.character.id;
+    const current = s.characters.find((c) => c.id === playing);
+    return {
+      matches: s.all.matches,
+      winRate: round(winRate(s.all)),
+      best: s.best,
+      killer: s.killer.matches
+        ? {
+            matches: s.killer.matches,
+            winRate: round(winRate(s.killer)),
+            kills: round(s.killer.kills),
+          }
+        : null,
+      survivor: s.survivor.matches
+        ? {
+            matches: s.survivor.matches,
+            winRate: round(winRate(s.survivor)),
+            escaped: round(s.survivor.escaped),
+          }
+        : null,
+      current: current ? remote(current) : null,
+      characters: s.characters.slice(0, REMOTE_CHARACTERS).map(remote),
+      more: Math.max(0, s.characters.length - REMOTE_CHARACTERS),
+    };
   }
 }

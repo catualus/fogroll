@@ -126,6 +126,8 @@ export interface MatchEntry {
   at: number;
   /** The loadout played, as its share-link code; null if none was set. */
   loadout: string | null;
+  /** The mode it was played in; missing on matches recorded before modes were. */
+  mode?: Mode;
 }
 
 /** Ends the current streak without a loss: by hand, or because the mode or rules changed. */
@@ -283,6 +285,7 @@ export function record(state: StreakState, details: MatchDetails, at: number): S
     lives: state.rules?.lives ?? 0,
     at,
     loadout: state.loadout,
+    mode: state.mode,
   });
 }
 
@@ -295,6 +298,7 @@ export function voidMatch(state: StreakState, side: Role | null, at: number): St
     lives: state.rules?.lives ?? 0,
     at,
     loadout: state.loadout,
+    mode: state.mode,
   });
 }
 
@@ -414,7 +418,7 @@ function parseEntry(value: unknown, version: number): Entry | null {
     // Version 1 kept only the player's own call, as `outcome`.
     const result = version === 1 ? v.outcome : v.result;
     if (!RESULTS.includes(result as Result)) return null;
-    return {
+    const match: MatchEntry = {
       kind: "match",
       result: result as Result,
       details: version === 1 ? { side: null, judged: result as Outcome } : parseDetails(v.details),
@@ -422,6 +426,8 @@ function parseEntry(value: unknown, version: number): Entry | null {
       at: v.at,
       loadout: text(v.loadout),
     };
+    if (MODES.includes(v.mode as Mode)) match.mode = v.mode as Mode;
+    return match;
   }
   if (v.kind === "reset") {
     const reason = v.reason === "mode" || v.reason === "rules" ? v.reason : "manual";

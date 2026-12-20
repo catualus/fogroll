@@ -546,11 +546,17 @@ That is a standing service to run, for a benefit most players get from one PC.
 
 **Options, cheapest first.**
 
-1. **Stats from the local log.** The helper and the site already keep every result. A Stats view could show per character, per killer and per mode: win rate, best streaks, Ironman runs. No server.
-2. **History on the phone page.** The phone already gets live state through the relay. Adding recent results and stats to that message puts them on the phone, still end to end encrypted and stored nowhere.
+1. **Stats from the local log.** *Built December 2026* (`packages/streak/src/stats.ts`), at the top of the helper's History page:
+   - totals, the win rate (draws and voids left out) and the best streak;
+   - each side, with average kills or how often you escaped;
+   - a table of every character played;
+   - a filter by mode. Matches record their mode from this version on; older ones count under All modes only.
+
+   The website keeps no results of its own, so its stats are on the phone page.
+2. **History on the phone page.** *Built December 2026.* The helper's state message now carries the last 10 results and the same stats, across all modes, still end to end encrypted and stored nowhere. The character table is capped at 40 and shortened further if the sealed message would near the relay's 16 KiB limit.
 3. **End-to-end encrypted sync, no account.** Built like phone pairing: a sync code (a secret) derives a key and a slot name with `packages/remote`. The server keeps one sealed blob per slot, overwritten on each save and deleted after, say, 90 days unused. It works for every store, and the server holds no readable data and no identity. This is the right tool for moving a streak between PCs, or between the site and the helper.
 4. **Steam sign-in.** Only worth it for something that needs a public, verified identity, such as public leaderboards or shareable profiles. If it comes, it comes on top of 3: the sign-in names the slot instead of a code, and the stored data stays encrypted.
 
-**Recommendation:** 1 and 2 next, 3 when someone wants to move between devices, and 4 only if public leaderboards become a goal.
+**Recommendation:** 1 and 2 (now built), 3 when someone wants to move between devices, and 4 only if public leaderboards become a goal.
 
 Sources: Steamworks docs for [OpenID sign-in](https://partner.steamgames.com/doc/features/auth), [ISteamUser (CheckAppOwnership)](https://partner.steamgames.com/doc/webapi/ISteamUser), [IPlayerService (GetOwnedGames)](https://partner.steamgames.com/doc/webapi/iplayerservice) and [DLC](https://partner.steamgames.com/doc/store/application/dlc).

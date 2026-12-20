@@ -6,8 +6,13 @@ import {
   newSecret,
   open,
   parseAction,
+  fit,
+  REMOTE_CHARACTERS,
   ReplayGuard,
   seal,
+  STATE_LIMIT,
+  type RemoteCharacter,
+  type StateMessage,
 } from "../src/index.ts";
 
 describe("secrets and keys", () => {
@@ -88,5 +93,84 @@ describe("actions", () => {
     expect(guard.accept({ ...action, id: "b", at: now - ACTION_WINDOW_MS - 1 }, now)).toBe(false);
     expect(guard.accept({ ...action, id: "c", at: now + ACTION_WINDOW_MS + 1 }, now)).toBe(false);
     expect(guard.accept({ ...action, id: "d", at: now - 1000 }, now)).toBe(true);
+  });
+});
+
+describe("fitting a state message", () => {
+  /** The relay's limit on a sealed message (apps/relay LIMITS.body). */
+  const RELAY_BODY = 16 * 1024;
+  const long = (i: number) => `A character with quite a long name, number ${i}`;
+  const character = (i: number): RemoteCharacter => ({
+    name: long(i),
+    side: "survivor",
+    matches: 999,
+    wins: 499,
+    losses: 499,
+    draws: 1,
+    winRate: 0.333,
+    kills: null,
+    escaped: 0.667,
+  });
+  const icon = "https://fogroll.catualus.dev/icons/0123456789ab.webp";
+
+  function worstCase(): StateMessage {
+    return {
+      type: "state",
+      view: {
+        current: 999,
+        best: 999,
+        mode: "randomizer",
+        rule: "You escape or 4+ escape",
+        lives: { left: 3, max: 3 },
+        ironman: null,
+        character: { name: long(0), role: "survivor", portrait: icon },
+        perks: [1, 2, 3, 4].map((i) => ({ name: long(i), icon })),
+        recent: ["win", "loss", "draw", "void", "win", "win"],
+        last: { result: "win", id: 999 },
+      },
+      pad: {
+        ask: "either",
+        counts: ["loss", "loss", "draw", "win", "win"],
+        hatch: true,
+        overlay: true,
+      },
+      history: Array.from({ length: 10 }, (_, i) => ({
+        result: "win" as const,
+        character: long(i),
+        portrait: icon,
+        detail: "Escaped, 4 escaped",
+        at: 1_797_000_000_000 + i,
+      })),
+      stats: {
+        matches: 500,
+        winRate: 0.5,
+        best: 999,
+        killer: { matches: 250, winRate: 0.5, kills: 2.5 },
+        survivor: { matches: 250, winRate: 0.5, escaped: 0.5 },
+        current: character(0),
+        characters: Array.from({ length: REMOTE_CHARACTERS }, (_, i) => character(i)),
+        more: 60,
+      },
+      reply: { id: "x".repeat(64), text: long(0).repeat(4) },
+    };
+  }
+
+  it("leaves a small message alone", () => {
+    const message = worstCase();
+    message.stats!.characters = message.stats!.characters.slice(0, 3);
+    fit(message);
+    expect(message.stats!.characters).toHaveLength(3);
+    expect(message.stats!.more).toBe(60);
+  });
+
+  it("shortens the character table until the sealed message fits the relay", async () => {
+    const message = worstCase();
+    fit(message);
+    expect(JSON.stringify(message).length).toBeLessThanOrEqual(STATE_LIMIT);
+    const s = message.stats!;
+    expect(s.characters.length).toBeGreaterThan(0);
+    expect(s.characters.length + s.more).toBe(REMOTE_CHARACTERS + 60);
+    const { key } = await deriveKeys(newSecret());
+    expect((await seal(key, "to-phones", message)).length).toBeLessThan(RELAY_BODY);
   });
 });

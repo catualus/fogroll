@@ -37,10 +37,13 @@
     void sendView(view);
     sendStreamView(view).catch(() => {});
   });
-  // And paired phones: the streak, the loadout and how to draw the result buttons.
+  // And paired phones: the streak, the loadout, the results and stats, and how to draw the result
+  // buttons.
   $effect(() => {
     void helper.view;
     void helper.pad;
+    // The streak too: the hatch toggle and undo change results and stats the view doesn't show.
+    void helper.streak;
     helper.phone.update();
   });
   $effect(() => {

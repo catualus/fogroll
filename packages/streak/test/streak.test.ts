@@ -121,7 +121,7 @@ describe("judge", () => {
 });
 
 describe("record", () => {
-  it("keeps the details, the result and the loadout that was played", () => {
+  it("keeps the details, the result, and the loadout and mode played", () => {
     const state = setRules(setLoadout(initialState(), "c=1&p=a.b.c.d"), COMMUNITY, 0);
     const after = record(state, killer(3), 5)!;
     expect(after.log).toEqual([
@@ -132,6 +132,7 @@ describe("record", () => {
         lives: 0,
         at: 5,
         loadout: "c=1&p=a.b.c.d",
+        mode: "classic",
       },
     ]);
   });

@@ -122,8 +122,12 @@ allocation is `172.17.0.1:5004`, the Docker bridge address, which only this mach
 startup command is:
 
 ```sh
-PORT=${SERVER_PORT} HOST=0.0.0.0 NODE_ENV=production /usr/local/bin/node /home/container/relay.mjs
+echo "Server started successfully: starting the Fogroll relay"; exec env PORT=${SERVER_PORT} HOST=0.0.0.0 NODE_ENV=production /usr/local/bin/node /home/container/relay.mjs
 ```
+
+The first line is for the panel. The egg counts a server as running once its console prints
+"Server started successfully", and the relay itself doesn't print that. `exec` then hands the
+container over to Node, so the panel's Stop reaches the relay directly.
 
 The container listens on all of its own interfaces; Docker publishes only that bridge address.
 Other containers on the bridge could reach it too. That's harmless: they could only fake the
