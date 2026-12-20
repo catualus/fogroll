@@ -37,8 +37,9 @@ if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
 fi
 
 # Only now, with something new to propose, read the wiki for icons of the new content. A missing
-# perk icon or portrait fails this step, but the PR still opens and lists it.
-pnpm icons || echo "::warning::Some perk icons or portraits are missing; the PR lists them."
+# perk icon or portrait fails this step, but the PR still opens and lists it. Run without the
+# token: it needs none.
+env -u GH_TOKEN pnpm icons || echo "::warning::Some perk icons or portraits are missing; the PR lists them."
 
 git show "HEAD:$LOCK" >"$RUNNER_TEMP/previous-lock.json" 2>/dev/null || echo null >"$RUNNER_TEMP/previous-lock.json"
 node packages/sync/src/pr-cli.ts "$RUNNER_TEMP/previous-lock.json" "$OUT"
@@ -49,6 +50,8 @@ git config user.email "$BOT_EMAIL"
 git switch --quiet -C "$BRANCH"
 git add "$LOCK"
 git commit --quiet -m "$title"
+# Checkout kept no credentials; git asks gh, which reads GH_TOKEN from this step only.
+gh auth setup-git
 git push --quiet --force origin "$BRANCH"
 
 if [ "$(gh pr view "$BRANCH" --json state -q .state 2>/dev/null || true)" = "OPEN" ]; then

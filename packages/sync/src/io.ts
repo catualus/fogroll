@@ -2,10 +2,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** Writes via a temporary file and a rename, so a crash never leaves a half-written snapshot. */
-export async function writeFileAtomic(path: string, content: string): Promise<void> {
+export async function writeFileAtomic(path: string, content: string | Uint8Array): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.tmp-${process.pid}`;
-  await writeFile(temporary, content, "utf8");
+  await writeFile(temporary, content); // strings as UTF-8
   await rename(temporary, path);
 }
 

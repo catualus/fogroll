@@ -21,13 +21,17 @@ jobs:
     name: Sync game data
     if: github.repository == 'catualus/fogroll'
     runs-on: ubuntu-latest
-    # A cold icon cache means about 1,500 downloads, 750 ms apart.
-    timeout-minutes: 60
+    # With no icon cache, downloading every image takes about 7 minutes.
+    timeout-minutes: 30
     permissions:
       contents: write # push the sync/data branch
       pull-requests: write # open or update its PR
     steps:
+      # The token isn't left in .git/config while packages run; the PR step hands it to git
+      # just for its push.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -58,6 +62,15 @@ jobs:
             .cache
           key: data-${{ github.run_id }}
           restore-keys: data-
+
+      # The newest original icon images (shared with deploy.yml), for when the data changed and
+      # the PR step fetches icons: only new or changed images are downloaded.
+      - name: Restore the icon images
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/icons
+          key: icons-${{ github.run_id }}
+          restore-keys: icons-
 
       - name: Sync
         id: sync
@@ -92,6 +105,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/sync-pr.sh
+
+      # A new entry only when the PR step fetched icons and the set of images changed.
+      - name: Look for this set of icon images
+        id: iconcache
+        if: hashFiles('.cache/icons/originals.json') != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/icons
+          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+          lookup-only: true
+
+      - name: Save the icon images
+        if: steps.iconcache.outcome == 'success' && steps.iconcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/icons
+          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
 
       # Save only when there was nothing to restore or the data was rebuilt. Restoring the
       # entry daily keeps GitHub from evicting it (it drops entries unused for 7 days).

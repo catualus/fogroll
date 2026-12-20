@@ -86,11 +86,11 @@ reviewer sees, and a deploy can check it shipped exactly that data.
 
 ## Automation
 
-| Workflow                                | When                 | What it does                                                                                                                                                                      |
-| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Check](.github/workflows/check.yml)    | Every push and PR    | `pnpm check`, with no game data                                                                                                                                                   |
-| [Data sync](.github/workflows/sync.yml) | Daily, 05:23 UTC     | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.  |
-| [Deploy](.github/workflows/deploy.yml)  | Every push to `main` | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
+| Workflow                                | When                 | What it does                                                                                                                                                                                              |
+| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Check](.github/workflows/check.yml)    | Every push and PR    | `pnpm check`, with no game data                                                                                                                                                                           |
+| [Data sync](.github/workflows/sync.yml) | Daily, 05:23 UTC     | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                          |
+| [Deploy](.github/workflows/deploy.yml)  | Every push to `main` | Rebuilds the data the lock names (and stops if it doesn't match) and fetches icons, then runs `pnpm check` and builds side by side, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
 
 The server setup, the secrets the deploy needs, and how to roll back are in
 [deploy/README.md](deploy/README.md).

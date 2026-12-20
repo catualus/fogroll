@@ -1,6 +1,6 @@
 # Deploying fogroll.catualus.dev
 
-The site is static files served by nginx on the VPS, behind the Cloudflare tunnel, set up like
+The site is static files served by nginx on the VPS, behind Cloudflare's proxy, set up like
 `fogline.catualus.dev`. GitHub Actions builds and publishes it; nothing on the server builds.
 
 ## How it fits together
@@ -8,9 +8,12 @@ The site is static files served by nginx on the VPS, behind the Cloudflare tunne
 1. **Data sync** (`.github/workflows/sync.yml`) runs daily. When the game data changes, it opens
    a pull request on the `sync/data` branch that updates `data/lock.json` (versions, counts and
    a hash of the data; no game data), with the sync report as its description.
-2. **Merging** it, or any push to `main`, runs **Deploy** (`.github/workflows/deploy.yml`). It
-   rebuilds the data the lock names and stops if the result doesn't match the lock, so only
-   reviewed data ships. Then it fetches icons, runs every check, builds, and publishes.
+2. **Merging** it, or any push to `main` that touches the site, runs **Deploy**
+   (`.github/workflows/deploy.yml`). Its first job rebuilds the data the lock names and stops if
+   the result doesn't match the lock, so only reviewed data ships, then fetches icons (only new or
+   changed ones; the rest come from the Actions cache). Every check and the build then run side by
+   side, and a last job publishes. Only that job can read the deploy secrets, and it runs none of
+   the project's code or packages.
 3. **Publishing** uploads the build with rsync into `/var/www/fogroll/staging`, then runs
    `activate <commit>`, which hard-links staging into `releases/<time>-<commit>` and swaps the
    `current` link to it in one rename. nginx serves `current`. For content-named files (scripts,
@@ -20,12 +23,28 @@ The site is static files served by nginx on the VPS, behind the Cloudflare tunne
 
 The deploy key can't open a shell. Its `authorized_keys` line forces every connection through
 [`fogroll-deploy`](fogroll-deploy), which allows only an rsync upload into the staging folder
-(via `rrsync`, write-only) and `activate` with a 40-character commit id.
+(via `rrsync`, write-only, with symlinks made harmless so an upload can't point nginx at other
+files on the server) and `activate` with a 40-character commit id.
+
+**Updating the script** after a change to `deploy/fogroll-deploy`: fetch it from that commit as
+below, compare its hash, then `sudo install -m 755 deploy/fogroll-deploy /usr/local/bin/`.
 
 ## One-time setup on the VPS
 
-Run these as your own user with sudo, from a checkout of this repository (or copy the three
-files in `deploy/` over first).
+Run these as your own user with sudo. The commands below expect the three files in `deploy/`
+under the current folder. Without a checkout on the server, fetch them from a commit you trust
+(use its full id), and read the script before installing it:
+
+```sh
+commit=PUT-THE-FULL-COMMIT-ID-HERE   # e.g. from `git rev-parse HEAD` on your PC
+mkdir -p ~/fogroll-setup/deploy/nginx && cd ~/fogroll-setup
+base="https://raw.githubusercontent.com/catualus/fogroll/$commit/deploy"
+for f in fogroll-deploy nginx/fogroll-headers.conf nginx/fogroll.catualus.dev.conf; do
+  curl -fsSL -o "deploy/$f" "$base/$f"
+done
+sha256sum deploy/fogroll-deploy deploy/nginx/*   # compare with `sha256sum` of your own checkout
+less deploy/fogroll-deploy
+```
 
 **1. The deploy user and folders.** A system user with no password, whose only way in is the key
 below:
@@ -45,19 +64,35 @@ GitHub:
 ssh-keygen -t ed25519 -N "" -C fogroll-deploy -f fogroll-deploy
 ```
 
-Then on the server, with the contents of `fogroll-deploy.pub` in place of `<public key>`:
+Then on the server, putting the one line from `fogroll-deploy.pub` (it starts with
+`ssh-ed25519`) between the quotes on the first line:
 
 ```sh
-sudo install -d -o fogroll-deploy -g fogroll-deploy -m 700 /var/lib/fogroll-deploy/.ssh
-echo 'restrict,command="/usr/local/bin/fogroll-deploy" <public key>' |
-  sudo install -o fogroll-deploy -g fogroll-deploy -m 600 /dev/stdin \
-  /var/lib/fogroll-deploy/.ssh/authorized_keys
+pubkey='PASTE THE LINE FROM fogroll-deploy.pub HERE'
+case "$pubkey" in
+  "ssh-ed25519 "*)
+    sudo install -d -o fogroll-deploy -g fogroll-deploy -m 700 /var/lib/fogroll-deploy/.ssh
+    # tee, not `install /dev/stdin`: under sudo on Ubuntu 24.04 install can't read the pipe.
+    printf 'restrict,command="/usr/local/bin/fogroll-deploy" %s\n' "$pubkey" |
+      sudo tee /var/lib/fogroll-deploy/.ssh/authorized_keys > /dev/null
+    sudo chown fogroll-deploy:fogroll-deploy /var/lib/fogroll-deploy/.ssh/authorized_keys
+    sudo chmod 600 /var/lib/fogroll-deploy/.ssh/authorized_keys
+    sudo cat /var/lib/fogroll-deploy/.ssh/authorized_keys
+    ;;
+  *) echo "That isn't the line from fogroll-deploy.pub; nothing was changed." ;;
+esac
 ```
+
+The last command shows the line it wrote: `restrict,command="/usr/local/bin/fogroll-deploy"`
+followed by your key.
 
 `sshd_config` has no `AllowUsers` list, so nothing else is needed for the user to log in.
 
-**3. The address.** Add `fogroll.catualus.dev` to the Cloudflare tunnel the same way as
-`fogline.catualus.dev` (to `https://127.0.0.1:8443`), then issue its certificate the same way:
+**3. The address.** In Cloudflare, DNS → Records for `catualus.dev`: an `A` record `fogroll` →
+the VPS's IPv4 address, **Proxied**, like the one for `fogline`. Nothing else routes it: port 443
+on the VPS is nginx's SNI router (`/etc/nginx/stream.d/fogline-443.conf`), which hands every name
+except Fogline's TURN to the sites on `127.0.0.1:8443`. Then issue its certificate the same way
+as Fogline's:
 
 ```sh
 sudo certbot certonly --webroot -w /var/www/certbot -d fogroll.catualus.dev
@@ -98,8 +133,9 @@ variable `DEPLOY_ENABLED` = `true`. Until then the Deploy workflow skips its job
 before the server is ready don't fail.
 
 **4. First run.** Actions → Data sync → Run workflow (fills the caches), then Actions → Deploy →
-Run workflow. The deploy's last step fetches the live site and fails if it isn't serving the new
-build.
+Run workflow. The deploy's last step fetches the site from the server itself (Cloudflare turns
+away requests from GitHub's runners) and fails if it isn't serving the new build. With no icon
+cache yet, the first deploy spends about 7 minutes downloading icons; later ones take seconds.
 
 ## Day to day
 

@@ -413,7 +413,7 @@ GitHub stays the home for code, the daily sync Action and desktop releases. **Gi
 |---|---|
 | Machine | Hetzner, Ubuntu 24.04, kernel 7.0, **62 GiB RAM (≈42 GiB available)**, 906 GB disk (34% used), load ≈0.2. Huge headroom. |
 | Web stack | **nginx** with HTTP/2. Let's Encrypt certificates via **certbot** (webroot in `/var/www/certbot`). Sites under `/var/www/<site>`, shared through a `webdev` group. |
-| Edge | Domains are proxied by **Cloudflare**, with `cloudflare-realip` configs. A **Cloudflare Tunnel** (`cloudflared`) runs, and HTTPS vhosts listen on `127.0.0.1:8443`. |
+| Edge | Domains are proxied by **Cloudflare**, with `cloudflare-realip` configs. Sites are proxied A records to the VPS; port 443 is an nginx SNI router (`stream.d/fogline-443.conf`) that hands them to vhosts on `127.0.0.1:8443`. The `cloudflared` tunnel that runs serves only relay.meowynetwork.com. |
 | Hardening | fail2ban, unattended-upgrades, healthcheck timer, DB backup and restore-test timers, per-site security headers and log formats |
 | Sites | catualus.dev, meowybot.com, meowynetwork.com, telemetry.catualus.dev, the Pelican panel, and **fogline.catualus.dev** |
 | Other | Pelican with Wings running 11 game/bot servers; MariaDB 11.8 (host) + MariaDB 11.4 (`mariadb-games` stack); libvirt; Docker |

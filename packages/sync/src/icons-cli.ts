@@ -10,13 +10,16 @@
  * guidelines exclude third-party IP), so they are skipped.
  *
  * Polite to the wiki: a few article pages to learn the file names (its robots.txt disallows the
- * API), then one image at a time, only for files that are new or changed since the last run.
+ * API), then a few images at a time with a pause on each connection, only for files that are new
+ * or changed since the last run. Converted icons are cached too, so a run where nothing changed
+ * only reads files.
  *
  * Exit codes: 0 every perk and character resolved (other kinds may have gaps, listed in the
  * report), 1 a perk or character is missing (the rest is still written), 2 crashed.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -38,12 +41,20 @@ import {
   type WikiFile,
 } from "./icons.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
+import { createLimiter, mapConcurrent } from "./pool.ts";
 
 const WIKI = "https://deadbydaylight.wiki.gg";
 const INDEX_PAGES = ["Perks", "Survivors", "Killers", "Items", "Add-ons", "Offerings", "Powers"];
 const USER_AGENT =
   "Fogroll-sync/0.1 (open-source DBD randomizer; icons, fetched when game data changes)";
+/** Pause on each connection between requests. */
 const DELAY_BETWEEN_REQUESTS_MS = 750;
+/**
+ * Image downloads in flight at once. wiki.gg's robots.txt sets no crawl delay for general
+ * crawlers (only 1 s for one archiver), and images come from its CDN cache; 4 connections with
+ * a pause on each is about 5 requests a second, well inside that.
+ */
+const DOWNLOAD_CONNECTIONS = 4;
 /** Output sizes, at 2x the largest CSS size each is shown at. */
 const SIZE: Record<IconKind, number> = {
   perks: 128,
@@ -110,6 +121,32 @@ function originalPath(name: string): string {
   return join(CACHE_DIR, "originals", name.replace(/[^A-Za-z0-9._-]/g, "_"));
 }
 
+/** The settings below, as a name part: change it whenever they change, to redo every icon. */
+const WEBP_SETTINGS = "v1-q82-a90-e6";
+
+/**
+ * The icon as WebP at `size`, from the cache when this exact image was converted at this size
+ * and these settings before. Converting is the slow part of a run with every image cached.
+ */
+async function toWebp(
+  original: Uint8Array,
+  size: number,
+): Promise<{ webp: Buffer; cacheName: string }> {
+  const source = createHash("sha256").update(original).digest("hex").slice(0, 24);
+  const cacheName = `${source}-${size}-${WEBP_SETTINGS}.webp`;
+  const path = join(CACHE_DIR, "webp", cacheName);
+  try {
+    return { webp: await readFile(path), cacheName };
+  } catch {
+    const webp = await sharp(original)
+      .resize(size, size, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82, alphaQuality: 90, effort: 6 })
+      .toBuffer();
+    await writeFileAtomic(path, webp);
+    return { webp, cacheName };
+  }
+}
+
 async function main(): Promise<number> {
   const { values: flags } = parseArgs({
     options: { offline: { type: "boolean", default: false } },
@@ -149,46 +186,84 @@ async function main(): Promise<number> {
   const failed: { resolution: IconResolution; reason: string }[] = [];
   let downloads = 0;
 
-  await mkdir(OUT_DIR, { recursive: true });
-  for (const resolution of resolutions) {
-    if (resolution.status !== "resolved") continue;
-    const { request, file } = resolution;
-    const path = originalPath(file.name);
-    // An override found on no page has no version; any cached copy will do.
-    const cached = file.name in cache && (cache[file.name] === file.version || !file.version);
-    let original: Uint8Array;
-    try {
-      if (cached) {
-        original = await readFile(path);
-      } else if (flags.offline) {
-        throw new Error("not cached (offline)");
-      } else {
-        if (downloads > 0) await sleep(DELAY_BETWEEN_REQUESTS_MS);
-        downloads += 1;
+  // An override found on no page has no version; any cached copy will do.
+  const isCached = (file: WikiFile) =>
+    file.name in cache && (cache[file.name] === file.version || !file.version);
+  const toConvert = resolutions.filter(
+    (r): r is Extract<IconResolution, { status: "resolved" }> => r.status === "resolved",
+  );
+  const toDownload = flags.offline
+    ? 0
+    : new Set(toConvert.filter((r) => !isCached(r.file)).map((r) => r.file.name)).size;
+  if (toDownload > 0) {
+    const perImageMs = DELAY_BETWEEN_REQUESTS_MS + 250;
+    const minutes = Math.ceil((toDownload * perImageMs) / DOWNLOAD_CONNECTIONS / 60_000);
+    log(
+      `Downloading ${toDownload} new or changed images, ${DOWNLOAD_CONNECTIONS} at a time ` +
+        `(about ${minutes} min)...`,
+    );
+  }
+
+  // A few requests at a time, each connection pausing between images. Several entities can share
+  // one image, so each file is fetched once and the others wait for it.
+  const limit = createLimiter(DOWNLOAD_CONNECTIONS, DELAY_BETWEEN_REQUESTS_MS);
+  const fetching = new Map<string, Promise<Uint8Array>>();
+  const original = (file: WikiFile): Promise<Uint8Array> => {
+    if (isCached(file)) return readFile(originalPath(file.name));
+    if (flags.offline) return Promise.reject(new Error("not cached (offline)"));
+    let pending = fetching.get(file.name);
+    if (!pending) {
+      pending = limit(async () => {
         const query = file.version ? `?${file.version}` : "";
-        original = await fetchBytes(
+        const bytes = await fetchBytes(
           `${WIKI}/images/${encodeURIComponent(file.name)}${query}`,
           fetchOptions,
         );
-        await mkdir(join(CACHE_DIR, "originals"), { recursive: true });
-        await writeFile(path, original);
+        await writeFile(originalPath(file.name), bytes);
         cache[file.name] = file.version;
-      }
-    } catch (error) {
-      failed.push({ resolution, reason: error instanceof Error ? error.message : String(error) });
-      continue;
+        downloads += 1;
+        if (downloads % 100 === 0) log(`  ${downloads} of ${toDownload} downloaded`);
+        return bytes;
+      });
+      fetching.set(file.name, pending);
     }
+    return pending;
+  };
 
-    const size = SIZE[request.kind];
-    const webp = await sharp(original)
-      .resize(size, size, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 82, alphaQuality: 90, effort: 6 })
-      .toBuffer();
-    const name = `${createHash("sha256").update(webp).digest("hex").slice(0, 12)}.webp`;
-    await writeFile(join(OUT_DIR, name), webp);
-    result[request.kind][request.id] = name;
+  await mkdir(OUT_DIR, { recursive: true });
+  await mkdir(join(CACHE_DIR, "originals"), { recursive: true });
+  await mkdir(join(CACHE_DIR, "webp"), { recursive: true });
+  const webpCacheUsed = new Set<string>();
+  // One image per core beats libvips splitting each small icon across threads.
+  sharp.concurrency(1);
+  const outcomes = await mapConcurrent(toConvert, availableParallelism(), async (resolution) => {
+    const { request } = resolution;
+    try {
+      const bytes = await original(resolution.file);
+      const { webp, cacheName } = await toWebp(bytes, SIZE[request.kind]);
+      webpCacheUsed.add(cacheName);
+      const name = `${createHash("sha256").update(webp).digest("hex").slice(0, 12)}.webp`;
+      await writeFile(join(OUT_DIR, name), webp);
+      return { resolution, name };
+    } catch (error) {
+      return { resolution, reason: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  // In request order, so index.json is byte-identical from run to run.
+  for (const { resolution, name, reason } of outcomes) {
+    if (name !== undefined) result[resolution.request.kind][resolution.request.id] = name;
+    else failed.push({ resolution, reason: reason ?? "unknown error" });
   }
-  await writeFileAtomic(join(CACHE_DIR, "originals.json"), toJson(cache));
+  // Sorted, so its hash (the CI cache key) only changes when the set of images does.
+  const sortedCache = Object.fromEntries(
+    Object.entries(cache).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  await writeFileAtomic(join(CACHE_DIR, "originals.json"), toJson(sortedCache));
+  // Drop converted copies nothing used this run (any of them can be rebuilt from its original),
+  // so the cache doesn't grow with every change.
+  for (const entry of await readdir(join(CACHE_DIR, "webp"))) {
+    if (!webpCacheUsed.has(entry)) await rm(join(CACHE_DIR, "webp", entry));
+  }
 
   // Remove converted files no longer referenced, so the site never ships stale icons.
   const used = new Set(ICON_KINDS.flatMap((kind) => Object.values(result[kind])));

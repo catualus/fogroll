@@ -3,7 +3,8 @@
 # /usr/local/bin/fogroll-deploy and named in the key's authorized_keys line, so whatever the
 # client asks for, sshd runs this, with the request in SSH_ORIGINAL_COMMAND. It allows two things:
 #
-#   rsync into /var/www/fogroll/staging (write-only, confined there by rrsync)
+#   rsync into /var/www/fogroll/staging (write-only, confined there by rrsync, symlinks
+#   munged so an upload can't point nginx at files outside the site)
 #   activate <40-character commit id>: publish what's in staging
 #
 # Publishing copies staging into releases/<time>-<commit> as hard links (no extra space; rsync
@@ -22,7 +23,7 @@ fail() {
 
 case "${SSH_ORIGINAL_COMMAND:-}" in
   "rsync --server "*)
-    exec /usr/bin/rrsync -wo "$BASE/staging"
+    exec /usr/bin/rrsync -wo -munge "$BASE/staging"
     ;;
   "activate "*)
     sha=${SSH_ORIGINAL_COMMAND#activate }

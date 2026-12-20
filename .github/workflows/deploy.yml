@@ -1,12 +1,27 @@
 name: Deploy
 
 # Every push to main: rebuild the game data that data/lock.json names, check that it matches the
-# lock, fetch icons, run every check, build, and publish to fogroll.catualus.dev. Server setup
-# and the secrets this needs are in deploy/README.md.
+# lock, fetch icons, then check and build side by side, and publish to fogroll.catualus.dev.
+# Server setup and the secrets this needs are in deploy/README.md.
+#
+#   prepare ──┬── check ──┬── publish
+#             └── build ──┘
+#
+# Only publish can read the deploy secrets, and it runs none of the project's code or packages:
+# it uploads the built site and switches it live.
 
 on:
   push:
     branches: [main]
+    # Files the site isn't built from: docs, the server's files (installed by hand) and the
+    # other workflows.
+    paths-ignore:
+      - "**/*.md"
+      - LICENSE
+      - deploy/**
+      - .github/scripts/**
+      - .github/workflows/check.yml
+      - .github/workflows/sync.yml
   workflow_dispatch:
 
 permissions:
@@ -17,16 +32,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Build and publish
-    # Skipped until the server is set up and the repository variable DEPLOY_ENABLED is "true".
+  prepare:
+    name: Data and icons
+    # Skipped until the server is set up and the repository variable DEPLOY_ENABLED is "true";
+    # every other job needs this one, so they skip too.
     if: github.repository == 'catualus/fogroll' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    # A cold icon cache means about 1,500 downloads, 750 ms apart.
-    timeout-minutes: 60
-    environment:
-      name: production
-      url: https://fogroll.catualus.dev
+    # With no icon cache, downloading every image takes about 7 minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +54,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Original icon images, so only new ones are downloaded. Written by the daily sync.
+      # The daily sync's last snapshot and raw responses (sync.yml).
       - name: Restore the download caches
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -50,6 +63,15 @@ jobs:
             .cache
           key: data-${{ github.run_id }}
           restore-keys: data-
+
+      # The newest original and converted icon images, so only new or changed ones are fetched
+      # and converted.
+      - name: Restore the icon images
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/icons
+          key: icons-${{ github.run_id }}
+          restore-keys: icons-
 
       # The upstream responses the lock was made from, saved by the daily sync (sync.yml).
       - name: Restore the locked data's responses
@@ -80,38 +102,154 @@ jobs:
       - name: Icons
         run: pnpm icons
 
+      # Saved straight away, so a failure further on doesn't throw the downloads away. Keyed by
+      # the list of images and their versions: a new entry only when that list changed.
+      - name: Look for this set of icon images
+        id: iconcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/icons
+          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+          lookup-only: true
+
+      - name: Save the icon images
+        if: steps.iconcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/icons
+          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+
+      # Only for the jobs below; the same files are public on the site once it's live.
+      - name: Hand the data and icons on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated
+          path: generated
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    name: Type-check, test, format (real data)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated
+          path: generated
+
+      # With the snapshot present, the tests that read the real data run too.
       - run: pnpm check
+
+  build:
+    name: Build the site
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      entry: ${{ steps.files.outputs.entry }}
+      data: ${{ steps.files.outputs.data }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated
+          path: generated
 
       - run: pnpm --filter @fogroll/web build
 
-      - name: Publish
+      # Two files only this build has, for publish to look for on the live site.
+      - name: Note this build's files
+        id: files
+        run: |
+          echo "entry=$(grep -o '_app/immutable/entry/start\.[^"]*\.js' apps/web/build/index.html | head -1)" >>"$GITHUB_OUTPUT"
+          echo "data=$(node -p "require('./apps/web/src/lib/generated/data.json').snapshotFile")" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: apps/web/build
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://fogroll.catualus.dev
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+
+      - name: Upload and switch live
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
         run: |
+          # Secrets are hidden from the log only as whole values; hide the server's address on
+          # its own too, in case ssh or rsync prints it in an error.
+          echo "::add-mask::${DEPLOY_TARGET#*@}"
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >~/.ssh/known_hosts
-          ssh="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes"
+          ssh="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=20"
 
           # Contents, not times, decide what's sent: every build rewrites every file.
-          rsync -rlz --checksum --delete --chmod=D755,F644 -e "$ssh" \
-            apps/web/build/ "$DEPLOY_TARGET:"
+          rsync -rlz --checksum --delete --chmod=D755,F644 --timeout=120 -e "$ssh" \
+            site/ "$DEPLOY_TARGET:"
           $ssh "$DEPLOY_TARGET" "activate $GITHUB_SHA"
+          rm -f ~/.ssh/deploy_key
 
+      # Asks the server itself, with its real certificate: Cloudflare turns away requests from
+      # GitHub's runners, and what matters here is that nginx serves this build.
       - name: Check the live site
+        env:
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+          ENTRY: ${{ needs.build.outputs.entry }}
+          DATA: ${{ needs.build.outputs.data }}
         run: |
-          site=https://fogroll.catualus.dev
-          entry=$(grep -o '_app/immutable/entry/start\.[^"]*\.js' apps/web/build/index.html | head -1)
-          data=$(node -p "require('./apps/web/src/lib/generated/data.json').snapshotFile")
-          for attempt in 1 2 3 4 5; do
-            if curl -fsS "$site/" | grep -qF "$entry" && curl -fsSI "$site/$data" >/dev/null; then
+          site=fogroll.catualus.dev
+          origin=(--resolve "$site:443:${DEPLOY_TARGET#*@}" --max-time 15 -fsS)
+          for attempt in 1 2 3; do
+            if curl "${origin[@]}" "https://$site/" | grep -qF "$ENTRY" &&
+              curl "${origin[@]}" -I "https://$site/$DATA" >/dev/null; then
               echo "Live and serving this build."
               exit 0
             fi
-            sleep 10
+            sleep 5
           done
-          echo "::error::$site isn't serving this build (looked for $entry and $data)."
+          echo "::error::The server isn't serving this build (looked for $ENTRY and $DATA)."
           exit 1
