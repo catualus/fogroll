@@ -38,7 +38,7 @@
               <img
                 src={portrait}
                 alt=""
-                class="rise fade-feet absolute bottom-0 left-1/2 h-[104%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom"
+                class="rise fade-feet absolute [--feet:62%] bottom-0 left-1/2 h-[104%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom"
               />
             </div>
           {:else}

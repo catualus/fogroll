@@ -38,12 +38,9 @@ importers:
       '@fogroll/streak':
         specifier: workspace:*
         version: link:../../packages/streak
-      '@fontsource/barlow-condensed':
-        specifier: 5.3.1
-        version: 5.3.1
-      '@fontsource/spectral':
-        specifier: 5.3.1
-        version: 5.3.1
+      '@fogroll/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@tauri-apps/api':
         specifier: 2.13.0
         version: 2.13.0
@@ -90,9 +87,9 @@ importers:
       '@fogroll/schema':
         specifier: workspace:*
         version: link:../../packages/schema
-      '@fontsource/barlow-condensed':
-        specifier: 5.3.1
-        version: 5.3.1
+      '@fogroll/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@fontsource/spectral':
         specifier: 5.3.1
         version: 5.3.1
@@ -178,6 +175,15 @@ importers:
       '@types/sanitize-html':
         specifier: 2.16.2
         version: 2.16.2
+
+  packages/theme:
+    dependencies:
+      '@fontsource/barlow-condensed':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/spectral':
+        specifier: 5.3.1
+        version: 5.3.1
 
 packages:
 

@@ -21,7 +21,7 @@
   "dependencies": {
     "@fogroll/engine": "workspace:*",
     "@fogroll/schema": "workspace:*",
-    "@fontsource/barlow-condensed": "5.3.1",
+    "@fogroll/theme": "workspace:*",
     "@fontsource/spectral": "5.3.1"
   },
   "devDependencies": {
