@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { decodeLoadout } from "@fogroll/engine";
+  import { challengeLabel, decodeLoadout } from "@fogroll/engine";
   import type { Snapshot } from "@fogroll/schema";
   import { iconUrl, type Icons } from "../data.ts";
   import { ago, HISTORY_LIMIT, type HistoryEntry } from "../history.ts";
@@ -39,7 +39,12 @@
         const perk = id ? snapshot.perks[id] : undefined;
         return perk ? [perk] : [];
       });
-      return [{ entry, character, perks }];
+      // A count says nothing the perks shown don't.
+      const challenge =
+        locks.challenge && locks.challenge.kind !== "fewer"
+          ? challengeLabel(locks.challenge)
+          : null;
+      return [{ entry, character, perks, challenge }];
     }),
   );
 </script>
@@ -77,7 +82,7 @@
         <p class="py-8 text-quiet italic">Nothing yet. Every loadout you roll shows up here.</p>
       {:else}
         <ol class="space-y-2">
-          {#each rows as { entry, character, perks } (entry.code)}
+          {#each rows as { entry, character, perks, challenge } (entry.code)}
             {const isCurrent = $derived(entry.code === current)}
             {#snippet body()}
               <Portrait
@@ -101,7 +106,10 @@
                     {isCurrent ? "On screen" : ago(entry.at, now)}
                   </span>
                 </span>
-                <span class="mt-1 flex gap-1" aria-hidden="true">
+                <span class="mt-1 flex items-center gap-1" aria-hidden="true">
+                  {#if perks.length === 0}
+                    <span class="grid h-8 items-center text-sm text-quiet italic">No perks</span>
+                  {/if}
                   {#each perks as perk (perk.id)}
                     <span class="relative grid size-8 place-items-center">
                       <span class="tile-frame size-[1.4rem] rotate-45" data-rarity="veryrare"
@@ -116,11 +124,14 @@
                       />
                     </span>
                   {/each}
+                  {#if challenge}
+                    <span class="ml-1 truncate text-sm text-quiet">{challenge}</span>
+                  {/if}
                 </span>
                 <span class="sr-only">
-                  {character.role === "killer" ? "Killer" : "Survivor"}, with {perks
-                    .map((p) => p.name)
-                    .join(", ")}.
+                  {character.role === "killer" ? "Killer" : "Survivor"}, with {perks.length > 0
+                    ? perks.map((p) => p.name).join(", ")
+                    : "no perks"}.{challenge ? ` ${challenge}.` : ""}
                 </span>
               </span>
             {/snippet}

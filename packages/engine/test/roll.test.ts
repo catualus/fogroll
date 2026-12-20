@@ -18,6 +18,7 @@ import {
   perkPoolFor,
   rerollSlot,
   roll,
+  type Loadout,
   type RollResult,
   type RollSettings,
 } from "../src/index.ts";
@@ -42,6 +43,12 @@ const ALL: RollSettings = { role: "any", ownedCharacterIds: null, perkPool: "all
 function expectOk(result: RollResult) {
   if (!result.ok) throw new Error(`roll failed: ${describeRollError(result.error)}`);
   return result;
+}
+
+/** A loadout's perks, all four of them: without a challenge no slot is ever empty. */
+function filled(loadout: Loadout): string[] {
+  if (loadout.perkIds.some((id) => id === null)) throw new Error("a perk slot is empty");
+  return loadout.perkIds as string[];
 }
 
 describe("roll", () => {
@@ -118,7 +125,7 @@ describe("roll", () => {
     expect(pool).toHaveLength(perkPoolFor(index, ALL, "survivor").length - 2);
     for (let seed = 0; seed < 200; seed++) {
       const { loadout } = expectOk(roll(index, settings, seed));
-      expect(loadout.perkIds.some((id) => banned.has(id))).toBe(false);
+      expect(filled(loadout).some((id) => banned.has(id))).toBe(false);
     }
     const locked = expectOk(roll(index, settings, 3, { perkIds: ["sps0_0"] }));
     expect(locked.loadout.perkIds[0]).toBe("sps0_0");
@@ -464,7 +471,7 @@ describe("roll properties", () => {
         expect(new Set(loadout.perkIds).size).toBe(PERK_SLOTS);
 
         const pool = new Set(perkPoolFor(index, settings, loadout.role).map((p) => p.id));
-        loadout.perkIds.forEach((id, slot) => {
+        filled(loadout).forEach((id, slot) => {
           const perk = index.snapshot.perks[id]!;
           expect(perk.role).toBe(loadout.role);
           expect(index.disabled.has(id)).toBe(false);
@@ -549,7 +556,7 @@ describe("fairness", () => {
     const counts = new Map(pool.map((id) => [id, 0]));
     const rolls = 100_000;
     for (let seed = 0; seed < rolls; seed++) {
-      for (const id of expectOk(roll(index, settings, seed)).loadout.perkIds) {
+      for (const id of filled(expectOk(roll(index, settings, seed)).loadout)) {
         counts.set(id, (counts.get(id) ?? 0) + 1);
       }
     }

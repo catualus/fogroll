@@ -4,7 +4,14 @@
  * since it's a choice for the moment rather than a setting. Written the same way every time (ids
  * sorted), so the same preferences always give the same text.
  */
-import { DEFAULT_FILTERS, type ExtraFilters, type PerkPool, type RollSettings } from "./roll.ts";
+import {
+  CHALLENGES,
+  DEFAULT_FILTERS,
+  type Challenge,
+  type ExtraFilters,
+  type PerkPool,
+  type RollSettings,
+} from "./roll.ts";
 
 export interface RollPrefs {
   /** Owned character ids; null means all of them. */
@@ -13,6 +20,7 @@ export interface RollPrefs {
   /** Perk ids never to roll. */
   banned: readonly string[];
   filters: ExtraFilters;
+  challenge: Challenge;
 }
 
 export const DEFAULT_PREFS: Readonly<RollPrefs> = {
@@ -20,6 +28,7 @@ export const DEFAULT_PREFS: Readonly<RollPrefs> = {
   perkPool: "all",
   banned: [],
   filters: DEFAULT_FILTERS,
+  challenge: "none",
 };
 
 const sortedIds = (ids: readonly string[]) => [...new Set(ids)].sort();
@@ -39,6 +48,8 @@ export function serializePrefs(prefs: RollPrefs): string {
       skipRetired: prefs.filters.skipRetired,
       allowNoItem: prefs.filters.allowNoItem,
     },
+    // Left out with no challenge, for the same reason as bans.
+    ...(prefs.challenge !== "none" && { challenge: prefs.challenge }),
   });
 }
 
@@ -59,6 +70,9 @@ export function parsePrefs(raw: string | null): RollPrefs {
         skipRetired: flag("skipRetired"),
         allowNoItem: flag("allowNoItem"),
       },
+      challenge: CHALLENGES.includes(v.challenge as Challenge)
+        ? (v.challenge as Challenge)
+        : "none",
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -78,5 +92,6 @@ export function rollSettingsFrom(prefs: RollPrefs, role: RollSettings["role"]): 
     ownedCharacterIds: prefs.owned === null ? null : new Set(prefs.owned),
     bannedPerkIds: new Set(prefs.banned),
     filters: prefs.filters,
+    challenge: prefs.challenge,
   };
 }

@@ -54,7 +54,15 @@ perks are picked uniformly.
 `?c=268435473&p=Play_With_Your_Food.Monstrous_Shrine.K31P02.K36P02&a=Addon_Kanobo_ChippedSaihai.Addon_Kanobo_WoodenOniMask&o=SmokingSplinter`
 (survivor links add `i`, the item, or `i=none`). Opening a link rolls with every slot locked to it, so anything
 the game has since removed is rolled fresh and the page says so. Links name ids, not a seed, so
-they keep working when the game data changes.
+they keep working when the game data changes. A loadout rolled under a challenge adds `x`, such as
+`x=themed.tracking` or `x=fewer.2`, and leaves an empty perk slot empty (`p=A.B..`).
+
+**Challenges.** Settings > Rolling has a challenge that changes how the perks are rolled: a
+**themed build** (all four perks from one category, like Tracking), **Adept** (only the
+character's own three perks, the fourth slot empty), **general perks only**, or **fewer perks**
+(none to three). The theme or count is drawn with each roll and kept when you re-roll one slot.
+The challenge syncs with the other settings, so the desktop helper's rolls follow it too, and it's
+shown with the loadout.
 
 **Perks.** `/perks/` lists every survivor and killer perk with its effect. You can search by name,
 owner or effect, and show only the perks you can equip, your banned ones, or one type. Ban a perk

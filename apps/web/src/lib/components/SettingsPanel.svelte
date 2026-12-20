@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ExtraFilters, PerkPool } from "@fogroll/engine";
+  import type { Challenge, ExtraFilters, PerkPool } from "@fogroll/engine";
   import type { Role, Snapshot } from "@fogroll/schema";
   import { iconUrl, type Icons } from "../data.ts";
   import { tick } from "svelte";
@@ -70,6 +70,26 @@
       label: "Only perks you can equip",
       hint: "Perks of the characters you own, plus the general perks.",
     },
+  ];
+
+  const challenges: { value: Challenge; label: string; hint: string }[] = [
+    { value: "none", label: "No challenge", hint: "Four perks, any mix." },
+    {
+      value: "themed",
+      label: "Themed build",
+      hint: "All four perks from one category, like Tracking or Concealment.",
+    },
+    {
+      value: "adept",
+      label: "Adept",
+      hint: "Only the character's own three perks, as for their Adept achievement.",
+    },
+    {
+      value: "general",
+      label: "General perks only",
+      hint: "Only the perks every character starts with.",
+    },
+    { value: "fewer", label: "Fewer perks", hint: "Somewhere from no perks to three." },
   ];
 
   const filterOptions: { key: keyof ExtraFilters; label: string; hint: string }[] = [
@@ -201,6 +221,44 @@
                   : "See them on the Perks page"}
               </a>
             </p>
+          </fieldset>
+
+          <fieldset>
+            <legend class="font-display text-xl font-semibold">Challenge</legend>
+            <p class="mt-1 text-sm text-quiet">
+              Changes how the perks are rolled, here and in the desktop helper.
+            </p>
+            <div class="mt-3 grid gap-2 sm:grid-cols-2">
+              {#each challenges as challenge (challenge.value)}
+                {const selected = $derived(settings.challenge === challenge.value)}
+                <label
+                  class={[
+                    "cursor-pointer rounded-md border-2 px-4 py-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+                    selected ? "border-accent bg-raised" : "border-rule hover:border-quiet",
+                  ]}
+                >
+                  <input
+                    type="radio"
+                    name="challenge"
+                    class="sr-only"
+                    value={challenge.value}
+                    checked={selected}
+                    aria-labelledby="challenge-{challenge.value}"
+                    aria-describedby="challenge-{challenge.value}-hint"
+                    onchange={() => settings.setChallenge(challenge.value)}
+                  />
+                  <span
+                    id="challenge-{challenge.value}"
+                    class="block font-display text-lg font-semibold"
+                  >
+                    {challenge.label}
+                  </span>
+                  <span id="challenge-{challenge.value}-hint" class="block text-sm text-quiet">
+                    {challenge.hint}
+                  </span>
+                </label>
+              {/each}
+            </div>
           </fieldset>
 
           <fieldset>

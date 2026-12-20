@@ -3,7 +3,9 @@
  * migrate old settings instead of losing them.
  */
 import {
+  CHALLENGES,
   DEFAULT_FILTERS,
+  type Challenge,
   type ExtraFilters,
   type PerkPool,
   type RoleChoice,
@@ -23,6 +25,8 @@ interface StoredV1 {
   filters?: ExtraFilters;
   /** Perk ids never to roll. Added with the perk browser; older saved settings have none. */
   banned?: string[];
+  /** The perk challenge. Added with challenges; older saved settings have none. */
+  challenge?: Challenge;
 }
 
 const ROLE_CHOICES: readonly RoleChoice[] = ["any", "survivor", "killer"];
@@ -55,6 +59,9 @@ function parse(raw: string | null): StoredV1 | null {
       filters: parseFilters(v.filters),
       banned:
         Array.isArray(v.banned) && v.banned.every((id) => typeof id === "string") ? v.banned : [],
+      challenge: CHALLENGES.includes(v.challenge as Challenge)
+        ? (v.challenge as Challenge)
+        : "none",
     };
   } catch {
     return null;
@@ -70,6 +77,7 @@ export class Settings {
   filters = $state.raw<ExtraFilters>({ ...DEFAULT_FILTERS });
   /** Perk ids never to roll. Replaced, never mutated. */
   banned = $state.raw<ReadonlySet<string>>(new Set());
+  challenge = $state<Challenge>("none");
   /** False until saved settings are read, so the page never shows a choice it's about to change. */
   ready = $state(false);
   /** Called after each change is saved; sync listens here. */
@@ -82,6 +90,7 @@ export class Settings {
       perkPool: this.perkPool,
       banned: [...this.banned],
       filters: this.filters,
+      challenge: this.challenge,
     };
   }
 
@@ -91,6 +100,7 @@ export class Settings {
     this.perkPool = prefs.perkPool;
     this.filters = { ...prefs.filters };
     this.banned = new Set(prefs.banned);
+    this.challenge = prefs.challenge;
     this.save();
   }
 
@@ -101,6 +111,7 @@ export class Settings {
       ownedCharacterIds: this.owned,
       bannedPerkIds: this.banned,
       filters: this.filters,
+      challenge: this.challenge,
     };
   }
 
@@ -118,6 +129,7 @@ export class Settings {
       this.owned = stored.owned === null ? null : new Set(stored.owned);
       this.filters = stored.filters ?? { ...DEFAULT_FILTERS };
       this.banned = new Set(stored.banned);
+      this.challenge = stored.challenge ?? "none";
     }
     this.ready = true;
   }
@@ -130,6 +142,7 @@ export class Settings {
       owned: this.owned === null ? null : [...this.owned].sort(),
       filters: this.filters,
       banned: [...this.banned].sort(),
+      challenge: this.challenge,
     };
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(stored));
@@ -183,6 +196,11 @@ export class Settings {
       else next.delete(id);
     }
     this.banned = next;
+    this.save();
+  }
+
+  setChallenge(challenge: Challenge): void {
+    this.challenge = challenge;
     this.save();
   }
 

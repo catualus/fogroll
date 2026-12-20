@@ -2,6 +2,7 @@
   import {
     ADDON_SLOTS,
     addonSlot,
+    challengeLabel,
     decodeLoadout,
     describeRollError,
     encodeLoadout,
@@ -93,11 +94,18 @@
   const perks = $derived(
     index && loadout
       ? loadout.perkIds.flatMap((id, slot) => {
-          const perk = index.snapshot.perks[id];
+          const perk = id ? index.snapshot.perks[id] : undefined;
           return perk ? [{ perk, slot }] : [];
         })
       : [],
   );
+  /** Slots a challenge left empty. They come after the filled ones. */
+  const emptySlots = $derived(
+    loadout ? loadout.perkIds.flatMap((id, slot) => (id === null ? [slot] : [])) : [],
+  );
+  const challenge = $derived(loadout?.challenge ? challengeLabel(loadout.challenge) : null);
+  /** Adept's perks come with the character, so there's nothing to lock, re-roll or ban. */
+  const fixedPerks = $derived(loadout?.challenge?.kind === "adept");
 
   const extras = $derived.by((): Extra[] => {
     if (!index || !loadout || !character) return [];
@@ -220,7 +228,7 @@
   const entrance = $derived(rerolled !== null ? "fog-clear" : spun ? "" : "turn-up");
   const announcement = $derived.by(() => {
     // Nothing is read out until the spin has landed.
-    if (!character || perks.length === 0 || reveal.active) return "";
+    if (!character || reveal.active) return "";
     // Re-rolling the character or item can change other slots too, so those read it all.
     if (typeof rerolled === "number") {
       const perk = perks.find(({ slot }) => slot === rerolled)?.perk;
@@ -230,8 +238,11 @@
       if (extra) return `${extra.label.replace(/^./, (c) => c.toUpperCase())}: ${extra.name}.`;
     }
     const kept = extras.filter((e) => e.rarity !== null).map((e) => e.name);
+    const withPerks =
+      perks.length > 0 ? `with ${perks.map(({ perk }) => perk.name).join(", ")}` : "with no perks";
     return (
-      `${character.name}, with ${perks.map(({ perk }) => perk.name).join(", ")}.` +
+      (challenge && loadout?.challenge?.kind !== "fewer" ? `${challenge}. ` : "") +
+      `${character.name}, ${withPerks}.` +
       (kept.length > 0 ? ` ${kept.join(", ")}.` : "")
     );
   });
@@ -297,6 +308,14 @@
     }
     problem = null;
     loadout = result.loadout;
+    // Adept's perks can't be locked, and their lock buttons are hidden: drop any perk locks, so
+    // none comes back unseen once the challenge changes.
+    if (
+      result.loadout.challenge?.kind === "adept" &&
+      [...pinned].some((s) => typeof s === "number")
+    ) {
+      pinned = new Set([...pinned].filter((s) => typeof s !== "number"));
+    }
     copied = false;
     lastBan = null;
     const dropped = fromLink
@@ -380,7 +399,7 @@
       faces: pool.faces,
       perkIcons: pool.perkIcons,
       character: !pinned.has("character"),
-      perks: loadout.perkIds.map((_, slot) => !pinned.has(slot)),
+      perks: loadout.perkIds.map((id, slot) => id !== null && !pinned.has(slot)),
       onLand: (slot) => sound.thud(slot === "character" ? 1 : 0.75),
       onDone: () => clearInterval(heartbeatTimer),
     });
@@ -788,17 +807,27 @@
 
     <section aria-labelledby="perks-title" class="mt-8">
       <div class="flex items-baseline justify-between gap-4">
-        <h2 id="perks-title" class="font-display text-2xl font-semibold text-ink">Perks</h2>
-        <button
-          type="button"
-          class="rounded px-1.5 py-0.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink"
-          onclick={() =>
-            (openEffects = allEffectsOpen
-              ? new Set()
-              : new Set(Array.from({ length: PERK_SLOTS }, (_, i) => i)))}
-        >
-          {allEffectsOpen ? "Hide all effects" : "Show all effects"}
-        </button>
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="perks-title" class="font-display text-2xl font-semibold text-ink">Perks</h2>
+          {#if challenge}
+            <p class="font-display text-lg text-accent">
+              <span class="sr-only">Challenge:</span>
+              {challenge}
+            </p>
+          {/if}
+        </div>
+        {#if perks.length > 0}
+          <button
+            type="button"
+            class="rounded px-1.5 py-0.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink"
+            onclick={() =>
+              (openEffects = allEffectsOpen
+                ? new Set()
+                : new Set(Array.from({ length: PERK_SLOTS }, (_, i) => i)))}
+          >
+            {allEffectsOpen ? "Hide all effects" : "Show all effects"}
+          </button>
+        {/if}
       </div>
       <ul class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <!--
@@ -853,12 +882,14 @@
                   </span>
                 </span>
               {/key}
-              <SlotControls
-                label={`perk ${slot + 1}, ${perk.name}`}
-                {locked}
-                onToggleLock={() => togglePin(slot)}
-                onReroll={() => rerollOne(slot)}
-              />
+              {#if !fixedPerks}
+                <SlotControls
+                  label={`perk ${slot + 1}, ${perk.name}`}
+                  {locked}
+                  onToggleLock={() => togglePin(slot)}
+                  onReroll={() => rerollOne(slot)}
+                />
+              {/if}
             </div>
             {#key perk.id}
               <div
@@ -892,14 +923,16 @@
                 </svg>
                 {open ? "Hide effect" : "Show effect"}
               </button>
-              <button
-                type="button"
-                class="rounded px-1 text-quiet transition-colors hover:text-stain-text disabled:opacity-50"
-                disabled={!settings.ready || reveal.active}
-                onclick={() => banPerk(slot)}
-              >
-                Ban<span class="sr-only">{` ${perk.name} and roll another`}</span>
-              </button>
+              {#if !fixedPerks}
+                <button
+                  type="button"
+                  class="rounded px-1 text-quiet transition-colors hover:text-stain-text disabled:opacity-50"
+                  disabled={!settings.ready || reveal.active}
+                  onclick={() => banPerk(slot)}
+                >
+                  Ban<span class="sr-only">{` ${perk.name} and roll another`}</span>
+                </button>
+              {/if}
             </div>
             <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
             <div
@@ -909,6 +942,20 @@
             >
               {@html perk.descriptionHtml}
             </div>
+          </li>
+        {/each}
+        {#each emptySlots as slot (slot)}
+          <li
+            class="flex flex-col rounded-lg border border-dashed border-rule p-4 text-quiet"
+            aria-label={`Perk ${slot + 1}: empty`}
+          >
+            <span class="relative grid size-20 place-items-center" aria-hidden="true">
+              <span class="tile-frame size-[3.6rem] rotate-45 opacity-35" data-rarity="none"></span>
+            </span>
+            <p class="mt-2 font-display text-2xl leading-tight font-semibold">Empty slot</p>
+            <p class="text-sm italic">
+              {fixedPerks ? "Adept builds take only their own three." : "Go in without it."}
+            </p>
           </li>
         {/each}
       </ul>

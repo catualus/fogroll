@@ -14,8 +14,20 @@ describe("roll preferences", () => {
       perkPool: "owned" as const,
       banned: [],
       filters: { bloodwebOnly: false, skipRetired: true, allowNoItem: false },
+      challenge: "themed" as const,
     };
     expect(parsePrefs(serializePrefs(prefs))).toEqual({ ...prefs, owned: ["dwight", "meg"] });
+  });
+
+  it("carry the challenge, and read as before without one", () => {
+    expect(serializePrefs(DEFAULT_PREFS)).not.toContain("challenge");
+    expect(parsePrefs(serializePrefs({ ...DEFAULT_PREFS, challenge: "adept" })).challenge).toBe(
+      "adept",
+    );
+    expect(parsePrefs(JSON.stringify({ version: 1, challenge: "hard" })).challenge).toBe("none");
+    expect(rollSettingsFrom({ ...DEFAULT_PREFS, challenge: "fewer" }, "any").challenge).toBe(
+      "fewer",
+    );
   });
 
   it("give the same text for the same preferences, whatever the order", () => {

@@ -75,7 +75,17 @@
             {shown.character.name}
           </h2>
 
+          {#if shown.challenge}
+            <p class="rise mt-2 font-display text-base text-quiet" style:--delay="50ms">
+              <span class="sr-only">Challenge:</span>
+              {shown.challenge}
+            </p>
+          {/if}
+
           <ul class="mt-5 grid grid-cols-4 gap-2" aria-label="Perks">
+            {#if shown.perks.length === 0}
+              <li class="sr-only">No perks</li>
+            {/if}
             {#each shown.perks as perk, i (perk.id)}
               <li
                 class="turn-up flex min-w-0 flex-col items-center text-center"
@@ -93,6 +103,16 @@
                 >
                   {perk.name}
                 </span>
+              </li>
+            {/each}
+            <!-- Slots a challenge left empty: a dim, bare frame. -->
+            {#each { length: Math.max(0, 4 - shown.perks.length) }, i (i)}
+              <li class="flex min-w-0 flex-col items-center text-center" aria-hidden="true">
+                <span class="relative grid size-16 place-items-center">
+                  <span class="tile-frame size-[2.65rem] rotate-45 opacity-35" data-rarity="none"
+                  ></span>
+                </span>
+                <span class="mt-1 font-display text-[0.95rem] leading-tight text-quiet">Empty</span>
               </li>
             {/each}
           </ul>

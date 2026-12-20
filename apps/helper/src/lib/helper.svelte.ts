@@ -3,6 +3,7 @@
  * sends it, so there's one source of truth, saved to disk after every change.
  */
 import {
+  challengeLabel,
   DEFAULT_PREFS,
   decodeLoadout,
   describeRollError,
@@ -148,6 +149,10 @@ function parseSettings(raw: string | null): OverlaySettings {
 export interface ShownLoadout {
   character: Character;
   perks: Perk[];
+  /** What the challenge came to, e.g. "Themed: Tracking"; null without one. */
+  challenge: string | null;
+  /** Whether the label adds anything to a spoken loadout: a perk count doesn't. */
+  sayChallenge: boolean;
   /** Item or power, add-ons and offering, as name, icon and bloodweb rarity. */
   extras: { label: string; name: string; icon: string | null; rarity: Rarity }[];
 }
@@ -444,7 +449,9 @@ export class Helper {
         rarity: offering.rarity,
       });
     }
-    return { character, perks, extras };
+    const challenge = locks.challenge ? challengeLabel(locks.challenge) : null;
+    const sayChallenge = !!locks.challenge && locks.challenge.kind !== "fewer";
+    return { character, perks, challenge, sayChallenge, extras };
   }
 
   /** The character a loadout code was rolled with, for the results list. */
@@ -526,7 +533,9 @@ export class Helper {
       this.streak.mode === "ironman" ? this.#rollIronman() : this.#roll(this.streak.role);
     const shown = this.shown;
     if (rolled && shown) {
-      this.announcement = `New loadout: ${shown.character.name}, with ${shown.perks.map((p) => p.name).join(", ")}.`;
+      const perks = shown.perks.length > 0 ? shown.perks.map((p) => p.name).join(", ") : "no perks";
+      const challenge = shown.sayChallenge ? ` ${shown.challenge}.` : "";
+      this.announcement = `New loadout: ${shown.character.name}, with ${perks}.${challenge}`;
     }
   }
 

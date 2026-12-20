@@ -77,13 +77,7 @@ export function perkCategories(entries: readonly PerkEntry[]): string[] {
   return [...new Set(entries.flatMap((e) => e.perk.categories))].sort();
 }
 
-/** Upstream spells one of them "hinderance". */
-const CATEGORY: Record<string, string> = { hinderance: "hindrance" };
-
-export function categoryLabel(category: string): string {
-  const word = CATEGORY[category] ?? category;
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
+export { categoryLabel } from "@fogroll/engine";
 
 export function ownerLabel(entry: PerkEntry): string {
   return entry.owner ? `${entry.owner.name}’s perk` : "General perk";

@@ -45,6 +45,27 @@ export const DEFAULT_FILTERS: Readonly<ExtraFilters> = {
   allowNoItem: true,
 };
 
+/**
+ * A challenge for the perks:
+ * - `themed`: all four from one perk category, drawn each roll.
+ * - `adept`: only the character's own perks (three), the fourth slot empty, as for the game's
+ *   Adept achievements.
+ * - `general`: only the perks every character starts with.
+ * - `fewer`: 0 to 3 perks, the number drawn each roll.
+ */
+export type Challenge = "none" | "themed" | "adept" | "general" | "fewer";
+export const CHALLENGES: readonly Challenge[] = ["none", "themed", "adept", "general", "fewer"];
+
+/** What a challenge came to in one loadout: the theme, or how many perks. */
+export type RolledChallenge =
+  | { kind: "themed"; category: string }
+  | { kind: "adept" }
+  | { kind: "general" }
+  | { kind: "fewer"; count: number };
+
+/** The most perks the `fewer` challenge rolls. */
+export const FEWER_MAX = 3;
+
 export interface RollSettings {
   role: RoleChoice;
   /** Characters you own. `null` means all of them. */
@@ -54,12 +75,20 @@ export interface RollSettings {
   bannedPerkIds?: ReadonlySet<string>;
   /** Defaults to DEFAULT_FILTERS. */
   filters?: ExtraFilters;
+  /** Defaults to "none". */
+  challenge?: Challenge;
 }
 
 /** Slots to keep. A perk or add-on lock's array index is its slot. */
 export interface Locks {
   characterId?: string | null;
   perkIds?: readonly (string | null | undefined)[];
+  /**
+   * The challenge to roll under, with its theme or perk count, instead of the settings' one: a
+   * share link's, or the current loadout's when re-rolling one slot. Null means no challenge;
+   * left out (undefined), the settings decide.
+   */
+  challenge?: RolledChallenge | null;
   /** An item id, or NO_ITEM to keep going in empty-handed. Survivors only. */
   itemId?: string | null;
   addonIds?: readonly (string | null | undefined)[];
@@ -69,8 +98,10 @@ export interface Locks {
 export interface Loadout {
   role: Role;
   characterId: string;
-  /** Always PERK_SLOTS long, unique, in slot order. */
-  perkIds: string[];
+  /** Always PERK_SLOTS long, in slot order, no perk twice; null for a slot a challenge left empty. */
+  perkIds: (string | null)[];
+  /** Left out when there's no challenge. */
+  challenge?: RolledChallenge;
   /** The survivor's item; null for no item. Always null for killers, whose power is their item. */
   itemId: string | null;
   /** Always ADDON_SLOTS long, in slot order; null where there's no add-on to give. */
@@ -81,7 +112,8 @@ export interface Loadout {
 
 export type RollError =
   | { code: "no-characters"; role: Role }
-  | { code: "not-enough-perks"; role: Role; available: number; needed: number };
+  | { code: "not-enough-perks"; role: Role; available: number; needed: number }
+  | { code: "no-theme"; role: Role; needed: number };
 
 export type RollResult =
   | {
@@ -176,10 +208,29 @@ interface Plan {
   needed: number;
 }
 
+/**
+ * The perk categories that could fill `needed` slots on their own, each with its perks, in a
+ * fixed order so a seed always draws the same theme.
+ */
+export function themesFor(perks: readonly Perk[], needed: number): Map<string, Perk[]> {
+  const byCategory = new Map<string, Perk[]>();
+  for (const perk of perks) {
+    for (const category of perk.categories) {
+      byCategory.set(category, [...(byCategory.get(category) ?? []), perk]);
+    }
+  }
+  return new Map(
+    [...byCategory]
+      .filter(([, members]) => members.length >= needed)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
 function plan(
   index: EngineIndex,
   settings: RollSettings,
   role: Role,
+  challenge: Challenge,
   lockedCharacter: Character | undefined,
   lockedPerks: (Perk | undefined)[],
   exclude: ReadonlySet<string>,
@@ -191,11 +242,16 @@ function plan(
 
   const lockedIds = new Set(lockedPerks.flatMap((p) => (p ? [p.id] : [])));
   const perkCandidates = perkPoolFor(index, settings, role).filter(
-    (p) => !lockedIds.has(p.id) && !exclude.has(p.id),
+    (p) =>
+      !lockedIds.has(p.id) && !exclude.has(p.id) && (challenge !== "general" || p.ownerId === null),
   );
   const needed = PERK_SLOTS - lockedIds.size;
-  if (perkCandidates.length < needed) {
+  // Adept's perks come with the character, and `fewer` takes as many as there are.
+  if ((challenge === "none" || challenge === "general") && perkCandidates.length < needed) {
     return { code: "not-enough-perks", role, available: perkCandidates.length, needed };
+  }
+  if (challenge === "themed" && themesFor(perkCandidates, needed).size === 0) {
+    return { code: "no-theme", role, needed };
   }
   return {
     role,
@@ -280,8 +336,19 @@ export function roll(
   const slots = <T>(count: number, at: (slot: number) => T) =>
     Array.from({ length: count }, (_, i) => at(i));
 
+  // A link's or the current loadout's challenge wins over the settings', so both come back as
+  // they were.
+  const challenge: Challenge =
+    locks.challenge === undefined
+      ? (settings.challenge ?? "none")
+      : (locks.challenge?.kind ?? "none");
+
   let lockedCharacter = usable(snapshot.characters, locks.characterId);
-  let lockedPerks = unique(slots(PERK_SLOTS, (i) => usable(snapshot.perks, locks.perkIds?.[i])));
+  // Adept's perks come with the character, so perk locks have nothing to keep.
+  let lockedPerks =
+    challenge === "adept"
+      ? slots<Perk | undefined>(PERK_SLOTS, () => undefined)
+      : unique(slots(PERK_SLOTS, (i) => usable(snapshot.perks, locks.perkIds?.[i])));
   /** undefined: not locked; null: locked to no item. */
   let lockedItem: Item | null | undefined =
     locks.itemId === NO_ITEM ? null : usable(snapshot.items, locks.itemId);
@@ -329,17 +396,18 @@ export function roll(
 
   let chosen: Plan | RollError;
   if (role !== undefined) {
-    chosen = plan(index, settings, role, lockedCharacter, lockedPerks, exclude);
+    chosen = plan(index, settings, role, challenge, lockedCharacter, lockedPerks, exclude);
   } else {
-    const plans = ROLES.map((r) => plan(index, settings, r, undefined, lockedPerks, exclude));
+    const plans = ROLES.map((r) =>
+      plan(index, settings, r, challenge, undefined, lockedPerks, exclude),
+    );
     const viable = plans.filter((p): p is Plan => !isError(p));
     chosen = pickOne(rng, viable) ?? (plans[0] as RollError);
   }
   if (isError(chosen)) return { ok: false, error: chosen };
 
   const character = chosen.character ?? (pickOne(rng, chosen.characterCandidates) as Character);
-  const drawn = sample(rng, chosen.perkCandidates, chosen.needed);
-  const perkIds = chosen.lockedPerks.map((perk) => perk?.id ?? (drawn.shift() as Perk).id);
+  const { perkIds, rolled } = drawPerks(rng, index, chosen, character, challenge, locks.challenge);
 
   // The item: survivors only. "No item" is one more option, when allowed and no add-on is locked.
   let item: Item | null = null;
@@ -382,12 +450,73 @@ export function roll(
       role: chosen.role,
       characterId: character.id,
       perkIds,
+      ...(rolled && { challenge: rolled }),
       itemId: item?.id ?? null,
       addonIds,
       offeringId: offering?.id ?? null,
     },
     ignoredLocks,
   };
+}
+
+/**
+ * Fills the perk slots under a challenge. A `kept` theme or count (from a link, or the loadout a
+ * slot is re-rolled in) is used when it still fits; otherwise it's drawn. With no challenge this
+ * draws exactly as it always has, so old seeds give the same loadouts.
+ */
+function drawPerks(
+  rng: Rng,
+  index: EngineIndex,
+  chosen: Plan,
+  character: Character,
+  challenge: Challenge,
+  kept: RolledChallenge | null | undefined,
+): { perkIds: (string | null)[]; rolled: RolledChallenge | null } {
+  const fill = (drawn: Perk[]) => chosen.lockedPerks.map((p) => p?.id ?? drawn.shift()?.id ?? null);
+
+  switch (challenge) {
+    case "adept": {
+      const own = character.perkIds.filter(
+        (id) => index.snapshot.perks[id] && !index.disabled.has(id),
+      );
+      return {
+        perkIds: Array.from({ length: PERK_SLOTS }, (_, i) => own[i] ?? null),
+        rolled: { kind: "adept" },
+      };
+    }
+    case "themed": {
+      const themes = themesFor(chosen.perkCandidates, chosen.needed);
+      // Locked perks steer the theme to one they all share, when there's one to fill.
+      const locked = chosen.lockedPerks.filter((p): p is Perk => p !== undefined);
+      const fitting = [...themes.keys()].filter((c) =>
+        locked.every((p) => p.categories.includes(c)),
+      );
+      const category =
+        kept?.kind === "themed" && themes.has(kept.category)
+          ? kept.category
+          : (pickOne(rng, fitting.length > 0 ? fitting : [...themes.keys()]) as string);
+      const drawn = sample(rng, themes.get(category) ?? [], chosen.needed);
+      return { perkIds: fill(drawn), rolled: { kind: "themed", category } };
+    }
+    case "fewer": {
+      const locked = PERK_SLOTS - chosen.needed;
+      const wanted =
+        kept?.kind === "fewer" && kept.count >= 0 && kept.count <= PERK_SLOTS
+          ? kept.count
+          : (pickOne(
+              rng,
+              Array.from({ length: FEWER_MAX + 1 }, (_, n) => n),
+            ) as number);
+      // Locked perks stay, even past the count; the rest fill the first open slots.
+      const toDraw = Math.max(0, Math.min(wanted - locked, chosen.perkCandidates.length));
+      const perkIds = fill(sample(rng, chosen.perkCandidates, toDraw));
+      return { perkIds, rolled: { kind: "fewer", count: perkIds.filter((id) => id).length } };
+    }
+    default: {
+      const drawn = sample(rng, chosen.perkCandidates, chosen.needed);
+      return { perkIds: fill(drawn), rolled: challenge === "general" ? { kind: "general" } : null };
+    }
+  }
 }
 
 /** A perk slot is its index; add-on slots are `addon-0` and `addon-1`. */
@@ -437,6 +566,10 @@ export function rerollSlot(
     });
   }
   const locks = lockLoadout(current, free);
+  // The loadout's theme or perk count stays, unless the settings have moved to another challenge.
+  if ((current.challenge?.kind ?? "none") === (settings.challenge ?? "none")) {
+    locks.challenge = current.challenge ?? null;
+  }
   const currentValue = valueAt(current, slot);
   if (currentValue !== null) {
     const changed = roll(index, settings, seed, locks, { exclude: new Set([currentValue]) });
@@ -452,5 +585,32 @@ export function describeRollError(error: RollError): string {
       return `You have no ${error.role}s selected. Pick at least one ${error.role} in your settings.`;
     case "not-enough-perks":
       return `Only ${error.available} ${error.role} perk${error.available === 1 ? "" : "s"} can be rolled, but ${error.needed} ${error.needed === 1 ? "is" : "are"} needed. Select more ${error.role}s, allow all perks, or unban some.`;
+    case "no-theme":
+      return `No perk category has ${error.needed} ${error.role} perks you can roll, so there's no theme to give. Select more ${error.role}s, allow all perks, unban some, or pick another challenge.`;
+  }
+}
+
+/** Upstream spells one of them "hinderance". */
+const CATEGORY_SPELLING: Record<string, string> = { hinderance: "hindrance" };
+
+/** A perk category's display name: "tracking" is "Tracking". */
+export function categoryLabel(category: string): string {
+  const word = CATEGORY_SPELLING[category] ?? category;
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** A short name for what a challenge came to, e.g. "Themed: Tracking" or "2 perks". */
+export function challengeLabel(rolled: RolledChallenge): string {
+  switch (rolled.kind) {
+    case "themed":
+      return `Themed: ${categoryLabel(rolled.category)}`;
+    case "adept":
+      return "Adept: their own perks";
+    case "general":
+      return "General perks only";
+    case "fewer":
+      return rolled.count === 0
+        ? "No perks"
+        : `${rolled.count} perk${rolled.count === 1 ? "" : "s"}`;
   }
 }
