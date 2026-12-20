@@ -106,8 +106,9 @@ the gates opened, is a loss. Got the count wrong? Undo the result: the count com
 
 Three streak modes: **Classic** keeps one loadout until you roll a new one; **Randomizer** rolls a
 new character and build after every result; **Ironman** is for killers: win once with every
-killer, in random order, and a loss (after any lives) starts the run over. Changing mode ends the
-current streak; your best stays.
+killer, in random order, and a loss (after any lives) starts the run over. If you've ticked the
+characters you own on the website (and synced), Ironman goes through only the killers you own.
+Changing mode ends the current streak; your best stays.
 
 **On stream.** OBS's Game Capture can't see the overlay window, so the helper also serves the card
 as a browser source, on this PC only. The Overlay page lists an address for the whole card and for

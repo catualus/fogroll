@@ -212,8 +212,23 @@ export class Helper {
 
   ask = $derived(askFor(this.streak.rules, this.side));
 
-  /** Every killer the randomizer can roll, for Ironman. */
-  killers = $derived(this.data?.index.characters.killer.map((c) => c.id) ?? []);
+  /** Every killer the randomizer can roll. */
+  #allKillers = $derived(this.data?.index.characters.killer.map((c) => c.id) ?? []);
+
+  /**
+   * The killers Ironman goes through: the ones you own (ticked on the website and synced here),
+   * or every killer when you haven't said which you own, or own none the randomizer can roll.
+   */
+  killers = $derived.by(() => {
+    const owned = this.prefs.owned;
+    if (owned === null) return this.#allKillers;
+    const mine = new Set(owned);
+    const yours = this.#allKillers.filter((id) => mine.has(id));
+    return yours.length > 0 ? yours : this.#allKillers;
+  });
+
+  /** Whether Ironman goes through only the killers you own, not all of them. */
+  ownedKillersOnly = $derived(this.killers.length < this.#allKillers.length);
 
   ironman = $derived.by(() => {
     if (this.streak.mode !== "ironman") return null;
@@ -609,7 +624,8 @@ export class Helper {
     const current = this.shown?.character.id ?? null;
     if (entry.result === "win" || this.#ended(entry)) {
       if (this.ironman?.complete) {
-        this.announcement += " Ironman complete: you won with every killer.";
+        const which = this.ownedKillersOnly ? "every killer you own" : "every killer";
+        this.announcement += ` Ironman complete: you won with ${which}.`;
       } else if (current === played || !ironmanLeft(this.streak, this.killers).includes(current!)) {
         this.reroll();
       }

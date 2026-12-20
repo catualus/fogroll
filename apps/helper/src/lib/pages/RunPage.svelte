@@ -14,6 +14,7 @@
     randomizer: "A new character and build after every result.",
     ironman: "Win with every killer once. A loss starts over.",
   } as const;
+  const IRONMAN_OWNED = "Win with every killer you own once. A loss starts over.";
   const ROLES: { value: RoleChoice; label: string }[] = [
     { value: "any", label: "Either" },
     { value: "survivor", label: "Survivor" },
@@ -26,7 +27,9 @@
   <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div>
       <h1 class="font-display text-4xl leading-none font-bold">{MODE_NAME[helper.streak.mode]}</h1>
-      <p class="mt-1.5 text-quiet">{MODE_HINT[helper.streak.mode]}</p>
+      <p class="mt-1.5 text-quiet">
+        {ironman && helper.ownedKillersOnly ? IRONMAN_OWNED : MODE_HINT[helper.streak.mode]}
+      </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <fieldset

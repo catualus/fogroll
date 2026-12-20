@@ -6,15 +6,21 @@
 
   let { helper }: { helper: Helper } = $props();
 
-  const MODES: { value: Mode; label: string; hint: string }[] = [
+  const MODES: { value: Mode; label: string; hint: string }[] = $derived([
     { value: "classic", label: "Classic", hint: "One character and build until you roll again." },
     {
       value: "randomizer",
       label: "Randomizer",
       hint: "A new character and build after every result.",
     },
-    { value: "ironman", label: "Ironman", hint: "Win with every killer once. A loss starts over." },
-  ];
+    {
+      value: "ironman",
+      label: "Ironman",
+      hint: helper.ownedKillersOnly
+        ? `Win once with each of the ${helper.killers.length} killers you own. A loss starts over.`
+        : "Win with every killer once. A loss starts over.",
+    },
+  ]);
   const labelOf = (mode: Mode) => MODES.find((m) => m.value === mode)!.label;
 
   /** A mode picked while a streak runs, waiting for the player to confirm. */
