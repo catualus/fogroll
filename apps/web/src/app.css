@@ -312,7 +312,8 @@
 .crow .wing {
   transform-box: view-box;
   transform-origin: 18px 12px;
-  animation: flap 0.16s ease-in-out infinite alternate;
+  /* Only as long as the flight (1.5 s plus the longest delay), so nothing runs once they've gone. */
+  animation: flap 0.16s ease-in-out 11 alternate;
 }
 
 /*

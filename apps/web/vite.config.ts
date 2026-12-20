@@ -16,15 +16,19 @@ export default defineConfig({
       // Prerendered, so SvelteKit writes this as a <meta> tag and adds the hash of its own inline
       // startup script. Everything is served from this site; inline style attributes come from
       // the prerendered markup. frame-ancestors can't go in a meta tag: nginx sends it (deploy/).
+      // The one outside script is Cloudflare Web Analytics, which Cloudflare's proxy adds to every
+      // page: cookieless visit counts, loaded from static.cloudflareinsights.com and reported to
+      // cloudflareinsights.com. Cloudflare's inline bot-detection snippet changes on every
+      // request, so it can't be hashed and stays blocked.
       csp: {
         mode: "hash",
         directives: {
           "default-src": ["self"],
-          "script-src": ["self"],
+          "script-src": ["self", "https://static.cloudflareinsights.com"],
           "style-src": ["self", "unsafe-inline"],
           "img-src": ["self", "data:"],
           "font-src": ["self"],
-          "connect-src": ["self"],
+          "connect-src": ["self", "https://cloudflareinsights.com"],
           "object-src": ["none"],
           "base-uri": ["self"],
           "form-action": ["self"],
