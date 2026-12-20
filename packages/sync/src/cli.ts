@@ -17,17 +17,20 @@ import { fetchJson } from "./fetch.ts";
 import { checkIntegrity } from "./integrity.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 import { IssueLog } from "./issues.ts";
+import { buildLock } from "./lock.ts";
 import { normalize, normalizeVersions } from "./normalize.ts";
 import { loadOverrides } from "./overrides.ts";
 import { buildReport } from "./report.ts";
 import { DATASETS, RawData } from "./upstream.ts";
 
 const API_BASE = "https://dbd.tricky.lol/api/";
-const USER_AGENT = "Fogroll-sync/0.1 (open-source DBD randomizer; weekly data sync)";
+const USER_AGENT = "Fogroll-sync/0.1 (open-source DBD randomizer; daily data sync)";
 const DELAY_BETWEEN_REQUESTS_MS = 500;
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT_DIR = join(ROOT, "generated");
+/** Committed, unlike generated/: see buildLock. */
+const LOCK_FILE = join(ROOT, "data", "lock.json");
 const CACHE_DIR = join(ROOT, ".cache", "raw");
 const OVERRIDES_DIR = join(import.meta.dirname, "..", "overrides");
 
@@ -101,6 +104,9 @@ async function main(): Promise<number> {
         JSON.stringify(previous.snapshot.upstreamVersions) &&
       previous.manifest.overridesHash === overridesHash;
     if (unchanged) {
+      // Still write the lock, so a checkout whose lock is behind (a sync PR closed unmerged,
+      // say) shows the difference.
+      await writeFileAtomic(LOCK_FILE, toJson(buildLock(previous.snapshot, previous.manifest)));
       log(
         `Up to date (game ${previous.snapshot.gameVersion}); nothing to do. Use --force to rebuild.`,
       );
@@ -155,6 +161,7 @@ async function main(): Promise<number> {
     // Manifest last: a reader that sees the new manifest can rely on the snapshot being there.
     await writeFileAtomic(join(OUT_DIR, "snapshot.json"), toJson(snapshot));
     await writeFileAtomic(join(OUT_DIR, "manifest.json"), toJson(manifest));
+    await writeFileAtomic(LOCK_FILE, toJson(buildLock(snapshot, manifest)));
   }
 
   const report = buildReport({

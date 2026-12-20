@@ -1,0 +1,59 @@
+#!/bin/sh
+# The only command the deploy key may run (see deploy/README.md). Installed at
+# /usr/local/bin/fogroll-deploy and named in the key's authorized_keys line, so whatever the
+# client asks for, sshd runs this, with the request in SSH_ORIGINAL_COMMAND. It allows two things:
+#
+#   rsync into /var/www/fogroll/staging (write-only, confined there by rrsync)
+#   activate <40-character commit id>: publish what's in staging
+#
+# Publishing copies staging into releases/<time>-<commit> as hard links (no extra space; rsync
+# replaces files rather than editing them, so a later upload never changes a release), then
+# swaps the "current" link in one rename. nginx serves current, and falls back to "previous" for
+# content-named files, so a page opened before a deploy still finds its icons and scripts.
+set -eu
+
+BASE=/var/www/fogroll
+KEEP=5
+
+fail() {
+  echo "fogroll-deploy: $*" >&2
+  exit 1
+}
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  "rsync --server "*)
+    exec /usr/bin/rrsync -wo "$BASE/staging"
+    ;;
+  "activate "*)
+    sha=${SSH_ORIGINAL_COMMAND#activate }
+    case "$sha" in
+      *[!0-9a-f]* | "") fail "not a commit id: $sha" ;;
+    esac
+    [ "${#sha}" -eq 40 ] || fail "not a commit id: $sha"
+    [ -f "$BASE/staging/index.html" ] || fail "staging has no index.html; upload first"
+
+    name="$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%.12s' "$sha")"
+    cp -al "$BASE/staging" "$BASE/releases/.$name"
+    mv "$BASE/releases/.$name" "$BASE/releases/$name"
+
+    if [ -L "$BASE/current" ]; then
+      ln -sfn "$(readlink "$BASE/current")" "$BASE/previous.new"
+      mv -Tf "$BASE/previous.new" "$BASE/previous"
+    fi
+    ln -sfn "releases/$name" "$BASE/current.new"
+    mv -Tf "$BASE/current.new" "$BASE/current"
+    echo "Live: $name"
+
+    # Keep the newest releases, and never the two that current and previous point to.
+    live=$(readlink "$BASE/current")
+    prev=$(readlink "$BASE/previous" 2>/dev/null || true)
+    ls -1 "$BASE/releases" | sort -r | tail -n "+$((KEEP + 1))" | while read -r old; do
+      if [ "releases/$old" != "$live" ] && [ "releases/$old" != "$prev" ]; then
+        rm -rf "${BASE:?}/releases/$old"
+      fi
+    done
+    ;;
+  *)
+    fail "only rsync uploads and 'activate <commit>' are allowed"
+    ;;
+esac

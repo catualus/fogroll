@@ -1,6 +1,8 @@
 generated/
 .cache/
 pnpm-lock.yaml
+# Written by pnpm sync; deploys compare it byte for byte with a fresh build.
+data/lock.json
 packages/sync/test/fixtures/
 PLAN.md
 apps/web/.svelte-kit/

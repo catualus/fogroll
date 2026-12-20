@@ -170,7 +170,7 @@ interface Snapshot  { gameVersion: string; generatedAt: string; disabled: string
 | **2. Core randomizer** | Engine module + minimal UI: role, character, 4 perks, re-roll, lock | Rolls respect owned pool and killswitch; engine tests pass |
 | **3. Icons** | wiki.gg index, overrides file, WebP pipeline, coverage report | 100% perk and character icons |
 | **4. Loadout extras** | Item/power + add-ons, offering, filters (bloodweb items only, retired offerings skipped, sometimes no item), share links that encode the loadout's ids; icons for all of them. Map left out (December 2026): it isn't a choice the player makes | Full loadout from a shareable URL |
-| **5. Automation** | Daily Action → PR with diff; deploy on merge; failure alerts | A new patch shows up as a PR with no manual work |
+| **5. Automation** | Daily Action → PR with diff; deploy on merge; failure alerts. Built December 2026: game data is never committed, so the PR updates `data/lock.json` (versions, counts, content hash) and carries the report; the deploy rebuilds the locked data from cached responses and refuses a mismatch; it publishes to fogroll.catualus.dev with rsync and an atomic link swap (`deploy/`) | A new patch shows up as a PR with no manual work |
 | **6. Desktop helper + in-game overlay** | Tauri app: always-on-top, click-through overlay over borderless DBD, global hotkeys, local streak state, streak modes, process detection, `FullscreenMode` check, signed installer + update feed (see §8) | Pressing a hotkey mid-match updates the overlay in under a second, with nothing injected into or read from the game |
 | **7. Streamer extras** | Local OBS browser source served by the helper; optional cloud relay for phone control | The OBS source mirrors the in-game overlay; a phone tap updates both |
 | **8. Scoreboard assist** | Window capture + icon matching that *proposes* the result (see §8.8) | Correct proposal on a labelled test set of real scoreboards at 1080p and 1440p |
@@ -178,7 +178,7 @@ interface Snapshot  { gameVersion: string; generatedAt: string; disabled: string
 
 ## 6. Maintenance runbook (new chapter day)
 1. The daily job opens a PR: "Data 10.4.0: +1 killer, +1 survivor, +6 perks, 3 icons missing".
-2. For each missing icon, find the wiki file name and add one line to `image-overrides.json`.
+2. For each missing icon, find the wiki file name and add one line to `packages/sync/overrides/images.json`, then run `pnpm sync` on the PR's branch and push the new `data/lock.json`.
 3. If the chapter is licensed, add its DLC id to the licensed list.
 4. Merge. Deploy happens automatically.
 

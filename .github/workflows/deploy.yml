@@ -1,0 +1,117 @@
+name: Deploy
+
+# Every push to main: rebuild the game data that data/lock.json names, check that it matches the
+# lock, fetch icons, run every check, build, and publish to fogroll.catualus.dev. Server setup
+# and the secrets this needs are in deploy/README.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and publish
+    # Skipped until the server is set up and the repository variable DEPLOY_ENABLED is "true".
+    if: github.repository == 'catualus/fogroll' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    # A cold icon cache means about 1,500 downloads, 750 ms apart.
+    timeout-minutes: 60
+    environment:
+      name: production
+      url: https://fogroll.catualus.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Original icon images, so only new ones are downloaded. Written by the daily sync.
+      - name: Restore the download caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            generated
+            .cache
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+
+      # The upstream responses the lock was made from, saved by the daily sync (sync.yml).
+      - name: Restore the locked data's responses
+        id: locked
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/raw
+          key: lock-${{ hashFiles('data/lock.json') }}
+
+      - name: Build the data the lock names
+        env:
+          LOCKED_HIT: ${{ steps.locked.outputs.cache-hit }}
+        run: |
+          if [ "$LOCKED_HIT" = "true" ]; then
+            # From the saved responses, with no baseline: the cached snapshot may be newer.
+            rm -rf generated/snapshot.json generated/manifest.json
+            pnpm sync:offline
+          else
+            echo "::notice::No saved responses for this lock; fetching from upstream."
+            pnpm sync
+          fi
+          if ! git diff --exit-code -- data/lock.json; then
+            echo "::error::The data built now doesn't match data/lock.json, so this deploy would ship data nobody reviewed. Upstream has likely changed since the lock was made: run the Data sync workflow, merge its PR, and the deploy that follows will pass."
+            exit 1
+          fi
+
+      # Misses in perk icons or portraits fail here; other kinds only warn.
+      - name: Icons
+        run: pnpm icons
+
+      - run: pnpm check
+
+      - run: pnpm --filter @fogroll/web build
+
+      - name: Publish
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >~/.ssh/known_hosts
+          ssh="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes"
+
+          # Contents, not times, decide what's sent: every build rewrites every file.
+          rsync -rlz --checksum --delete --chmod=D755,F644 -e "$ssh" \
+            apps/web/build/ "$DEPLOY_TARGET:"
+          $ssh "$DEPLOY_TARGET" "activate $GITHUB_SHA"
+
+      - name: Check the live site
+        run: |
+          site=https://fogroll.catualus.dev
+          entry=$(grep -o '_app/immutable/entry/start\.[^"]*\.js' apps/web/build/index.html | head -1)
+          data=$(node -p "require('./apps/web/src/lib/generated/data.json').snapshotFile")
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS "$site/" | grep -qF "$entry" && curl -fsSI "$site/$data" >/dev/null; then
+              echo "Live and serving this build."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$site isn't serving this build (looked for $entry and $data)."
+          exit 1

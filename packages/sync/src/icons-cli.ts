@@ -41,7 +41,8 @@ import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 
 const WIKI = "https://deadbydaylight.wiki.gg";
 const INDEX_PAGES = ["Perks", "Survivors", "Killers", "Items", "Add-ons", "Offerings", "Powers"];
-const USER_AGENT = "Fogroll-sync/0.1 (open-source DBD randomizer; weekly data sync)";
+const USER_AGENT =
+  "Fogroll-sync/0.1 (open-source DBD randomizer; icons, fetched when game data changes)";
 const DELAY_BETWEEN_REQUESTS_MS = 750;
 /** Output sizes, at 2x the largest CSS size each is shown at. */
 const SIZE: Record<IconKind, number> = {

@@ -79,12 +79,29 @@ but keeps the previous snapshot.
 | `pnpm sync --force` | Rebuild even if nothing changed                                  |
 | `pnpm sync:offline` | Rebuild from the responses cached in `.cache/raw/` (no network)  |
 
-`generated/` and `.cache/` hold Behaviour's game data and are never committed.
+`generated/` and `.cache/` hold Behaviour's game data and are never committed. What is committed
+is **`data/lock.json`**, which `pnpm sync` also writes: the game version, counts, and a hash of
+the snapshot's content. It names the data without containing any, so a change to it is what a
+reviewer sees, and a deploy can check it shipped exactly that data.
+
+## Automation
+
+| Workflow                                | When                 | What it does                                                                                                                                                                      |
+| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Check](.github/workflows/check.yml)    | Every push and PR    | `pnpm check`, with no game data                                                                                                                                                   |
+| [Data sync](.github/workflows/sync.yml) | Daily, 05:23 UTC     | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.  |
+| [Deploy](.github/workflows/deploy.yml)  | Every push to `main` | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
+
+The server setup, the secrets the deploy needs, and how to roll back are in
+[deploy/README.md](deploy/README.md).
 
 ## When a new chapter ships
 
-Run `pnpm sync` and read `generated/report.md`. The warnings say what needs a hand. All fixes
-go in [`packages/sync/overrides/`](packages/sync/overrides):
+The daily sync opens a PR titled like "Data 10.4.0: +2 characters, +6 perks, 3 icons missing".
+Its description is the sync report, with a checklist; the warnings say what needs a hand. To fix
+something, check out the `sync/data` branch, change the overrides, run `pnpm sync`, and push the
+new `data/lock.json`. Merging deploys. All fixes go in
+[`packages/sync/overrides/`](packages/sync/overrides):
 
 - **`licensing.json`**: add each new DLC to `licensedDlc` (third-party IP, shown by name with a
   generic portrait) or `originalDlc` (Behaviour's own). Until then its characters are treated as

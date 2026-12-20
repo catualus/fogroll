@@ -1,0 +1,126 @@
+name: Data sync
+
+# Once a day, checks dbd.tricky.lol for new game data (one request when nothing changed). When
+# the data changes, opens a pull request that updates data/lock.json, with the sync report as
+# its description. Merging it deploys the new data (deploy.yml).
+
+on:
+  schedule:
+    - cron: "23 5 * * *" # 05:23 UTC daily, off the hour to spread load
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync game data
+    if: github.repository == 'catualus/fogroll'
+    runs-on: ubuntu-latest
+    # A cold icon cache means about 1,500 downloads, 750 ms apart.
+    timeout-minutes: 60
+    permissions:
+      contents: write # push the sync/data branch
+      pull-requests: write # open or update its PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The raw responses behind main's lock, which deploys rebuild from (deploy.yml). Restored
+      # only so GitHub doesn't evict the entry; the next restore overwrites them.
+      - name: Keep main's data available to deploys
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/raw
+          key: lock-${{ hashFiles('data/lock.json') }}
+
+      # The last snapshot lets the sync stop after one request when nothing changed, and is
+      # the baseline its integrity checks compare against. .cache holds the raw responses and
+      # the original icon images, so icons aren't downloaded again.
+      - name: Restore the last data
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            generated
+            .cache
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+
+      - name: Sync
+        id: sync
+        run: |
+          before=$(sha256sum generated/manifest.json 2>/dev/null || true)
+          pnpm sync
+          after=$(sha256sum generated/manifest.json 2>/dev/null || true)
+          echo "rebuilt=$([ "$before" != "$after" ] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+
+      - name: Show the report
+        if: always()
+        run: cat generated/report.md >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      # The raw responses for the data just synced, under its lock's hash, so that once its PR
+      # is merged the deploy rebuilds exactly this data, whatever upstream has done since.
+      - name: Look for this data's responses
+        id: lockcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/raw
+          key: lock-${{ hashFiles('data/lock.json') }}
+          lookup-only: true
+
+      - name: Save this data's responses
+        if: steps.lockcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/raw
+          key: lock-${{ hashFiles('data/lock.json') }}
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/sync-pr.sh
+
+      # Save only when there was nothing to restore or the data was rebuilt. Restoring the
+      # entry daily keeps GitHub from evicting it (it drops entries unused for 7 days).
+      - name: Save the data
+        if: steps.cache.outputs.cache-matched-key == '' || steps.sync.outputs.rebuilt == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            generated
+            .cache
+          key: data-${{ github.run_id }}
+
+  alert:
+    name: Raise an issue after 3 failures
+    needs: sync
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # list earlier runs
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/sync-alert.sh

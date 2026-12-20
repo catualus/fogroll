@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "10.3.2",
+  "snapshotHash": "329f69f815dd804afdcadd87df2f2271f50091346bc627625dc6f959fcce4f01",
+  "overridesHash": "bd8df364170784fd",
+  "counts": {
+    "characters": 100,
+    "perks": 327,
+    "items": 40,
+    "powers": 45,
+    "addons": 963,
+    "offerings": 125,
+    "maps": 58,
+    "dlc": 53
+  },
+  "upstreamVersions": {
+    "addons": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060306
+    },
+    "archives": {
+      "version": "9.1.2",
+      "lastUpdate": 1755415091
+    },
+    "characters": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060524
+    },
+    "cosmetics": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060666
+    },
+    "dlc": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060345
+    },
+    "gamemodes": {
+      "version": "10.3.0",
+      "lastUpdate": 1795594509
+    },
+    "items": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060303
+    },
+    "journals": {
+      "version": "9.1.2",
+      "lastUpdate": 1755415091
+    },
+    "maps": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060309
+    },
+    "offerings": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060311
+    },
+    "perks": {
+      "version": "10.3.2",
+      "lastUpdate": 1797060300
+    },
+    "rift": {
+      "version": "9.1.2",
+      "lastUpdate": 1755415077
+    }
+  }
+}

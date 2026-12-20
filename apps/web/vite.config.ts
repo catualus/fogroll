@@ -13,6 +13,23 @@ export default defineConfig({
           filename.split(/[/\\]/).includes("node_modules") ? undefined : true,
       },
       adapter: adapter({ precompress: true }),
+      // Prerendered, so SvelteKit writes this as a <meta> tag and adds the hash of its own inline
+      // startup script. Everything is served from this site; inline style attributes come from
+      // the prerendered markup. frame-ancestors can't go in a meta tag: nginx sends it (deploy/).
+      csp: {
+        mode: "hash",
+        directives: {
+          "default-src": ["self"],
+          "script-src": ["self"],
+          "style-src": ["self", "unsafe-inline"],
+          "img-src": ["self", "data:"],
+          "font-src": ["self"],
+          "connect-src": ["self"],
+          "object-src": ["none"],
+          "base-uri": ["self"],
+          "form-action": ["self"],
+        },
+      },
     }),
   ],
 });
