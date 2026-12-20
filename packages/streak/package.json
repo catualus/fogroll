@@ -1,0 +1,17 @@
+{
+  "name": "@fogroll/streak",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Streak keeping: a log of match results, and the current and best streak worked out from it. Pure and UI-free, shared by the desktop helper and the website.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@fogroll/engine": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

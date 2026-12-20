@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "@fontsource/spectral/400.css";
+@import "@fontsource/spectral/400-italic.css";
+
+/*
+ * The website's fog-and-lantern palette (apps/web/src/app.css), so the helper and overlay look like
+ * the same product. Every text colour meets WCAG AA on paper, raised and lifted.
+ */
+:root {
+  color-scheme: dark;
+  --paper: #0e1316;
+  --raised: #151c20;
+  --lifted: #1d262b;
+  --rule: #2c373d;
+  --ink: #e8e3d8;
+  --quiet: #a3b1b6;
+  --accent: #f2a541;
+  --accent-hover: #f8bb66;
+  --on-accent: #1b1204;
+  --stain: #e0564b;
+  --win: #6fcf8e;
+  --veryrare: #7d3fb8;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-raised: var(--raised);
+  --color-lifted: var(--lifted);
+  --color-rule: var(--rule);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-stain: var(--stain);
+  --color-win: var(--win);
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-serif: "Spectral", Georgia, serif;
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* The overlay window is transparent: only its card is drawn. */
+  html.overlay,
+  html.overlay body {
+    background: transparent;
+    overflow: hidden;
+    user-select: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* The perk slot: a bevelled diamond in tier III purple, as on the website. */
+.perk-tile {
+  position: absolute;
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in oklab, var(--veryrare) 78%, #0b0e10),
+    color-mix(in oklab, var(--veryrare) 30%, #07090a) 78%
+  );
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.2),
+    inset -1px -1px 0 rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(0 0 0 / 0.75),
+    0 0 0 2px color-mix(in oklab, var(--veryrare) 55%, #9aa9af);
+}
+
+/* The streak number when a result lands: a short pop, green for a win, red for a loss. */
+@keyframes pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.pop {
+  animation: pop 320ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
+}

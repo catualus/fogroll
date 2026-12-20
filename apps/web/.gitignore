@@ -5,4 +5,5 @@ vite.config.ts.timestamp-*
 # Copied in from generated/ by scripts/prepare-data.ts: game data and art, never committed.
 /static/data/
 /static/icons/
+/static/helper/
 /src/lib/generated/

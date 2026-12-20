@@ -171,10 +171,10 @@ interface Snapshot  { gameVersion: string; generatedAt: string; disabled: string
 | **3. Icons** | wiki.gg index, overrides file, WebP pipeline, coverage report | 100% perk and character icons |
 | **4. Loadout extras** | Item/power + add-ons, offering, filters (bloodweb items only, retired offerings skipped, sometimes no item), share links that encode the loadout's ids; icons for all of them. Map left out (December 2026): it isn't a choice the player makes | Full loadout from a shareable URL |
 | **5. Automation** | Daily Action → PR with diff; deploy on merge; failure alerts. Built December 2026: game data is never committed, so the PR updates `data/lock.json` (versions, counts, content hash) and carries the report; the deploy rebuilds the locked data from cached responses and refuses a mismatch; it publishes to fogroll.catualus.dev with rsync and an atomic link swap (`deploy/`) | A new patch shows up as a PR with no manual work |
-| **6. Desktop helper + in-game overlay** | Tauri app: always-on-top, click-through overlay over borderless DBD, global hotkeys, local streak state, streak modes, process detection, `FullscreenMode` check, signed installer + update feed (see §8) | Pressing a hotkey mid-match updates the overlay in under a second, with nothing injected into or read from the game |
+| **6. Desktop helper + in-game overlay** | Tauri app: always-on-top, click-through overlay over borderless DBD, global hotkeys, local streak state, streak modes, process detection, `FullscreenMode` check, signed installer + update feed (see §8). First slice built December 2026 (`apps/helper`, `packages/streak`): overlay, hotkeys (Ctrl+Alt+W/L/Z/R/O), Classic and Randomizer streaks, process and `FullscreenMode` checks, game data fetched from the site and kept for offline use. Still to come: signing, the update feed, Ironman, the win-rule builder | Pressing a hotkey mid-match updates the overlay in under a second, with nothing injected into or read from the game |
 | **7. Streamer extras** | Local OBS browser source served by the helper; optional cloud relay for phone control | The OBS source mirrors the in-game overlay; a phone tap updates both |
 | **8. Scoreboard assist** | Window capture + icon matching that *proposes* the result (see §8.8) | Correct proposal on a labelled test set of real scoreboards at 1080p and 1440p |
-| **9. Nice-to-haves** | Shrine of Secrets panel, challenge modes, roll history, perk browser | — |
+| **9. Nice-to-haves** | Shrine of Secrets panel, challenge modes, roll history (built December 2026: the last 20 rolls, kept in the browser), perk browser | — |
 
 ## 6. Maintenance runbook (new chapter day)
 1. The daily job opens a PR: "Data 10.4.0: +1 killer, +1 survivor, +6 perks, 3 icons missing".
@@ -508,4 +508,4 @@ The MIT license covers **only the project's own code**. Everything else is kept 
 Required in the footer, README and helper's About screen: *"Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour Interactive. Dead by Daylight and all related names and art are trademarks or copyrights of Behaviour Interactive Inc."* Plus credits to dbd.tricky.lol and deadbydaylight.wiki.gg.
 
 ### Still open
-1. **Microsoft Store executable name**: verify `DeadByDaylight-WinGDK-Shipping.exe` before building process detection.
+1. **Microsoft Store executable name**: verify `DeadByDaylight-WinGDK-Shipping.exe`. The helper ships detecting it anyway (decided December 2026), marked unconfirmed in `apps/helper/src-tauri/src/game.rs`.

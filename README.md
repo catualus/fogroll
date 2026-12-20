@@ -7,8 +7,9 @@ A Dead by Daylight loadout randomizer and streak overlay, for every PC store.
 > Behaviour Interactive Inc. See [NOTICE.md](NOTICE.md).
 
 The design, research and roadmap are in [PLAN.md](PLAN.md). This repository currently holds
-**phase 1, the data pipeline**, and **phases 2 to 4, the randomizer**: a seeded roll engine and
-the web page that uses it, with icons, items, add-ons, offerings and share links.
+**phase 1, the data pipeline**, **phases 2 to 4, the randomizer**: a seeded roll engine and
+the web page that uses it, with icons, items, add-ons, offerings and share links, and the first
+part of **phase 6, the desktop helper** with its in-game streak overlay.
 
 ## Requirements
 
@@ -54,6 +55,39 @@ they keep working when the game data changes.
 writes `apps/web/build/`). It copies `generated/snapshot.json` into the build with a content hash
 in its name, so it needs `pnpm sync` to have run first. Settings are kept in the browser's local
 storage.
+
+## The desktop helper
+
+`apps/helper` is a small Windows app (Tauri) that keeps your win streak and shows it over the
+game in a corner of the screen, with your current character and perks. It never reads, injects
+into or changes Dead by Daylight: it checks the system's list of running programs to see whether
+the game is open, and reads the game's settings file to warn you if it's in exclusive fullscreen,
+where no overlay can show. Switch the game to borderless (windowed fullscreen) to see it.
+
+You record each result yourself; you decide what counts as a win.
+
+| Hotkey     | Does                                   |
+| ---------- | -------------------------------------- |
+| Ctrl+Alt+W | Record a win                           |
+| Ctrl+Alt+L | Record a loss                          |
+| Ctrl+Alt+Z | Undo the last result (or a streak end) |
+| Ctrl+Alt+R | Roll a new loadout                     |
+| Ctrl+Alt+O | Show or hide the overlay               |
+
+Two streak modes: **Classic** keeps one loadout until you roll a new one; **Randomizer** rolls a
+new character and build after every result. Changing mode ends the current streak; your best stays.
+The streak, settings and a copy of the game data are kept
+in `%APPDATA%\dev.catualus.fogroll.helper`. The game data comes from the website
+(`/helper/latest.json` names the current file), so the installer holds none of Behaviour's data
+or art.
+
+To build it you need Rust (stable, MSVC) and WebView2, which Windows 11 has:
+
+```sh
+pnpm --filter @fogroll/web build && pnpm --filter @fogroll/web preview   # local data at :4173
+pnpm --filter @fogroll/helper dev     # the helper, reading the local site
+pnpm --filter @fogroll/helper build   # a release build and installer, reading fogroll.catualus.dev
+```
 
 ## The data sync
 

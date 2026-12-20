@@ -6,6 +6,7 @@
  *   It also carries `icons`: per kind (perks, characters, items, ...), id → file in static/icons/.
  * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run.
  * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
+ * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot.
  *
  * All are gitignored: they hold Behaviour's game data and art.
  *
@@ -23,6 +24,7 @@ const GENERATED = resolve(APP, "../../generated");
 const DATA_DIR = join(APP, "static", "data");
 const META_DIR = join(APP, "src", "lib", "generated");
 const ICON_DIR = join(APP, "static", "icons");
+const HELPER_DIR = join(APP, "static", "helper");
 
 async function readJson(path: string): Promise<unknown> {
   try {
@@ -120,6 +122,11 @@ const meta = {
   sources: iconIndex ? [...manifest.sources, iconIndex.source] : manifest.sources,
 };
 await writeFile(join(META_DIR, "data.json"), `${JSON.stringify(meta, null, 2)}\n`);
+
+// The desktop helper has no build of the site to read the hashed name from, so it asks here
+// first. Served uncached, with CORS (deploy/nginx).
+await mkdir(HELPER_DIR, { recursive: true });
+await writeFile(join(HELPER_DIR, "latest.json"), JSON.stringify(meta));
 
 console.log(
   `Prepared ${file} (game ${manifest.gameVersion}, ${(content.length / 1024).toFixed(0)} KB)`,

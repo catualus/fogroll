@@ -9,3 +9,7 @@ apps/web/.svelte-kit/
 apps/web/build/
 apps/web/static/data/
 apps/web/src/lib/generated/
+apps/web/static/helper/
+apps/helper/dist/
+apps/helper/src-tauri/target/
+apps/helper/src-tauri/gen/

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Fogroll Helper",
+  "version": "0.1.0",
+  "identifier": "dev.catualus.fogroll.helper",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5174",
+    "beforeDevCommand": "pnpm exec vite --port 5174 --strictPort",
+    "beforeBuildCommand": "pnpm exec vite build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Fogroll Helper",
+        "url": "index.html",
+        "width": 960,
+        "height": 780,
+        "minWidth": 680,
+        "minHeight": 560,
+        "backgroundColor": "#0e1316"
+      },
+      {
+        "label": "overlay",
+        "title": "Fogroll overlay",
+        "url": "overlay.html",
+        "width": 360,
+        "height": 176,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://fogroll.catualus.dev; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://fogroll.catualus.dev",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://fogroll.catualus.dev http://localhost:4173; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5174 https://fogroll.catualus.dev http://localhost:4173"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "category": "Utility",
+    "shortDescription": "A streak overlay for Dead by Daylight",
+    "copyright": "Fogroll contributors, MIT license. Not affiliated with Behaviour Interactive.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"]
+  }
+}

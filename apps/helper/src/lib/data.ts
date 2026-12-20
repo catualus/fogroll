@@ -1,0 +1,97 @@
+/**
+ * The game data the helper rolls from: the website's own snapshot, fetched from the site and
+ * kept on disk so the helper still works offline. Nothing of Behaviour's is in the installer.
+ *
+ * The site publishes /helper/latest.json (not cached) naming the current snapshot file, whose
+ * name is its content hash; only a new name means new data.
+ */
+import { createIndex, type EngineIndex } from "@fogroll/engine";
+import type { Snapshot } from "@fogroll/schema";
+import { loadText, saveText } from "./bridge.ts";
+
+/** During development the helper reads a local preview of the site (pnpm --filter web preview). */
+export const SITE = import.meta.env.DEV ? "http://localhost:4173" : "https://fogroll.catualus.dev";
+
+const ICON_KINDS = ["perks", "characters", "items", "addons", "offerings", "powers"] as const;
+export type Icons = Record<(typeof ICON_KINDS)[number], Record<string, string>>;
+
+export interface DataMeta {
+  snapshotFile: string;
+  gameVersion: string;
+  generatedAt: string;
+}
+
+export interface GameData {
+  meta: DataMeta;
+  index: EngineIndex;
+  icons: Icons;
+  /** live: fetched now. cache: the site couldn't be reached, so the saved copy. */
+  source: "live" | "cache";
+}
+
+interface Cache {
+  meta: DataMeta;
+  snapshot: string;
+}
+
+function isMeta(value: unknown): value is DataMeta {
+  const v = value as Partial<DataMeta> | null;
+  return (
+    typeof v?.snapshotFile === "string" &&
+    /^data\/snapshot\.[0-9a-f]+\.json$/.test(v.snapshotFile) &&
+    typeof v.gameVersion === "string" &&
+    typeof v.generatedAt === "string"
+  );
+}
+
+async function readCache(): Promise<Cache | null> {
+  try {
+    const cache = JSON.parse((await loadText("data-cache.json")) ?? "null") as Cache | null;
+    return cache && isMeta(cache.meta) && typeof cache.snapshot === "string" ? cache : null;
+  } catch {
+    return null;
+  }
+}
+
+function build(meta: DataMeta, text: string, source: GameData["source"]): GameData {
+  // Validated when the site was built (prepare-data.ts), so not re-validated here.
+  const { icons, ...snapshot } = JSON.parse(text) as Snapshot & { icons?: Partial<Icons> };
+  return {
+    meta,
+    source,
+    index: createIndex(snapshot),
+    icons: Object.fromEntries(ICON_KINDS.map((kind) => [kind, icons?.[kind] ?? {}])) as Icons,
+  };
+}
+
+async function fetchLive(cache: Cache | null): Promise<GameData> {
+  const response = await fetch(`${SITE}/helper/latest.json`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`The site answered HTTP ${response.status}.`);
+  const meta: unknown = await response.json();
+  if (!isMeta(meta)) throw new Error("The site's data pointer isn't in the expected format.");
+  if (cache?.meta.snapshotFile === meta.snapshotFile) return build(meta, cache.snapshot, "live");
+  const snapshot = await fetch(`${SITE}/${meta.snapshotFile}`);
+  if (!snapshot.ok) throw new Error(`The site answered HTTP ${snapshot.status} for the data.`);
+  const text = await snapshot.text();
+  const data = build(meta, text, "live");
+  await saveText("data-cache.json", JSON.stringify({ meta, snapshot: text } satisfies Cache));
+  return data;
+}
+
+/** Fetches the current data, or falls back to the saved copy when offline. */
+export async function loadGameData(): Promise<GameData> {
+  const cache = await readCache();
+  try {
+    return await fetchLive(cache);
+  } catch (error) {
+    if (cache) return build(cache.meta, cache.snapshot, "cache");
+    throw new Error(
+      `Couldn't download the game data from ${new URL(SITE).host}, and there's no saved copy yet. ` +
+        `Check your connection and try again. (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
+export function iconUrl(file: string | undefined): string | null {
+  return file ? `${SITE}/icons/${file}` : null;
+}
