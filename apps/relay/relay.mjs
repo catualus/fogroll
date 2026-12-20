@@ -1,11 +1,13 @@
 // @ts-check
 /**
- * Fogroll's phone relay. The helper and its phones can't reach each other directly, so both
- * connect out to this: it passes sealed messages between them and remembers nothing else.
+ * Fogroll's relay, for phone control and sync. The helper and its phones can't reach each other
+ * directly, so both connect out to this: it passes sealed messages between them. For sync it
+ * keeps one sealed copy per sync code, so another PC or the website can pick it up later.
  *
- * Everything is end-to-end encrypted by the helper and the phone (packages/remote). The relay
- * sees only a room name derived one way from their shared secret and opaque base64url blobs, so
- * it can't read results or loadouts, or forge an action. It logs no rooms and no addresses.
+ * Everything is end-to-end encrypted by the helper, the phone and the website (packages/remote).
+ * The relay sees only room and slot names derived one way from their shared secrets, and opaque
+ * base64url blobs, so it can't read results, loadouts or rosters, or forge an action. It logs no
+ * rooms, slots or addresses.
  *
  * One file, Node's standard library only, plain JavaScript: it runs on any Node from 20 up, with
  * no install or build on the server. It listens on 127.0.0.1 behind nginx (deploy/relay).
@@ -15,11 +17,29 @@
  *                                                  `peers` events ({"helper":true,"phones":1})
  *   POST /relay/<room>?to=phones|helper         → pass a sealed message on: 202, or 409 when
  *                                                  nobody is there to take it
+ *   GET  /relay/sync/<slot>                     → {"rev":3,"data":"<sealed>"}, or 404
+ *   POST /relay/sync/<slot>?rev=3               → store a new copy over revision 3 (0: a new
+ *                                                  slot): {"rev":4}, or 409 {"rev":5} when
+ *                                                  someone else saved first
+ *   POST /relay/sync/<slot>/delete              → forget it: 204
  *
  * The helper's latest message to the phones is kept while the room is in use (and a while
- * after), so a phone that joins sees the streak straight away.
+ * after), so a phone that joins sees the streak straight away. A sync copy is kept for
+ * LIMITS.syncKeepMs after it was last read or written, in SYNC_DIR (sync is off without it).
  */
+import { randomBytes } from "node:crypto";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const LIMITS = {
@@ -40,16 +60,33 @@ export const LIMITS = {
   keepMs: 15 * 60 * 1000,
   /** A listener this far behind on writes is dropped. */
   backlog: 256 * 1024,
+  /** A sealed sync copy, in bytes. It's compressed before sealing: a full streak is ~20 KB. */
+  syncBody: 64 * 1024,
+  /** Sync slots kept at once. */
+  slots: 5_000,
+  /** New slots one address may make in an hour. */
+  newSlotsPerHour: 20,
+  /** Saves to one slot: a burst, then one every this many ms. */
+  syncBurst: 10,
+  syncEveryMs: 1_000,
+  /** A slot nobody has read or written for this long is deleted. */
+  syncKeepMs: 180 * 24 * 60 * 60 * 1000,
+  /** How often old slots are looked for. */
+  sweepMs: 60 * 60 * 1000,
 };
 
 const ROOM = /^\/relay\/([0-9a-f]{32})(\/events)?$/;
+const SLOT = /^\/relay\/sync\/([0-9a-f]{32})(\/delete)?$/;
 const SEALED = /^[A-Za-z0-9_-]{40,}$/;
 
 /** @typedef {"helper" | "phone"} Role */
 /** @typedef {{ res: import("node:http").ServerResponse, role: Role, address: string }} Listener */
 /** @typedef {{ listeners: Set<Listener>, state: string | null, emptySince: number, tokens: number, refilled: number }} Room */
 
-/** @param {{ limits?: Partial<typeof LIMITS> }} [options] */
+/**
+ * @param {{ limits?: Partial<typeof LIMITS>, syncDir?: string | null }} [options] Sync is on
+ *   only with a `syncDir`.
+ */
 export function createRelay(options = {}) {
   const limits = { ...LIMITS, ...options.limits };
   /** @type {Map<string, Room>} */
@@ -57,6 +94,7 @@ export function createRelay(options = {}) {
   /** @type {Map<string, number>} */
   const perAddress = new Map();
   let connections = 0;
+  const sync = options.syncDir ? createSyncStore(options.syncDir, limits) : null;
 
   const server = createServer((req, res) => {
     try {
@@ -77,7 +115,10 @@ export function createRelay(options = {}) {
     }
   }, limits.heartbeatMs);
   timer.unref();
-  server.on("close", () => clearInterval(timer));
+  server.on("close", () => {
+    clearInterval(timer);
+    sync?.stop();
+  });
 
   /**
    * @param {import("node:http").IncomingMessage} req
@@ -104,6 +145,25 @@ export function createRelay(options = {}) {
       reply(res, 200, "ok");
       return;
     }
+    const slot = SLOT.exec(url.pathname);
+    if (slot?.[1]) {
+      if (!sync) return reply(res, 404, "not found");
+      const name = slot[1];
+      const done = slot[2]
+        ? req.method === "POST"
+          ? sync.remove(res, name)
+          : reply(res, 405, "method not allowed")
+        : req.method === "GET"
+          ? sync.read(res, name)
+          : req.method === "POST"
+            ? sync.write(req, res, name, url.searchParams.get("rev"), addressOf(req))
+            : reply(res, 405, "method not allowed");
+      void Promise.resolve(done).catch(() => {
+        if (!res.headersSent) reply(res, 500, "error");
+        else res.destroy();
+      });
+      return;
+    }
     const match = ROOM.exec(url.pathname);
     if (!match?.[1]) {
       reply(res, 404, "not found");
@@ -124,9 +184,7 @@ export function createRelay(options = {}) {
    */
   function subscribe(req, res, name, as) {
     if (as !== "helper" && as !== "phone") return reply(res, 400, "as must be helper or phone");
-    // Only nginx can reach this port, and it sets X-Real-IP from Cloudflare's header.
-    const real = req.headers["x-real-ip"];
-    const address = (typeof real === "string" && real) || req.socket.remoteAddress || "";
+    const address = addressOf(req);
     let room = rooms.get(name);
     if (connections >= limits.connections || (!room && rooms.size >= limits.rooms)) {
       return reply(res, 503, "busy", { "Retry-After": "30" });
@@ -254,11 +312,214 @@ export function createRelay(options = {}) {
       for (const room of rooms.values()) for (const l of room.listeners) l.res.destroy();
       return new Promise((resolve) => server.close(() => resolve(undefined)));
     },
-    stats: () => ({ rooms: rooms.size, connections }),
+    stats: () => ({ rooms: rooms.size, connections, slots: sync?.stats().slots ?? 0 }),
+    /** Settles once the sync folder is ready (at once without sync). */
+    ready: sync?.ready ?? Promise.resolve(),
   };
 }
 
 const JSON_TYPE = { "Content-Type": "application/json" };
+
+/**
+ * The visitor's address, for the per-address limits. Only nginx can reach this port, and it sets
+ * X-Real-IP from Cloudflare's header.
+ * @param {import("node:http").IncomingMessage} req
+ */
+function addressOf(req) {
+  const real = req.headers["x-real-ip"];
+  return (typeof real === "string" && real) || req.socket.remoteAddress || "";
+}
+
+/**
+ * A request's body as text, at most `limit` bytes; null (with 413 sent) when larger.
+ * @param {import("node:http").IncomingMessage} req
+ * @param {import("node:http").ServerResponse} res
+ * @param {number} limit
+ * @returns {Promise<string | null>}
+ */
+function readBody(req, res, limit) {
+  return new Promise((resolve, reject) => {
+    if (Number(req.headers["content-length"] ?? 0) > limit) {
+      reply(res, 413, "too large", { Connection: "close" });
+      return resolve(null);
+    }
+    /** @type {Buffer[]} */
+    const chunks = [];
+    let size = 0;
+    req.on("data", (/** @type {Buffer} */ chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        if (!res.headersSent) reply(res, 413, "too large", { Connection: "close" });
+        req.destroy();
+        resolve(null);
+      } else chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("latin1").trim()));
+    req.on("error", reject);
+  });
+}
+
+/**
+ * Sync copies, one file per slot: {"rev": n, "data": "<sealed>"}. A file's modification time is
+ * when it was last read or written; ones untouched for `syncKeepMs` are deleted.
+ * @param {string} dir
+ * @param {typeof LIMITS} limits
+ */
+function createSyncStore(dir, limits) {
+  let count = 0;
+  /** Writes and deletes to one slot run one after another. @type {Map<string, Promise<unknown>>} */
+  const queues = new Map();
+  /** @type {Map<string, { tokens: number, refilled: number }>} */
+  const buckets = new Map();
+  /** Slots made in the current hour, by address. @type {Map<string, number>} */
+  const made = new Map();
+  let hour = 0;
+
+  const ready = (async () => {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await sweep();
+  })();
+  const timer = setInterval(() => void sweep().catch(() => {}), limits.sweepMs);
+  timer.unref();
+
+  const file = (/** @type {string} */ slot) => join(dir, `${slot}.json`);
+
+  async function sweep() {
+    const now = Date.now();
+    let kept = 0;
+    for (const name of await readdir(dir)) {
+      const path = join(dir, name);
+      // A temporary file left by a write that never finished.
+      if (name.endsWith(".tmp")) {
+        await unlink(path).catch(() => {});
+        continue;
+      }
+      if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
+      const { mtimeMs } = await stat(path);
+      if (now - mtimeMs > limits.syncKeepMs) await unlink(path).catch(() => {});
+      else kept++;
+    }
+    count = kept;
+    buckets.clear();
+  }
+
+  /** @param {string} slot @returns {Promise<{ rev: number, data: string } | null>} */
+  async function load(slot) {
+    try {
+      const saved = JSON.parse(await readFile(file(slot), "utf8"));
+      return typeof saved?.rev === "number" && typeof saved?.data === "string" ? saved : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Runs `job` after any earlier one for the same slot.
+   * @template T @param {string} slot @param {() => Promise<T>} job @returns {Promise<T>}
+   */
+  function queued(slot, job) {
+    const run = (queues.get(slot) ?? Promise.resolve()).then(job, job);
+    const settled = run.catch(() => {});
+    queues.set(slot, settled);
+    void settled.then(() => {
+      if (queues.get(slot) === settled) queues.delete(slot);
+    });
+    return run;
+  }
+
+  /** A save allowance per slot, like the rooms' messages. @param {string} slot */
+  function take(slot) {
+    const now = Date.now();
+    const b = buckets.get(slot) ?? { tokens: limits.syncBurst, refilled: now };
+    b.tokens = Math.min(limits.syncBurst, b.tokens + (now - b.refilled) / limits.syncEveryMs);
+    b.refilled = now;
+    buckets.set(slot, b);
+    if (b.tokens < 1) return false;
+    b.tokens--;
+    return true;
+  }
+
+  /** @param {string} address */
+  function mayMake(address) {
+    const now = Math.floor(Date.now() / 3_600_000);
+    if (now !== hour) {
+      hour = now;
+      made.clear();
+    }
+    const n = made.get(address) ?? 0;
+    if (n >= limits.newSlotsPerHour) return false;
+    made.set(address, n + 1);
+    return true;
+  }
+
+  return {
+    /** @param {import("node:http").ServerResponse} res @param {string} slot */
+    async read(res, slot) {
+      await ready;
+      const saved = await load(slot);
+      if (!saved) return reply(res, 404, JSON.stringify({ rev: 0 }), JSON_TYPE);
+      // Reading counts as use: a copy someone still opens isn't deleted.
+      const now = new Date();
+      await utimes(file(slot), now, now).catch(() => {});
+      reply(res, 200, JSON.stringify(saved), JSON_TYPE);
+    },
+
+    /**
+     * @param {import("node:http").IncomingMessage} req
+     * @param {import("node:http").ServerResponse} res
+     * @param {string} slot
+     * @param {string | null} revParam
+     * @param {string} address
+     */
+    async write(req, res, slot, revParam, address) {
+      const rev = Number(revParam);
+      if (!revParam || !Number.isInteger(rev) || rev < 0) {
+        req.resume();
+        return reply(res, 400, "rev must be a whole number");
+      }
+      const body = await readBody(req, res, limits.syncBody);
+      if (body === null) return;
+      if (!SEALED.test(body)) return reply(res, 400, "not a sealed message");
+      if (!take(slot)) return reply(res, 429, "slow down", { "Retry-After": "2" });
+      await ready;
+      await queued(slot, async () => {
+        const saved = await load(slot);
+        const current = saved?.rev ?? 0;
+        if (rev !== current) return reply(res, 409, JSON.stringify({ rev: current }), JSON_TYPE);
+        if (!saved) {
+          if (count >= limits.slots) return reply(res, 507, "full", { "Retry-After": "3600" });
+          if (!mayMake(address)) return reply(res, 429, "too many new slots");
+        }
+        const next = { rev: current + 1, data: body };
+        const tmp = join(dir, `${slot}.${randomBytes(6).toString("hex")}.tmp`);
+        await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+        await rename(tmp, file(slot));
+        if (!saved) count++;
+        reply(res, 200, JSON.stringify({ rev: next.rev }), JSON_TYPE);
+      });
+    },
+
+    /** @param {import("node:http").ServerResponse} res @param {string} slot */
+    async remove(res, slot) {
+      await ready;
+      await queued(slot, async () => {
+        try {
+          await unlink(file(slot));
+          count--;
+        } catch {
+          // Already gone.
+        }
+        buckets.delete(slot);
+        res.writeHead(204);
+        res.end();
+      });
+    },
+
+    stats: () => ({ slots: count }),
+    stop: () => clearInterval(timer),
+    ready,
+  };
+}
 
 /** @param {Room | undefined} room */
 function peersOf(room) {
@@ -282,9 +543,10 @@ function reply(res, status, body, headers = {}) {
   res.end(body);
 }
 
-// Run directly (as systemd does): listen on PORT, 127.0.0.1 only.
+// Run directly (as systemd does): listen on PORT, 127.0.0.1 only. Sync copies go in SYNC_DIR.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const relay = createRelay();
+  const relay = createRelay({ syncDir: process.env.SYNC_DIR || null });
+  await relay.ready;
   const port = Number(process.env.PORT ?? 8790);
   await relay.listen(port, process.env.HOST ?? "127.0.0.1");
   console.log(`Fogroll relay listening on port ${port}`);

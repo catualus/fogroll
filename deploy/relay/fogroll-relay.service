@@ -1,18 +1,22 @@
-# Fogroll's phone relay (apps/relay/relay.mjs): passes end-to-end encrypted messages between the
-# desktop helper and phones. nginx proxies /relay/ on fogroll.catualus.dev to it.
+# Fogroll's relay (apps/relay/relay.mjs): passes end-to-end encrypted messages between the
+# desktop helper and phones, and keeps one encrypted copy per sync code. nginx proxies /relay/ on
+# fogroll.catualus.dev to it.
 #
 # Installed at /etc/systemd/system/fogroll-relay.service; the script at
-# /opt/fogroll-relay/relay.mjs (root-owned, read-only to the service). It needs no files, no
-# outbound network and no privileges, so it gets none: a throwaway user, a read-only system,
-# and connections to and from this machine only.
+# /opt/fogroll-relay/relay.mjs (root-owned, read-only to the service). It needs one folder for the
+# sync copies, no outbound network and no privileges, so it gets just that: a throwaway user, a
+# read-only system apart from its state folder, and connections to and from this machine only.
 
 [Unit]
-Description=Fogroll phone relay
+Description=Fogroll relay
 After=network.target
 
 [Service]
 ExecStart=/usr/bin/node /opt/fogroll-relay/relay.mjs
-Environment=PORT=8790 HOST=127.0.0.1 NODE_ENV=production
+Environment=PORT=8790 HOST=127.0.0.1 NODE_ENV=production SYNC_DIR=/var/lib/fogroll-relay
+# /var/lib/fogroll-relay, owned by the throwaway user and kept between runs.
+StateDirectory=fogroll-relay
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=2
 

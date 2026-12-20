@@ -1,16 +1,22 @@
 import {
   deriveKeys,
+  deriveSyncKeys,
   newActionId,
   newSecret,
+  newSyncCode,
   parseAction,
   parseState,
   RelayLink,
   seal,
+  Syncer,
   type Peers,
 } from "@fogroll/remote";
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRelay } from "../relay.mjs";
+import { createRelay, LIMITS } from "../relay.mjs";
 
 let relay: ReturnType<typeof createRelay>;
 let base: string;
@@ -249,5 +255,167 @@ describe("helper and phone through the relay", () => {
 
     helper.close();
     phone.close();
+  });
+});
+
+describe("sync storage", () => {
+  const SLOT = "fedcba9876543210fedcba9876543210";
+  let dir: string;
+  let store: ReturnType<typeof createRelay>;
+  let at: string;
+
+  async function start(limits: Partial<typeof LIMITS> = {}) {
+    await store?.close();
+    store = createRelay({ syncDir: dir, limits });
+    await store.ready;
+    const address = (await store.listen(0)) as AddressInfo;
+    at = `http://127.0.0.1:${address.port}/relay/sync`;
+  }
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "fogroll-sync-"));
+    await start();
+  });
+  afterEach(async () => {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const save = (rev: number | string, body = BLOB, slot = SLOT) =>
+    fetch(`${at}/${slot}?rev=${rev}`, { method: "POST", body });
+
+  it("is off without a folder", async () => {
+    expect((await fetch(`${base}/sync/${SLOT}`)).status).toBe(404);
+  });
+
+  it("stores a copy, hands it back, and counts revisions", async () => {
+    expect((await fetch(`${at}/${SLOT}`)).status).toBe(404);
+    const first = await save(0);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ rev: 1 });
+    expect(await (await save(1, "B".repeat(60))).json()).toEqual({ rev: 2 });
+    expect(await (await fetch(`${at}/${SLOT}`)).json()).toEqual({ rev: 2, data: "B".repeat(60) });
+  });
+
+  it("refuses a save over a revision someone else replaced", async () => {
+    await save(0);
+    await save(1);
+    const stale = await save(1, "C".repeat(60));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ rev: 2 });
+    expect((await save(0)).status).toBe(409);
+    expect(await (await fetch(`${at}/${SLOT}`)).json()).toEqual({ rev: 2, data: BLOB });
+  });
+
+  it("lets only one of two saves at once win", async () => {
+    await save(0);
+    const codes = (await Promise.all([save(1, "D".repeat(60)), save(1, "E".repeat(60))])).map(
+      (r) => r.status,
+    );
+    expect(codes.sort()).toEqual([200, 409]);
+  });
+
+  it("refuses what isn't a sealed copy, or is too large", async () => {
+    expect((await save(0, "<script>")).status).toBe(400);
+    expect((await save("x")).status).toBe(400);
+    expect((await save(-1)).status).toBe(400);
+    expect((await fetch(`${at}/${SLOT}`, { method: "POST", body: BLOB })).status).toBe(400);
+    expect((await save(0, "A".repeat(70_000))).status).toBe(413);
+    expect((await fetch(`${at}/not-a-slot`)).status).toBe(404);
+    expect((await fetch(`${at}/${SLOT}`, { method: "PUT", body: BLOB })).status).toBe(405);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("forgets a copy when asked", async () => {
+    await save(0);
+    expect((await fetch(`${at}/${SLOT}/delete`, { method: "POST" })).status).toBe(204);
+    expect((await fetch(`${at}/${SLOT}`)).status).toBe(404);
+    expect(store.stats().slots).toBe(0);
+    expect((await save(0)).status).toBe(200);
+  });
+
+  it("slows down a slot saved too often", async () => {
+    await start({ syncBurst: 3, syncEveryMs: 60_000 });
+    const codes = [];
+    for (let rev = 0; rev < 5; rev++) codes.push((await save(rev)).status);
+    expect(codes).toEqual([200, 200, 200, 429, 429]);
+  });
+
+  it("caps new slots from one address, and in all", async () => {
+    await start({ newSlotsPerHour: 2 });
+    const slot = (i: number) => SLOT.slice(0, 31) + i;
+    expect((await save(0, BLOB, slot(1))).status).toBe(200);
+    expect((await save(0, BLOB, slot(2))).status).toBe(200);
+    expect((await save(0, BLOB, slot(3))).status).toBe(429);
+    // Saving over an existing slot isn't a new one.
+    expect((await save(1, BLOB, slot(1))).status).toBe(200);
+
+    await start({ slots: 2 });
+    expect((await save(0, BLOB, slot(4))).status).toBe(507);
+  });
+
+  it("deletes copies nobody has used for the keep time, and keeps used ones", async () => {
+    await save(0);
+    await save(0, BLOB, SLOT.slice(0, 31) + "1");
+    const old = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000);
+    await utimes(join(dir, `${SLOT}.json`), old, old);
+    await writeFile(join(dir, `${SLOT}.abc.tmp`), "half-written");
+    await start();
+    expect(await readdir(dir)).toEqual([`${SLOT.slice(0, 31)}1.json`]);
+    expect(store.stats().slots).toBe(1);
+  });
+
+  it("keeps the copy on disk exactly as sent, and nothing about who sent it", async () => {
+    await fetch(`${at}/${SLOT}?rev=0`, {
+      method: "POST",
+      body: BLOB,
+      headers: { "X-Real-IP": "203.0.113.9" },
+    });
+    const saved = await readFile(join(dir, `${SLOT}.json`), "utf8");
+    expect(JSON.parse(saved)).toEqual({ rev: 1, data: BLOB });
+    expect(saved).not.toContain("203.0.113.9");
+  });
+
+  it("carries a streak between two devices, and the relay keeps only a sealed copy", async () => {
+    const code = newSyncCode();
+    const relayUrl = at.replace(/\/sync$/, "");
+    const side = (data: string) => {
+      const d = {
+        data,
+        side: {
+          name: "streak" as const,
+          read: () => d.data,
+          empty: (v: string) => v === "",
+          apply: (v: string) => (d.data = v),
+          merge: () => null,
+        },
+      };
+      return d;
+    };
+    const one = side("the streak: 12 wins");
+    const two = side("");
+    const syncer = (d: ReturnType<typeof side>) =>
+      new Syncer({
+        relay: relayUrl,
+        sides: [d.side],
+        load: async () => null,
+        save: () => {},
+        changed: () => {},
+        everyMs: 3_600_000,
+      });
+    const a = syncer(one);
+    const b = syncer(two);
+    await a.join(code).then((why) => expect(why).toMatch(/Nothing is synced/));
+    await a.create();
+    expect(await b.join(a.code!)).toBeNull();
+    expect(two.data).toBe("the streak: 12 wins");
+
+    const [file] = await readdir(dir);
+    const kept = await readFile(join(dir, file!), "utf8");
+    expect(file).toBe(`${(await deriveSyncKeys(a.code!)).slot}.json`);
+    expect(kept).not.toContain("streak");
+    expect(kept).not.toContain(a.code!.replaceAll("-", ""));
+    a.stop();
+    b.stop();
   });
 });

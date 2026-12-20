@@ -4,24 +4,28 @@
   import { iconUrl, type Icons } from "../data.ts";
   import { chapters, matches, roster } from "../roster.ts";
   import type { Settings } from "../settings.svelte.ts";
+  import type { SiteSync } from "../sync.svelte.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
   import Portrait from "./Portrait.svelte";
+  import SyncPanel from "./SyncPanel.svelte";
   import Tabs from "./Tabs.svelte";
 
   interface Props {
     snapshot: Snapshot;
     icons: Icons;
     settings: Settings;
+    /** Null until the page has started it in the browser. */
+    sync: SiteSync | null;
     onClose: () => void;
   }
 
-  let { snapshot, icons, settings, onClose }: Props = $props();
+  let { snapshot, icons, settings, sync, onClose }: Props = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   let tab = $state("rolling");
   let query = $state("");
 
-  export function open(at?: "rolling" | Role) {
+  export function open(at?: "rolling" | "sync" | Role) {
     if (at) tab = at;
     dialog?.showModal();
   }
@@ -48,6 +52,7 @@
     },
     { id: "killer", label: "Killers", count: `${counts.killer.owned}/${counts.killer.total}` },
     { id: "chapters", label: "Chapters" },
+    { id: "sync", label: "Sync" },
   ]);
 
   function setIndeterminate(value: boolean) {
@@ -237,6 +242,10 @@
               }}
             />
           </div>
+        </div>
+      {:else if tab === "sync"}
+        <div role="tabpanel" id="settings-panel-sync" aria-labelledby="settings-tab-sync">
+          {#if sync}<SyncPanel {sync} />{/if}
         </div>
       {:else}
         <div role="tabpanel" id="settings-panel-chapters" aria-labelledby="settings-tab-chapters">

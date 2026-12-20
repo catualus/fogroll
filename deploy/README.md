@@ -111,10 +111,17 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Until the first deploy, the site answers 404: `current` doesn't exist yet.
 
-**5. The phone relay.** Phone control in the desktop helper goes through a small service,
-[`apps/relay/relay.mjs`](../apps/relay/relay.mjs): one file, Node's standard library only. It only
-passes along messages the helper and phone have already encrypted, and it keeps no logs or files.
-The site deploy doesn't touch it: set it up once, and again only when `relay.mjs` changes.
+**5. The relay.** Phone control and sync go through a small service,
+[`apps/relay/relay.mjs`](../apps/relay/relay.mjs): one file, Node's standard library only. It does
+two jobs:
+
+- for phone control, it passes along messages the helper and phone have already encrypted;
+- for sync, it keeps one encrypted copy per sync code, in the folder `SYNC_DIR` names.
+
+It can't read either, and it keeps no logs. A sync copy is deleted 180 days after any device last
+used it. Without `SYNC_DIR`, sync is off and the relay keeps no files at all.
+
+The site deploy doesn't touch the relay: set it up once, and again only when `relay.mjs` changes.
 
 It runs as the **Fogroll | Relay** server in the Pelican panel, a container with 256 MB and half a
 core. The server uses the Node.js egg with the `nodejs_24` image and "User Uploaded Files" on. Its
@@ -122,12 +129,14 @@ allocation is `172.17.0.1:5004`, the Docker bridge address, which only this mach
 startup command is:
 
 ```sh
-echo "Server started successfully: starting the Fogroll relay"; exec env PORT=${SERVER_PORT} HOST=0.0.0.0 NODE_ENV=production /usr/local/bin/node /home/container/relay.mjs
+echo "Server started successfully: starting the Fogroll relay"; exec env PORT=${SERVER_PORT} HOST=0.0.0.0 NODE_ENV=production SYNC_DIR=/home/container/sync /usr/local/bin/node /home/container/relay.mjs
 ```
 
 The first line is for the panel. The egg counts a server as running once its console prints
 "Server started successfully", and the relay itself doesn't print that. `exec` then hands the
-container over to Node, so the panel's Stop reaches the relay directly.
+container over to Node, so the panel's Stop reaches the relay directly. Sync copies go in the
+server's own `sync` folder, which the 200 MB disk limit caps (the relay keeps at most 5,000 copies
+of up to 64 KiB, about 320 MB at most, so the disk fills before that limit is reached).
 
 The container listens on all of its own interfaces; Docker publishes only that bridge address.
 Other containers on the bridge could reach it too. That's harmless: they could only fake the
@@ -152,11 +161,12 @@ curl -s https://fogroll.catualus.dev/relay/health   # ok
 ```
 
 **Updating it** after a change to `relay.mjs`: pull the new file over the old one and restart the
-server. Connected phones and helpers reconnect by themselves within seconds.
+server. Connected phones and helpers reconnect by themselves within seconds; sync copies stay.
 
 **Without Pelican**, [`relay/fogroll-relay.service`](relay/fogroll-relay.service) runs the same file
-under systemd on `127.0.0.1:8790`. It's locked down: a throwaway user, a read-only system and
-localhost-only networking. It needs Node 20 or later at `/usr/bin/node`. Install `relay.mjs` into
+under systemd on `127.0.0.1:8790`. It's locked down: a throwaway user, a read-only system except
+its own state folder for sync copies (`/var/lib/fogroll-relay`), and localhost-only networking. It
+needs Node 20 or later at `/usr/bin/node`. Install `relay.mjs` into
 `/opt/fogroll-relay/` and the unit into `/etc/systemd/system/`, then run
 `systemctl enable --now fogroll-relay`. Point the vhost's `proxy_pass` at
 `http://127.0.0.1:8790`.

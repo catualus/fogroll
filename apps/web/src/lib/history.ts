@@ -26,6 +26,23 @@ export function remember(
   return [{ code, at }, ...entries.filter((e) => e.code !== code)].slice(0, limit);
 }
 
+/**
+ * Two devices' histories as one, for sync: every loadout from either, each once at its latest
+ * time, newest first, at most `limit`.
+ */
+export function mergeHistories(
+  a: readonly HistoryEntry[],
+  b: readonly HistoryEntry[],
+  limit = HISTORY_LIMIT,
+): HistoryEntry[] {
+  const latest = new Map<string, number>();
+  for (const { code, at } of [...a, ...b]) latest.set(code, Math.max(at, latest.get(code) ?? at));
+  return [...latest]
+    .map(([code, at]) => ({ code, at }))
+    .sort((x, y) => y.at - x.at || (x.code < y.code ? -1 : 1))
+    .slice(0, limit);
+}
+
 interface StoredV1 {
   version: 1;
   entries: HistoryEntry[];

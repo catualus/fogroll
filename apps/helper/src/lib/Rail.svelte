@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Page = "run" | "streak" | "overlay" | "phone" | "hotkeys" | "history";
+  export type Page = "run" | "streak" | "overlay" | "phone" | "sync" | "hotkeys" | "history";
 </script>
 
 <script lang="ts">
@@ -38,6 +38,12 @@
       id: "phone",
       label: "Phone",
       path: "M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3ZM10.5 18h3",
+    },
+    // Two arrows chasing each other round: kept in step.
+    {
+      id: "sync",
+      label: "Sync",
+      path: "M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1M17.5 3.5v3.4h-3.4M6.5 20.5v-3.4h3.4",
     },
     {
       id: "hotkeys",

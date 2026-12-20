@@ -2,11 +2,39 @@ import { describe, expect, it } from "vitest";
 import {
   ago,
   HISTORY_LIMIT,
+  mergeHistories,
   parseHistory,
   remember,
   serializeHistory,
   type HistoryEntry,
 } from "../src/lib/history.ts";
+
+describe("mergeHistories", () => {
+  it("keeps every loadout from both, once, at its latest time, newest first", () => {
+    const here = [
+      { code: "c=b", at: 30 },
+      { code: "c=a", at: 10 },
+    ];
+    const there = [
+      { code: "c=c", at: 20 },
+      { code: "c=a", at: 25 },
+    ];
+    expect(mergeHistories(here, there)).toEqual([
+      { code: "c=b", at: 30 },
+      { code: "c=a", at: 25 },
+      { code: "c=c", at: 20 },
+    ]);
+    expect(mergeHistories(there, here)).toEqual(mergeHistories(here, there));
+  });
+
+  it("keeps at most the limit, dropping the oldest", () => {
+    const many = (from: number) =>
+      Array.from({ length: HISTORY_LIMIT }, (_, i) => ({ code: `c=${from + i}`, at: from + i }));
+    const merged = mergeHistories(many(0), many(100));
+    expect(merged).toHaveLength(HISTORY_LIMIT);
+    expect(merged.at(-1)).toEqual({ code: "c=100", at: 100 });
+  });
+});
 
 describe("remember", () => {
   it("puts the newest loadout first", () => {

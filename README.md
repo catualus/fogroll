@@ -111,6 +111,12 @@ if one is seen by others. The page's Custom CSS can restyle the parts (`.fogroll
 - a table of every character you've played;
 - a filter by mode.
 
+**Sync.** Keep your streak, owned characters, perk pool, filters and roll history the same on
+every PC and browser, without an account. Start syncing on the helper's Sync page, or in the
+website's Settings → Sync. Then enter the 20-character code on your other devices, or open the
+link it gives. Everything is encrypted with the code before it leaves your device, and the server
+can't read it. If your streak changed on two PCs before they synced, the helper asks which to keep.
+
 **From your phone.** Turn on phone control on the Phone page and scan its code: your phone opens
 `fogroll.catualus.dev/remote/`, shows your streak and loadout, and has the same result buttons as
 the helper. It also shows your recent results and stats. No app to install. Both sides encrypt everything with a key from the code, which stays

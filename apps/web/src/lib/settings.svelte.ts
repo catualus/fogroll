@@ -7,6 +7,7 @@ import {
   type ExtraFilters,
   type PerkPool,
   type RoleChoice,
+  type RollPrefs,
   type RollSettings,
 } from "@fogroll/engine";
 
@@ -65,6 +66,25 @@ export class Settings {
   filters = $state.raw<ExtraFilters>({ ...DEFAULT_FILTERS });
   /** False until saved settings are read, so the page never shows a choice it's about to change. */
   ready = $state(false);
+  /** Called after each change is saved; sync listens here. */
+  onSaved: (() => void) | null = null;
+
+  /** Owned characters, perk pool and filters, as sync carries them to other devices. */
+  get prefs(): RollPrefs {
+    return {
+      owned: this.owned === null ? null : [...this.owned],
+      perkPool: this.perkPool,
+      filters: this.filters,
+    };
+  }
+
+  /** Puts synced preferences in place, keeping the side to roll. */
+  applyPrefs(prefs: RollPrefs): void {
+    this.owned = prefs.owned === null ? null : new Set(prefs.owned);
+    this.perkPool = prefs.perkPool;
+    this.filters = { ...prefs.filters };
+    this.save();
+  }
 
   get rollSettings(): RollSettings {
     return {
@@ -105,6 +125,7 @@ export class Settings {
     } catch {
       // Storage full or blocked (private mode): settings just won't persist.
     }
+    this.onSaved?.();
   }
 
   isOwned(characterId: string): boolean {

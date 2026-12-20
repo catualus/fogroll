@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 /// The files the web side may read and write, all in the app's data folder.
-const FILES: [&str; 3] = ["streak.json", "settings.json", "data-cache.json"];
+const FILES: [&str; 4] = ["streak.json", "settings.json", "data-cache.json", "sync.json"];
 
 struct Shared {
     hotkeys: Mutex<hotkeys::Hotkeys>,

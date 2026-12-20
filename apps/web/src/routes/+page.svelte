@@ -21,6 +21,11 @@
       void goto(`/roll/${location.search}`, { replaceState: true });
       return;
     }
+    // A sync link to the front page: the roller is where syncing starts.
+    if (location.hash.startsWith("#sync=")) {
+      void goto(`/roll/${location.hash}`, { replaceState: true });
+      return;
+    }
     siteData().then(
       (loaded) => (data = loaded),
       () => (failed = true),

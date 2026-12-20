@@ -1,0 +1,345 @@
+import { describe, expect, it } from "vitest";
+import {
+  decide,
+  deriveSyncKeys,
+  newSyncCode,
+  openDoc,
+  parseSyncCode,
+  parseSyncSaved,
+  sealDoc,
+  syncLink,
+  syncOnce,
+  Syncer,
+  type SlotStore,
+  type SyncDoc,
+  type SyncPoint,
+  type SyncReport,
+  type SyncSide,
+} from "../src/index.ts";
+
+describe("sync codes", () => {
+  it("are twenty characters in groups of four, each different", () => {
+    const code = newSyncCode();
+    expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){4}[0-9A-HJKMNP-TV-Z]{4}$/);
+    expect(code).not.toBe(newSyncCode());
+    expect(parseSyncCode(code)).toBe(code);
+  });
+
+  it("forgive case, spacing and look-alike letters, and come out of a link", () => {
+    const code = "K7Q2-M9XD-4PH1-R8WT-2CV0";
+    expect(parseSyncCode("k7q2 m9xd 4phl r8wt 2cvo")).toBe(code);
+    expect(parseSyncCode("K7Q2M9XD4PHIR8WT2CV0")).toBe(code);
+    expect(parseSyncCode(syncLink("https://fogroll.catualus.dev", code))).toBe(code);
+    expect(parseSyncCode("https://fogroll.catualus.dev/#sync=K7Q2-M9XD-4PH1-R8WT-2CV0&x")).toBe(
+      code,
+    );
+  });
+
+  it("refuse anything that isn't a whole code", () => {
+    expect(parseSyncCode("K7Q2-M9XD-4PH1-R8WT")).toBeNull();
+    expect(parseSyncCode("K7Q2-M9XD-4PH1-R8WT-2CV0-0")).toBeNull();
+    expect(parseSyncCode("K7Q2-M9XD-4PH1-R8WT-2CVU")).toBeNull();
+    expect(parseSyncCode("")).toBeNull();
+    expect(parseSyncCode("#sync=%E0%A4%A")).toBeNull();
+  });
+
+  it("give the same slot and key however the code was typed, and a different one otherwise", async () => {
+    const a = await deriveSyncKeys("K7Q2-M9XD-4PH1-R8WT-2CV0");
+    const b = await deriveSyncKeys("k7q2m9xd4phlr8wt2cvo");
+    const c = await deriveSyncKeys(newSyncCode());
+    expect(a.slot).toMatch(/^[0-9a-f]{32}$/);
+    expect(a.slot).toBe(b.slot);
+    expect(a.slot).not.toBe(c.slot);
+    const sealed = await sealDoc(a.key, { version: 1, sections: {} });
+    expect(await openDoc(b.key, sealed)).toEqual({ version: 1, sections: {} });
+    expect(await openDoc(c.key, sealed)).toBeUndefined();
+    await expect(deriveSyncKeys("nope")).rejects.toThrow();
+  });
+});
+
+describe("sealed copies", () => {
+  const doc: SyncDoc = {
+    version: 1,
+    sections: {
+      streak: { at: 1, data: JSON.stringify({ log: Array.from({ length: 500 }, (_, i) => i) }) },
+      future: { at: 2, data: "kept for newer devices" },
+    },
+  };
+
+  it("open to exactly what was sealed, compressed on the way", async () => {
+    const { key } = await deriveSyncKeys(newSyncCode());
+    const sealed = await sealDoc(key, doc);
+    expect(sealed).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(sealed.length).toBeLessThan(JSON.stringify(doc).length);
+    expect(await openDoc(key, sealed)).toEqual(doc);
+  });
+
+  it("don't open when changed or cut short", async () => {
+    const { key } = await deriveSyncKeys(newSyncCode());
+    const sealed = await sealDoc(key, doc);
+    const flipped = sealed.slice(0, 30) + (sealed[30] === "A" ? "B" : "A") + sealed.slice(31);
+    expect(await openDoc(key, flipped)).toBeUndefined();
+    expect(await openDoc(key, sealed.slice(0, 20))).toBeUndefined();
+    expect(await openDoc(key, "")).toBeUndefined();
+  });
+});
+
+describe("deciding a section", () => {
+  const here = (digest: string, empty = false) => ({ digest, empty });
+
+  it("sends what only this device has, and leaves an empty one alone", () => {
+    expect(decide(here("a"), null, null)).toBe("send");
+    expect(decide(here("a", true), null, null)).toBe("same");
+  });
+
+  it("takes the copy on a fresh device, and whatever changed only there", () => {
+    expect(decide(here("empty", true), "b", null)).toBe("take");
+    expect(decide(here("a"), "b", "a")).toBe("take");
+  });
+
+  it("sends what changed only here", () => {
+    expect(decide(here("b"), "a", "a")).toBe("send");
+    // Emptied on purpose since they last met: that is a change to send, not a fresh device.
+    expect(decide(here("empty", true), "a", "a")).toBe("send");
+  });
+
+  it("calls it a conflict when both changed, or a device with data meets a copy for the first time", () => {
+    expect(decide(here("b"), "c", "a")).toBe("conflict");
+    expect(decide(here("b"), "c", null)).toBe("conflict");
+    expect(decide(here("c"), "c", "a")).toBe("same");
+  });
+});
+
+/** A copy kept in memory, like the relay's. */
+class MemorySlot implements SlotStore {
+  copy: { rev: number; doc: SyncDoc } | null = null;
+  puts = 0;
+  /** Runs just before the next save lands, to stage another device saving first. */
+  before: (() => void) | null = null;
+
+  async get() {
+    return this.copy && structuredClone(this.copy);
+  }
+  async put(rev: number, doc: SyncDoc) {
+    this.before?.();
+    this.before = null;
+    const current = this.copy?.rev ?? 0;
+    if (rev !== current) return { ok: false as const, rev: current };
+    this.puts++;
+    this.copy = { rev: current + 1, doc: structuredClone(doc) };
+    return { ok: true as const, rev: current + 1 };
+  }
+  async remove() {
+    this.copy = null;
+  }
+}
+
+/** A device with one text section. */
+function device(name: "streak" | "rolls", data: string, merge?: SyncSide["merge"]) {
+  const d: {
+    data: string;
+    point: SyncPoint;
+    side: SyncSide;
+    sync(slot: SlotStore, choices?: object): Promise<SyncReport>;
+  } = {
+    data,
+    point: { rev: 0, base: {} },
+    side: {
+      name,
+      read: () => d.data,
+      empty: (v: string) => v === "",
+      apply: (v: string) => void (d.data = v),
+      merge: merge ?? (() => null),
+    },
+    async sync(slot, choices = {}) {
+      const report = await syncOnce(slot, d.point, [d.side], choices, () => 5);
+      d.point = report.point;
+      return report;
+    },
+  };
+  return d;
+}
+
+describe("syncing", () => {
+  it("carries one device's data to a fresh one, and changes back and forth", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const b = device("streak", "");
+    expect((await a.sync(slot)).sent).toEqual(["streak"]);
+    expect(await b.sync(slot)).toMatchObject({ took: ["streak"], sent: [] });
+    expect(b.data).toBe("A1");
+
+    b.data = "B2";
+    await b.sync(slot);
+    expect((await a.sync(slot)).took).toEqual(["streak"]);
+    expect(a.data).toBe("B2");
+    expect(slot.copy?.doc.sections.streak).toEqual({ at: 5, data: "B2" });
+  });
+
+  it("saves nothing when nothing changed", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    await a.sync(slot);
+    await a.sync(slot);
+    await a.sync(slot);
+    expect(slot.puts).toBe(1);
+  });
+
+  it("holds a section changed on both sides, until the person chooses", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const b = device("streak", "");
+    await a.sync(slot);
+    await b.sync(slot);
+    a.data = "A2";
+    b.data = "B2";
+    await a.sync(slot);
+
+    const held = await b.sync(slot);
+    expect(held.conflicts).toEqual([
+      { name: "streak", local: "B2", remote: { at: 5, data: "A2" } },
+    ]);
+    expect(b.data).toBe("B2");
+    expect(slot.copy?.doc.sections.streak?.data).toBe("A2");
+
+    await b.sync(slot, { streak: "local" });
+    expect(slot.copy?.doc.sections.streak?.data).toBe("B2");
+    await a.sync(slot);
+    expect(a.data).toBe("B2");
+  });
+
+  it("can keep the synced side instead", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const b = device("streak", "B1");
+    await a.sync(slot);
+    expect((await b.sync(slot)).conflicts).toHaveLength(1);
+    await b.sync(slot, { streak: "remote" });
+    expect(b.data).toBe("A1");
+    expect(slot.puts).toBe(1);
+  });
+
+  it("merges where the section can", async () => {
+    const slot = new MemorySlot();
+    const union = (local: string, remote: { data: string }) =>
+      [...new Set([...local, ...remote.data])].sort().join("");
+    const a = device("rolls", "ab", union);
+    const b = device("rolls", "", union);
+    await a.sync(slot);
+    await b.sync(slot);
+    a.data = "abc";
+    b.data = "abd";
+    await a.sync(slot);
+    expect((await b.sync(slot)).conflicts).toEqual([]);
+    expect(b.data).toBe("abcd");
+    await a.sync(slot);
+    expect(a.data).toBe("abcd");
+  });
+
+  it("starts over when another device saves first, without losing either change", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const rolls = device("rolls", "r1");
+    await a.sync(slot);
+    a.data = "A2";
+    slot.before = () => {
+      // Another device's section lands between this one's read and its save.
+      slot.copy = {
+        rev: slot.copy!.rev + 1,
+        doc: { version: 1, sections: { ...slot.copy!.doc.sections, rolls: { at: 9, data: "r1" } } },
+      };
+    };
+    await a.sync(slot);
+    expect(slot.copy?.doc.sections).toEqual({
+      streak: { at: 5, data: "A2" },
+      rolls: { at: 9, data: "r1" },
+    });
+    expect(a.point.rev).toBe(slot.copy?.rev);
+    expect(rolls.data).toBe("r1");
+  });
+
+  it("keeps sections it doesn't use", async () => {
+    const slot = new MemorySlot();
+    slot.copy = { rev: 3, doc: { version: 1, sections: { future: { at: 1, data: "x" } } } };
+    const a = device("streak", "A1");
+    await a.sync(slot);
+    expect(slot.copy.doc.sections.future).toEqual({ at: 1, data: "x" });
+  });
+});
+
+describe("a device's sync", () => {
+  function setup(slot = new MemorySlot(), data = "") {
+    const d = device("streak", data);
+    const store = { text: null as string | null };
+    const syncer = new Syncer({
+      relay: "unused",
+      sides: [d.side],
+      load: async () => store.text,
+      save: (text) => void (store.text = text),
+      changed: () => {},
+      everyMs: 3_600_000,
+      open: () => slot,
+    });
+    return { d, store, syncer, slot };
+  }
+
+  it("makes a code, joins it elsewhere, and remembers both", async () => {
+    const one = setup(undefined, "A1");
+    const code = await one.syncer.create();
+    expect(one.syncer.status.state).toBe("synced");
+    expect(parseSyncSaved(one.store.text)?.code).toBe(code);
+
+    const two = setup(one.slot);
+    expect(await two.syncer.join(code.toLowerCase())).toBeNull();
+    expect(two.d.data).toBe("A1");
+    expect(parseSyncSaved(two.store.text)).toMatchObject({ code, rev: 1 });
+    one.syncer.stop();
+    two.syncer.stop();
+  });
+
+  it("says why it can't join", async () => {
+    const { syncer } = setup();
+    expect(await syncer.join("hello")).toMatch(/isn't a sync code/);
+    expect(await syncer.join(newSyncCode())).toMatch(/Nothing is synced/);
+    expect(syncer.code).toBeNull();
+  });
+
+  it("asks about a conflict and settles it when told", async () => {
+    const one = setup(undefined, "A1");
+    const code = await one.syncer.create();
+    const two = setup(one.slot, "B1");
+    await two.syncer.join(code);
+    expect(two.syncer.conflicts.map((c) => c.name)).toEqual(["streak"]);
+    two.syncer.choose("streak", "remote");
+    await two.syncer.sync();
+    expect(two.syncer.conflicts).toEqual([]);
+    expect(two.d.data).toBe("A1");
+    one.syncer.stop();
+    two.syncer.stop();
+  });
+
+  it("picks the saved code up again on start, and forgets it on leave", async () => {
+    const one = setup(undefined, "A1");
+    const code = await one.syncer.create();
+    one.syncer.stop();
+    const again = setup(one.slot, "A1");
+    again.store.text = one.store.text;
+    await again.syncer.start();
+    expect(again.syncer.code).toBe(code);
+    await again.syncer.forget();
+    expect(again.syncer.code).toBeNull();
+    expect(again.store.text).toBeNull();
+    expect(one.slot.copy).toBeNull();
+  });
+
+  it("reads saved state carefully", () => {
+    expect(parseSyncSaved(null)).toBeNull();
+    expect(parseSyncSaved("{")).toBeNull();
+    expect(parseSyncSaved(JSON.stringify({ code: "bad", rev: 1, base: {} }))).toBeNull();
+    expect(
+      parseSyncSaved(
+        JSON.stringify({ code: "k7q2m9xd4phlr8wt2cvo", rev: 2, base: { streak: "d", x: 1 } }),
+      ),
+    ).toEqual({ code: "K7Q2-M9XD-4PH1-R8WT-2CV0", rev: 2, base: { streak: "d" } });
+  });
+});

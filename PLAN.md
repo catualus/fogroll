@@ -554,9 +554,16 @@ That is a standing service to run, for a benefit most players get from one PC.
 
    The website keeps no results of its own, so its stats are on the phone page.
 2. **History on the phone page.** *Built December 2026.* The helper's state message now carries the last 10 results and the same stats, across all modes, still end to end encrypted and stored nowhere. The character table is capped at 40 and shortened further if the sealed message would near the relay's 16 KiB limit.
-3. **End-to-end encrypted sync, no account.** Built like phone pairing: a sync code (a secret) derives a key and a slot name with `packages/remote`. The server keeps one sealed blob per slot, overwritten on each save and deleted after, say, 90 days unused. It works for every store, and the server holds no readable data and no identity. This is the right tool for moving a streak between PCs, or between the site and the helper.
+3. **End-to-end encrypted sync, no account.** *Built December 2026* (`packages/remote/src/sync.ts`, storage in `apps/relay`). How it works:
+   - A 20-character sync code (100 random bits, Crockford base32) derives a slot name and an AES-GCM key.
+   - The relay keeps one sealed, compressed copy per slot, with a revision number. A save over an older revision is refused, so two devices never overwrite each other unseen.
+   - A copy is deleted 180 days after any device last read or wrote it.
+   - The copy has three sections: the helper's streak, the website's roll preferences (owned characters, perk pool, filters; not the side to roll), and the website's roll history. Each device carries along the sections it doesn't use.
+   - What changed on one side only is taken or sent. A streak changed on both sides is left for the person to choose. Preferences keep the browser in front of you (or the synced copy when joining), and roll histories are combined.
+
+   The helper has a Sync page; the website has a Sync tab in Settings and takes `/roll/#sync=<code>` links. The helper now rolls from the synced preferences.
 4. **Steam sign-in.** Only worth it for something that needs a public, verified identity, such as public leaderboards or shareable profiles. If it comes, it comes on top of 3: the sign-in names the slot instead of a code, and the stored data stays encrypted.
 
-**Recommendation:** 1 and 2 (now built), 3 when someone wants to move between devices, and 4 only if public leaderboards become a goal.
+**Recommendation:** 1 to 3 are built; 4 only if public leaderboards become a goal.
 
 Sources: Steamworks docs for [OpenID sign-in](https://partner.steamgames.com/doc/features/auth), [ISteamUser (CheckAppOwnership)](https://partner.steamgames.com/doc/webapi/ISteamUser), [IPlayerService (GetOwnedGames)](https://partner.steamgames.com/doc/webapi/iplayerservice) and [DLC](https://partner.steamgames.com/doc/store/application/dlc).

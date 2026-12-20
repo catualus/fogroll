@@ -9,6 +9,7 @@
   import PhonePage from "./lib/pages/PhonePage.svelte";
   import RunPage from "./lib/pages/RunPage.svelte";
   import StreakPage from "./lib/pages/StreakPage.svelte";
+  import SyncPage from "./lib/pages/SyncPage.svelte";
   import Rail, { type Page } from "./lib/Rail.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
 
@@ -103,6 +104,23 @@
           </p>
         {/if}
         <UpdateNotice gameRunning={helper.game.running} />
+        {#if helper.sync.conflicts.length > 0 && page !== "sync"}
+          <div
+            class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
+          >
+            <p class="flex-1">
+              Your streak changed here and on another device. Choose which to keep before it syncs
+              again.
+            </p>
+            <button
+              type="button"
+              class="rounded-md border border-rule px-3 py-1 font-display text-base hover:border-quiet hover:bg-lifted"
+              onclick={() => go("sync")}
+            >
+              Choose
+            </button>
+          </div>
+        {/if}
         {#if helper.dataError}
           <div class="mb-5 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
             <p>{helper.dataError}</p>
@@ -124,6 +142,8 @@
           <OverlayPage {helper} />
         {:else if page === "phone"}
           <PhonePage {helper} />
+        {:else if page === "sync"}
+          <SyncPage {helper} />
         {:else if page === "hotkeys"}
           <HotkeysPanel {helper} />
         {:else}

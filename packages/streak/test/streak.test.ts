@@ -310,6 +310,14 @@ describe("parseState", () => {
     expect(parseState(serializeState(state))).toEqual(state);
   });
 
+  it("writes the same text again once read back, as sync compares text", () => {
+    let state = setRules(setLoadout(initialState(), "c=1"), TEAM, 0);
+    state = voidMatch(setMode(play(state, "WWLW"), "ironman", 9), "survivor", 10);
+    state = record(state, { side: "survivor", escapes: 3, hatch: true }, 11)!;
+    const once = serializeState(parseState(serializeState(state)));
+    expect(serializeState(parseState(once))).toBe(once);
+  });
+
   it("starts fresh from missing, broken or unknown data", () => {
     for (const raw of [null, "{oops", "[]", '{"version":3}', "42"]) {
       expect(parseState(raw)).toEqual(initialState());

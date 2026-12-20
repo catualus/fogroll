@@ -1,0 +1,323 @@
+<script lang="ts">
+  import { parseState, summarize, type StreakState } from "@fogroll/streak";
+  import { tick } from "svelte";
+  import type { Helper } from "../helper.svelte.ts";
+
+  let { helper }: { helper: Helper } = $props();
+
+  const sync = $derived(helper.sync);
+  const on = $derived(sync.code !== null);
+  /** The code is hidden until asked for: anyone who has it can read and change your streak. */
+  let shown = $state(false);
+  let input = $state("");
+  let joinError = $state<string | null>(null);
+  let busy = $state(false);
+  let confirming = $state(false);
+  let confirmButton = $state<HTMLButtonElement>();
+
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+  function ago(at: number): string {
+    const minutes = Math.round((at - Date.now()) / 60_000);
+    if (Math.abs(minutes) < 60) return relative.format(minutes, "minute");
+    const hours = Math.round(minutes / 60);
+    if (Math.abs(hours) < 48) return relative.format(hours, "hour");
+    return relative.format(Math.round(hours / 24), "day");
+  }
+
+  const status = $derived.by(() => {
+    const s = sync.status;
+    switch (s.state) {
+      case "off":
+        return { tone: "off", text: "Not syncing." };
+      case "syncing":
+        return { tone: "ready", text: "Syncing…" };
+      case "synced":
+        return sync.conflicts.length > 0
+          ? { tone: "ready", text: "Waiting for you to choose a streak." }
+          : { tone: "good", text: `Synced at ${clock.format(s.at)}.` };
+      default:
+        return { tone: "bad", text: `${s.message} Your data is safe on this PC.` };
+    }
+  });
+
+  /** What a streak amounts to, for choosing between two. */
+  function describe(state: StreakState) {
+    const s = summarize(state);
+    const matches = s.wins + s.losses + s.draws + s.voids;
+    const last = state.log.at(-1)?.at;
+    return {
+      matches,
+      current: s.current,
+      best: s.best,
+      last: last ? ago(last) : null,
+    };
+  }
+
+  const conflict = $derived(sync.conflicts.find((c) => c.name === "streak") ?? null);
+  const sides = $derived(
+    conflict
+      ? {
+          here: describe(parseState(conflict.local)),
+          there: describe(parseState(conflict.remote.data)),
+          saved: ago(conflict.remote.at),
+        }
+      : null,
+  );
+
+  async function start() {
+    busy = true;
+    try {
+      await sync.create();
+      helper.announcement = "Syncing is on. Use the code on your other PCs and on the website.";
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function join(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    try {
+      joinError = await sync.join(input);
+      if (!joinError) {
+        input = "";
+        helper.announcement = "Joined. This PC now syncs with your other devices.";
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function copy(text: string | null, what: string) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      helper.announcement = `Copied the ${what}. Keep it private: it opens your streak.`;
+    } catch {
+      helper.announcement = `Couldn't copy the ${what}.`;
+    }
+  }
+
+  async function ask() {
+    confirming = true;
+    await tick();
+    confirmButton?.focus();
+  }
+
+  async function forget() {
+    confirming = false;
+    shown = false;
+    await sync.forget();
+    helper.announcement = "Deleted the synced copy. This PC no longer syncs.";
+  }
+
+  async function leave() {
+    shown = false;
+    await sync.leave();
+    helper.announcement = "This PC no longer syncs. Your other devices still do.";
+  }
+
+  const button =
+    "rounded-md border border-rule px-3 py-1.5 font-display text-base text-ink transition-[background-color,border-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.97] disabled:opacity-50";
+  const primary =
+    "rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent transition-[background-color,transform] duration-150 ease-out hover:bg-accent-hover active:scale-[0.97] disabled:opacity-50";
+</script>
+
+<div class="space-y-6">
+  <header>
+    <h1 class="font-display text-4xl leading-none font-bold">Sync</h1>
+    <p class="mt-1.5 max-w-prose text-quiet">
+      Keep your streak and roll settings the same on every PC and on the website. There's no
+      account: one sync code links your devices, and everything is encrypted with it before it
+      leaves this PC.
+    </p>
+  </header>
+
+  {#if conflict && sides}
+    <section
+      aria-labelledby="conflict-title"
+      class="max-w-3xl rounded-lg border-l-4 border-accent bg-raised px-5 py-4"
+    >
+      <h2 id="conflict-title" class="font-display text-2xl font-semibold">Which streak to keep?</h2>
+      <p class="mt-1 text-quiet">
+        Your streak changed on this PC and on another device since they last synced. Choose one; the
+        other is replaced everywhere.
+      </p>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        {#each [{ key: "local", title: "This PC", side: sides.here, note: null }, { key: "remote", title: "Synced copy", side: sides.there, note: `Saved ${sides.saved}` }] as const as option (option.key)}
+          <div class="flex flex-col rounded-md border border-rule bg-sunk/60 p-4">
+            <h3 class="font-display text-lg font-semibold">{option.title}</h3>
+            <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
+              <dt class="text-quiet">Matches</dt>
+              <dd class="tabular-nums">{option.side.matches}</dd>
+              <dt class="text-quiet">Current streak</dt>
+              <dd class="tabular-nums">{option.side.current}</dd>
+              <dt class="text-quiet">Best streak</dt>
+              <dd class="tabular-nums">{option.side.best}</dd>
+              <dt class="text-quiet">Last match</dt>
+              <dd>{option.side.last ?? "None yet"}</dd>
+            </dl>
+            <p class="mt-2 mb-3 min-h-4 text-xs text-quiet">{option.note ?? ""}</p>
+            <button
+              type="button"
+              class={[primary, "mt-auto w-full"]}
+              onclick={() => sync.choose("streak", option.key)}
+            >
+              Keep {option.key === "local" ? "this PC's" : "the synced one"}
+            </button>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  <div class="max-w-prose">
+    <p class="flex items-center gap-2 font-display text-base text-quiet" role="status">
+      <span
+        class={[
+          "size-2 shrink-0 rounded-full",
+          status.tone === "good" && "bg-win",
+          status.tone === "ready" && "bg-accent",
+          status.tone === "bad" && "bg-stain",
+          status.tone === "off" && "border border-quiet",
+        ]}
+        aria-hidden="true"
+      ></span>
+      {status.text}
+    </p>
+
+    {#if !on}
+      <div class="mt-5 grid gap-6 sm:grid-cols-2">
+        <section aria-labelledby="new-title">
+          <h2 id="new-title" class="font-display text-xl font-semibold">First device</h2>
+          <p class="mt-1 text-sm text-quiet">
+            Make a code and send this PC's streak to it. Then enter the code on your other devices.
+          </p>
+          <button
+            type="button"
+            class={[primary, "mt-3"]}
+            disabled={busy}
+            onclick={() => void start()}
+          >
+            Start syncing
+          </button>
+        </section>
+        <section aria-labelledby="join-title">
+          <h2 id="join-title" class="font-display text-xl font-semibold">Already syncing</h2>
+          <form class="mt-1" onsubmit={join}>
+            <label for="sync-code" class="text-sm text-quiet">
+              Enter the code from your other device, or paste its link.
+            </label>
+            <div class="mt-2 flex gap-2">
+              <input
+                id="sync-code"
+                bind:value={input}
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
+                aria-invalid={joinError ? "true" : undefined}
+                aria-describedby={joinError ? "join-error" : undefined}
+                class="min-w-0 flex-1 rounded-md border border-rule bg-sunk px-3 py-1.5 font-mono text-base tracking-wider uppercase placeholder:text-quiet/60 focus-visible:border-accent focus-visible:outline-none"
+              />
+              <button type="submit" class={button} disabled={busy || input.trim() === ""}>
+                Join
+              </button>
+            </div>
+            {#if joinError}
+              <p id="join-error" class="mt-2 text-sm text-stain-text">{joinError}</p>
+            {/if}
+          </form>
+        </section>
+      </div>
+    {:else}
+      <div class="mt-5">
+        <h2 class="sr-only">Your sync code</h2>
+        <p
+          class="rounded-md border border-rule bg-sunk px-4 py-3 font-mono text-xl tracking-wider tabular-nums"
+          aria-label={shown ? `Sync code ${sync.code}` : "Sync code, hidden"}
+        >
+          {shown ? sync.code : "••••-••••-••••-••••-••••"}
+        </p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            class={button}
+            aria-pressed={shown}
+            onclick={() => (shown = !shown)}
+          >
+            {shown ? "Hide the code" : "Show the code"}
+          </button>
+          <button type="button" class={button} onclick={() => void copy(sync.code, "sync code")}>
+            Copy the code
+          </button>
+          <button type="button" class={button} onclick={() => void copy(sync.link, "website link")}>
+            Copy the website link
+          </button>
+          <button
+            type="button"
+            class={button}
+            disabled={sync.status.state === "syncing"}
+            onclick={() => void sync.now()}
+          >
+            Sync now
+          </button>
+        </div>
+        <p class="mt-2 text-sm text-quiet">
+          The website link opens Fogroll in a browser already syncing. The code is hidden so it
+          isn't seen on stream.
+        </p>
+
+        <h2 class="mt-7 font-display text-xl font-semibold">What syncs</h2>
+        <ul class="mt-1 list-disc space-y-0.5 pl-5 text-quiet">
+          <li>Your streak, rules, mode and every result.</li>
+          <li>
+            Owned characters, perk pool and filters. Set them on the website; this PC rolls from
+            them{helper.prefs.owned ? ` (${helper.prefs.owned.length} characters owned)` : ""}.
+          </li>
+          <li>The website's roll history.</li>
+        </ul>
+
+        <div class="mt-7 flex flex-wrap gap-2">
+          <button type="button" class={button} onclick={() => void leave()}>
+            Stop syncing on this PC
+          </button>
+          {#if !confirming}
+            <button type="button" class={button} onclick={() => void ask()}>
+              Delete the synced copy
+            </button>
+          {/if}
+        </div>
+        {#if confirming}
+          <div class="mt-3 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
+            <p>
+              Delete the copy from Fogroll's server and stop syncing here? Use this if the code was
+              seen by someone else. Devices still using the code would save it again, so stop
+              syncing on them too, then start again with a new code. Every device keeps its own
+              data.
+            </p>
+            <div class="mt-2 flex gap-2">
+              <button
+                bind:this={confirmButton}
+                type="button"
+                class={primary}
+                onclick={() => void forget()}
+              >
+                Delete the copy
+              </button>
+              <button type="button" class={button} onclick={() => (confirming = false)}>
+                Keep it
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <p class="mt-8 text-sm text-quiet">
+      The server on fogroll.catualus.dev keeps one encrypted copy for each code. It can't read it,
+      and deletes a copy no device has used for 180 days.
+    </p>
+  </div>
+</div>

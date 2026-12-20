@@ -28,4 +28,12 @@ export {
   type RollSettings,
   type Slot,
 } from "./roll.ts";
+export {
+  DEFAULT_PREFS,
+  isDefaultPrefs,
+  parsePrefs,
+  rollSettingsFrom,
+  serializePrefs,
+  type RollPrefs,
+} from "./prefs.ts";
 export { decodeSeed, encodeSeed, isSeed, MAX_SEED, newSeed } from "./rng.ts";

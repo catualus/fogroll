@@ -33,6 +33,7 @@
   import { motion } from "#lib/motion.svelte.ts";
   import { chapterName } from "#lib/roster.ts";
   import { Settings } from "#lib/settings.svelte.ts";
+  import { SiteSync } from "#lib/sync.svelte.ts";
   import { sound } from "#lib/sound.svelte.ts";
 
   type Data =
@@ -76,6 +77,8 @@
   /** Perk slots whose effect text is open. Replaced, never mutated. */
   let openEffects = $state.raw<ReadonlySet<number>>(new Set());
   let settingsPanel: SettingsPanel | undefined = $state();
+  /** Made in the browser only: it reads the address and storage. */
+  let siteSync = $state.raw<SiteSync | null>(null);
   let picker: CharacterPicker | undefined = $state();
   let historyPanel: HistoryPanel | undefined = $state();
 
@@ -237,6 +240,11 @@
   onMount(() => {
     settings.load();
     history.load();
+    const sync = new SiteSync(settings, history);
+    siteSync = sync;
+    void sync.start().then(() => {
+      if (sync.linkError) settingsPanel?.open("sync");
+    });
     siteData().then(
       (loaded) => {
         data = { status: "ready", ...loaded };
@@ -271,6 +279,7 @@
         };
       },
     );
+    return () => sync.stop();
   });
 
   /**
@@ -976,6 +985,7 @@
     snapshot={index.snapshot}
     {icons}
     {settings}
+    sync={siteSync}
     onClose={() => {
       if (!loadout) rollAll();
     }}

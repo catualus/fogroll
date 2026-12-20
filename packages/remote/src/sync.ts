@@ -1,0 +1,561 @@
+/**
+ * Sync between your PCs and browsers, with no account. A sync code (100 random bits, typed or in a
+ * link after the #) gives two things, derived one way: the name of a slot on Fogroll's relay, and
+ * an AES-GCM key the relay never has. Each device keeps its own data and, now and then, meets the
+ * one sealed copy in the slot:
+ *
+ * - what changed only here is sent;
+ * - what changed only in the copy is taken;
+ * - what changed in both since they last met is merged, or, for a streak, left for the person to
+ *   choose.
+ *
+ * The copy is split into sections ("streak", "settings", "rolls"), each one app's own text, so a
+ * device carries along the sections it doesn't use. The relay keeps a revision number with the
+ * copy and refuses a save made over an older one, so two devices never overwrite each other
+ * unseen.
+ */
+import { fromBase64Url, toBase64Url, toHex } from "./crypto.ts";
+
+const text = new TextEncoder();
+const SALT = text.encode("fogroll sync v1");
+/** Bound into every sealed copy, so a phone message can never pass for one, nor one for it. */
+const SEALED_AS = text.encode("sync copy");
+
+/** Crockford's base32: no I, L, O or U, so nothing is misread when it's typed. */
+const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** Twenty characters of five bits each: 100 random bits. */
+const CODE_LENGTH = 20;
+
+/** A new code, in groups of four: "K7Q2-M9XD-4PLH-R8WT-2CVN". */
+export function newSyncCode(): string {
+  // 32 divides 256, so taking the low five bits of each byte keeps every character equally likely.
+  const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
+  return group(Array.from(bytes, (b) => ALPHABET[b & 31]).join(""));
+}
+
+/**
+ * The code in `input` in groups of four, or null if there isn't a whole one. Takes a pasted link
+ * too, and forgives case, spaces, dashes and the letters people type for 0 and 1.
+ */
+export function parseSyncCode(input: string): string | null {
+  const fromLink = /[#&?]sync=([^&\s]+)/.exec(input)?.[1];
+  let value = input;
+  if (fromLink) {
+    try {
+      value = decodeURIComponent(fromLink);
+    } catch {
+      return null;
+    }
+  }
+  const raw = value.toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
+  if (raw.length !== CODE_LENGTH || [...raw].some((c) => !ALPHABET.includes(c))) return null;
+  return group(raw);
+}
+
+function group(raw: string): string {
+  return raw.match(/.{4}/g)!.join("-");
+}
+
+/** The link that opens the website already syncing with `code`. The code stays after the #. */
+export function syncLink(site: string, code: string): string {
+  return `${site}/roll/#sync=${code}`;
+}
+
+export interface SyncKeys {
+  /** The relay slot: 128 bits as hex, derived one way, so it gives nothing of the code away. */
+  slot: string;
+  key: CryptoKey;
+}
+
+export async function deriveSyncKeys(code: string): Promise<SyncKeys> {
+  const canonical = parseSyncCode(code);
+  if (!canonical) throw new Error("Not a Fogroll sync code.");
+  const base = await crypto.subtle.importKey(
+    "raw",
+    text.encode(canonical.replaceAll("-", "")),
+    "HKDF",
+    false,
+    ["deriveBits", "deriveKey"],
+  );
+  const slot = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: SALT, info: text.encode("slot") },
+    base,
+    128,
+  );
+  const key = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: SALT, info: text.encode("seal") },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  return { slot: toHex(new Uint8Array(slot)), key };
+}
+
+export type SectionName = "streak" | "settings" | "rolls";
+
+/** One app's part of the copy: its own text, and when it was saved. */
+export interface Section {
+  at: number;
+  data: string;
+}
+
+export interface SyncDoc {
+  version: 1;
+  /** By name. Names this version doesn't know are kept as they are, for newer devices. */
+  sections: Partial<Record<string, Section>>;
+}
+
+/** Compressed, then sealed with a fresh random nonce, as base64url. */
+export async function sealDoc(key: CryptoKey, doc: SyncDoc): Promise<string> {
+  const packed = await squeeze(text.encode(JSON.stringify(doc)), new CompressionStream("gzip"));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: SEALED_AS },
+    key,
+    packed,
+  );
+  const out = new Uint8Array(iv.length + sealed.byteLength);
+  out.set(iv);
+  out.set(new Uint8Array(sealed), iv.length);
+  return toBase64Url(out);
+}
+
+/** The copy, or undefined if it wasn't sealed with this key or isn't one. */
+export async function openDoc(key: CryptoKey, sealed: string): Promise<SyncDoc | undefined> {
+  try {
+    const bytes = fromBase64Url(sealed);
+    if (bytes.length < 12 + 16) return undefined;
+    const packed = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: SEALED_AS },
+      key,
+      bytes.subarray(12),
+    );
+    const plain = await squeeze(new Uint8Array(packed), new DecompressionStream("gzip"));
+    return parseDoc(JSON.parse(new TextDecoder().decode(plain)));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseDoc(value: unknown): SyncDoc | undefined {
+  const v = value as Partial<SyncDoc> | null;
+  if (v?.version !== 1 || typeof v.sections !== "object" || v.sections === null) return undefined;
+  const sections: Record<string, Section> = {};
+  for (const [name, s] of Object.entries(v.sections)) {
+    if (typeof s?.data === "string" && typeof s.at === "number") {
+      sections[name] = { at: s.at, data: s.data };
+    }
+  }
+  return { version: 1, sections };
+}
+
+async function squeeze(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream) {
+  const stream = new Blob([bytes]).stream().pipeThrough(through);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** SHA-256 of a section's text, as hex: what a device remembers of the last copy it met. */
+export async function digest(data: string): Promise<string> {
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", text.encode(data))));
+}
+
+/** Why a sync didn't happen: no connection, a busy or full relay, or an unreadable copy. */
+export class SyncError extends Error {
+  readonly kind: "offline" | "busy" | "full" | "unreadable";
+
+  constructor(kind: SyncError["kind"], message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/** Where the copy is kept. SyncSlot is the relay; tests use their own. */
+export interface SlotStore {
+  /** The copy and its revision, or null when there's none. */
+  get(): Promise<{ rev: number; doc: SyncDoc } | null>;
+  /** Saves over revision `rev` (0: there's none yet): the new revision, or the one it lost to. */
+  put(rev: number, doc: SyncDoc): Promise<{ ok: true; rev: number } | { ok: false; rev: number }>;
+  remove(): Promise<void>;
+}
+
+/** The copy on Fogroll's relay (apps/relay). */
+export class SyncSlot implements SlotStore {
+  readonly #url: string;
+  readonly #key: CryptoKey;
+
+  constructor(relay: string, keys: SyncKeys) {
+    this.#url = `${relay}/sync/${keys.slot}`;
+    this.#key = keys.key;
+  }
+
+  async get() {
+    const response = await this.#fetch(this.#url);
+    if (response.status === 404) return null;
+    const { rev, data } = (await response.json()) as { rev: number; data: string };
+    const doc = await openDoc(this.#key, data);
+    if (!doc) throw new SyncError("unreadable", "The synced copy can't be read.");
+    return { rev, doc };
+  }
+
+  async put(rev: number, doc: SyncDoc) {
+    const response = await this.#fetch(`${this.#url}?rev=${rev}`, {
+      method: "POST",
+      body: await sealDoc(this.#key, doc),
+    });
+    const saved = (await response.json()) as { rev: number };
+    return response.status === 409
+      ? { ok: false as const, rev: saved.rev }
+      : { ok: true as const, ...saved };
+  }
+
+  async remove() {
+    await this.#fetch(`${this.#url}/delete`, { method: "POST" });
+  }
+
+  async #fetch(url: string, init: RequestInit = {}) {
+    let response: Response;
+    try {
+      response = await fetch(url, { ...init, cache: "no-store" });
+    } catch {
+      throw new SyncError("offline", "Can't reach Fogroll's server.");
+    }
+    if (response.ok || response.status === 404 || response.status === 409) return response;
+    if (response.status === 507) {
+      throw new SyncError("full", "Fogroll's sync storage is full. Try again later.");
+    }
+    throw new SyncError(
+      response.status === 429 ? "busy" : "offline",
+      response.status === 429
+        ? "Syncing too often; trying again shortly."
+        : "Fogroll's server didn't answer.",
+    );
+  }
+}
+
+/** One app's section, as the sync sees it. */
+export interface SyncSide {
+  name: SectionName;
+  /** This device's data now. */
+  read(): string;
+  /** Whether that is nothing worth keeping yet, as on a fresh install: a synced copy replaces it. */
+  empty(data: string): boolean;
+  /** Puts synced data in place here. */
+  apply(data: string): void;
+  /**
+   * Both changed since they last met: the text to keep, or null to ask the person. `first` is true
+   * when this device meets the section for the first time, as when it joins a code: there's no
+   * shared past, only two versions.
+   */
+  merge(local: string, remote: Section, first: boolean): string | null;
+}
+
+/** What a device remembers of the last copy it met. */
+export interface SyncPoint {
+  rev: number;
+  /** Each section's digest at that point. */
+  base: Partial<Record<string, string>>;
+}
+
+/** A section that changed both here and elsewhere, waiting on the person. */
+export interface Conflict {
+  name: SectionName;
+  local: string;
+  remote: Section;
+}
+
+export interface SyncReport {
+  point: SyncPoint;
+  /** Sections this device took from the copy. */
+  took: SectionName[];
+  /** Sections this device saved to it. */
+  sent: SectionName[];
+  conflicts: Conflict[];
+}
+
+export type Decision = "same" | "take" | "send" | "conflict";
+
+/** What to do with one section, from its digest here, in the copy, and when they last met. */
+export function decide(
+  local: { digest: string; empty: boolean },
+  remote: string | null,
+  base: string | null,
+): Decision {
+  if (remote === null) return local.empty ? "same" : "send";
+  if (local.digest === remote) return "same";
+  // A device that has never met this section and has nothing of its own simply takes the copy.
+  if (base === null && local.empty) return "take";
+  const here = local.digest !== base;
+  const there = remote !== base;
+  if (here && there) return "conflict";
+  return here ? "send" : "take";
+}
+
+/** How many times a sync starts over when another device saved first. */
+const ATTEMPTS = 4;
+
+/**
+ * Meets the copy once: takes, sends and merges each side's section, then saves the copy if this
+ * device changed it. `choices` settles conflicts the person has answered.
+ */
+export async function syncOnce(
+  store: SlotStore,
+  point: SyncPoint,
+  sides: readonly SyncSide[],
+  choices: Partial<Record<SectionName, "local" | "remote">> = {},
+  now: () => number = Date.now,
+): Promise<SyncReport> {
+  const base = { ...point.base };
+  const took = new Set<SectionName>();
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const remote = await store.get();
+    const sections = { ...remote?.doc.sections };
+    /** Digests to remember once the save lands; not before, or a lost save would look synced. */
+    const pending: Record<string, string> = {};
+    const sent: SectionName[] = [];
+    const conflicts: Conflict[] = [];
+
+    for (const side of sides) {
+      const local = side.read();
+      const there = sections[side.name] ?? null;
+      const localDigest = await digest(local);
+      const remoteDigest = there ? await digest(there.data) : null;
+      const decision = decide(
+        { digest: localDigest, empty: side.empty(local) },
+        remoteDigest,
+        base[side.name] ?? null,
+      );
+      let keep: string | null;
+      if (decision === "same") {
+        if (remoteDigest !== null) base[side.name] = remoteDigest;
+        continue;
+      } else if (decision === "take") keep = there!.data;
+      else if (decision === "send") keep = local;
+      else {
+        const choice = choices[side.name];
+        keep =
+          choice === "local"
+            ? local
+            : choice === "remote"
+              ? there!.data
+              : side.merge(local, there!, (base[side.name] ?? null) === null);
+        if (keep === null) {
+          conflicts.push({ name: side.name, local, remote: there! });
+          continue;
+        }
+      }
+      const kept = await digest(keep);
+      if (kept !== localDigest) {
+        side.apply(keep);
+        took.add(side.name);
+      }
+      if (kept === remoteDigest) base[side.name] = kept;
+      else {
+        sections[side.name] = { at: now(), data: keep };
+        pending[side.name] = kept;
+        sent.push(side.name);
+      }
+    }
+
+    const rev = remote?.rev ?? 0;
+    if (sent.length === 0) return { point: { rev, base }, took: [...took], sent, conflicts };
+    const saved = await store.put(rev, { version: 1, sections });
+    if (saved.ok) {
+      Object.assign(base, pending);
+      return { point: { rev: saved.rev, base }, took: [...took], sent, conflicts };
+    }
+    // Another device saved first: meet its copy instead.
+  }
+  throw new SyncError("busy", "Another device keeps syncing; trying again shortly.");
+}
+
+export type SyncStatus =
+  | { state: "off" }
+  | { state: "syncing" }
+  | { state: "synced"; at: number }
+  | { state: "failed"; message: string; kind: SyncError["kind"] };
+
+/** What a device keeps about its sync: the code, and the last copy it met. */
+export interface SyncSaved extends SyncPoint {
+  code: string;
+}
+
+export function parseSyncSaved(raw: string | null): SyncSaved | null {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<SyncSaved> | null;
+    const code = typeof v?.code === "string" ? parseSyncCode(v.code) : null;
+    if (!code || typeof v?.rev !== "number" || typeof v.base !== "object" || !v.base) return null;
+    const base: Record<string, string> = {};
+    for (const [name, d] of Object.entries(v.base)) if (typeof d === "string") base[name] = d;
+    return { code, rev: v.rev, base };
+  } catch {
+    return null;
+  }
+}
+
+export interface SyncerOptions {
+  /** The relay's address, as for phone control: `${SITE}/relay`. */
+  relay: string;
+  sides: readonly SyncSide[];
+  load(): Promise<string | null>;
+  save(text: string | null): Promise<void> | void;
+  /** Called whenever the status, the code or the conflicts change. */
+  changed(): void;
+  /** Meets the copy this often while on, to pick up other devices' changes. */
+  everyMs?: number;
+  /** When false, the regular check is skipped (a hidden browser tab). */
+  awake?(): boolean;
+  /** Opens a slot; tests pass their own. */
+  open?(keys: SyncKeys): SlotStore;
+}
+
+/** Keeps one device in sync: its code, regular checks, and the conflicts it's waiting on. */
+export class Syncer {
+  saved: SyncSaved | null = null;
+  status: SyncStatus = { state: "off" };
+  conflicts: Conflict[] = [];
+  readonly #options: SyncerOptions;
+  #store: SlotStore | null = null;
+  #choices: Partial<Record<SectionName, "local" | "remote">> = {};
+  #running: Promise<void> | null = null;
+  #again = false;
+  #soon: ReturnType<typeof setTimeout> | undefined;
+  #timer: ReturnType<typeof setInterval> | undefined;
+
+  constructor(options: SyncerOptions) {
+    this.#options = options;
+  }
+
+  get code(): string | null {
+    return this.saved?.code ?? null;
+  }
+
+  /** Reads the saved code, if any, and starts syncing with it. */
+  async start() {
+    const saved = parseSyncSaved(await this.#options.load());
+    if (saved) await this.#use(saved);
+  }
+
+  stop() {
+    clearTimeout(this.#soon);
+    clearInterval(this.#timer);
+  }
+
+  /** Starts syncing with a new code, sending this device's data. */
+  async create(): Promise<string> {
+    const code = newSyncCode();
+    await this.#use({ code, rev: 0, base: {} });
+    return code;
+  }
+
+  /** Joins an existing code; returns what's wrong, if it can't. */
+  async join(input: string): Promise<string | null> {
+    const code = parseSyncCode(input);
+    if (!code)
+      return "That isn't a sync code. It has 20 letters and numbers, like K7Q2-M9XD-4PLH-R8WT-2CVN.";
+    const store = this.#open(await deriveSyncKeys(code));
+    try {
+      if (!(await store.get()))
+        return "Nothing is synced under that code. Check it, or make a new one.";
+    } catch (error) {
+      return error instanceof SyncError ? error.message : "That code couldn't be checked.";
+    }
+    await this.#use({ code, rev: 0, base: {} }, store);
+    return null;
+  }
+
+  /** Stops syncing this device. The copy stays for the others. */
+  async leave() {
+    this.stop();
+    this.saved = null;
+    this.#store = null;
+    this.conflicts = [];
+    this.#choices = {};
+    this.status = { state: "off" };
+    await this.#options.save(null);
+    this.#options.changed();
+  }
+
+  /** Deletes the copy from the relay, then leaves. Other devices keep their own data. */
+  async forget() {
+    await this.#store?.remove().catch(() => {});
+    await this.leave();
+  }
+
+  /** Settles a conflict: keep this device's section or the synced one. */
+  choose(name: SectionName, keep: "local" | "remote") {
+    this.#choices[name] = keep;
+    void this.sync();
+  }
+
+  /** Syncs a moment after local changes stop coming. */
+  soon(delayMs = 2_000) {
+    if (!this.saved) return;
+    clearTimeout(this.#soon);
+    this.#soon = setTimeout(() => void this.sync(), delayMs);
+  }
+
+  /** Meets the copy now. One sync runs at a time; a call during one runs once more after it. */
+  sync(): Promise<void> {
+    if (this.#running) {
+      this.#again = true;
+      return this.#running;
+    }
+    this.#running = this.#run().finally(() => {
+      this.#running = null;
+      if (this.#again) {
+        this.#again = false;
+        void this.sync();
+      }
+    });
+    return this.#running;
+  }
+
+  async #run() {
+    const saved = this.saved;
+    const store = this.#store;
+    if (!saved || !store) return;
+    this.status = { state: "syncing" };
+    this.#options.changed();
+    try {
+      const choices = this.#choices;
+      const report = await syncOnce(store, saved, this.#options.sides, choices);
+      // Left or switched codes meanwhile: this result is for a code no longer in use.
+      if (this.saved !== saved) return;
+      for (const name of Object.keys(choices) as SectionName[]) {
+        if (!report.conflicts.some((c) => c.name === name)) delete this.#choices[name];
+      }
+      this.saved = { code: saved.code, ...report.point };
+      this.conflicts = report.conflicts;
+      this.status = { state: "synced", at: Date.now() };
+      await this.#options.save(JSON.stringify(this.saved));
+    } catch (error) {
+      if (this.saved !== saved) return;
+      this.status =
+        error instanceof SyncError
+          ? { state: "failed", kind: error.kind, message: error.message }
+          : { state: "failed", kind: "offline", message: "Syncing failed." };
+    } finally {
+      this.#options.changed();
+    }
+  }
+
+  #open(keys: SyncKeys): SlotStore {
+    return this.#options.open?.(keys) ?? new SyncSlot(this.#options.relay, keys);
+  }
+
+  async #use(saved: SyncSaved, store?: SlotStore) {
+    this.stop();
+    this.saved = saved;
+    this.conflicts = [];
+    this.#choices = {};
+    this.#store = store ?? this.#open(await deriveSyncKeys(saved.code));
+    await this.#options.save(JSON.stringify(saved));
+    this.#options.changed();
+    const every = this.#options.everyMs ?? 60_000;
+    this.#timer = setInterval(() => {
+      if (this.#options.awake?.() ?? true) void this.sync();
+    }, every);
+    await this.sync();
+  }
+}

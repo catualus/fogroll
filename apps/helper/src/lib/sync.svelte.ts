@@ -1,0 +1,84 @@
+/**
+ * Sync for the helper: its streak, and the roll preferences set on the website, kept in step with
+ * other PCs and browsers through one sync code (packages/remote/src/sync.ts). The helper carries
+ * the website's roll history along without using it.
+ */
+import { isDefaultPrefs, parsePrefs, serializePrefs } from "@fogroll/engine";
+import {
+  Syncer,
+  syncLink,
+  type Conflict,
+  type SectionName,
+  type SyncSide,
+  type SyncStatus,
+} from "@fogroll/remote";
+import { parseState, serializeState, type StreakState } from "@fogroll/streak";
+import { loadText, saveText } from "./bridge.ts";
+import { SITE } from "./data.ts";
+import type { Helper } from "./helper.svelte.ts";
+
+/**
+ * A streak as synced text. Read back and written again first, so the text is the same however
+ * the state was built: otherwise two devices would keep resending one streak with its fields in a
+ * different order.
+ */
+export const streakText = (state: StreakState) => serializeState(parseState(serializeState(state)));
+
+/** No matches at all: a fresh install, which a synced streak simply replaces. */
+export function isEmptyStreak(state: StreakState): boolean {
+  const c = state.carry;
+  return state.log.length === 0 && c.best === 0 && c.run === 0 && c.lost === 0;
+}
+
+export class HelperSync {
+  code = $state<string | null>(null);
+  status = $state.raw<SyncStatus>({ state: "off" });
+  conflicts = $state.raw<Conflict[]>([]);
+  readonly #syncer: Syncer;
+
+  constructor(helper: Helper) {
+    const streak: SyncSide = {
+      name: "streak",
+      read: () => streakText(helper.streak),
+      empty: (text) => isEmptyStreak(parseState(text)),
+      apply: (text) => helper.replaceStreak(parseState(text)),
+      // Two different streaks can't be merged sensibly: the person chooses.
+      merge: () => null,
+    };
+    const settings: SyncSide = {
+      name: "settings",
+      read: () => serializePrefs(helper.prefs),
+      empty: (text) => isDefaultPrefs(parsePrefs(text)),
+      apply: (text) => helper.setPrefs(parsePrefs(text)),
+      // The helper can't change them, so a difference here is always the website's change.
+      merge: (_local, remote) => remote.data,
+    };
+    this.#syncer = new Syncer({
+      relay: `${SITE}/relay`,
+      sides: [streak, settings],
+      load: () => loadText("sync.json"),
+      // Leaving deletes nothing on disk: an empty file reads as "not syncing".
+      save: (text) => saveText("sync.json", text ?? ""),
+      changed: () => {
+        this.code = this.#syncer.code;
+        this.status = this.#syncer.status;
+        this.conflicts = this.#syncer.conflicts;
+      },
+    });
+  }
+
+  /** The link that opens the website syncing with this code. */
+  get link(): string | null {
+    return this.code ? syncLink(SITE, this.code) : null;
+  }
+
+  start = () => this.#syncer.start();
+  stop = () => this.#syncer.stop();
+  create = () => this.#syncer.create();
+  join = (input: string) => this.#syncer.join(input);
+  leave = () => this.#syncer.leave();
+  forget = () => this.#syncer.forget();
+  now = () => this.#syncer.sync();
+  soon = () => this.#syncer.soon();
+  choose = (name: SectionName, keep: "local" | "remote") => this.#syncer.choose(name, keep);
+}

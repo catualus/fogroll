@@ -3,13 +3,18 @@
  * sends it, so there's one source of truth, saved to disk after every change.
  */
 import {
+  DEFAULT_PREFS,
   decodeLoadout,
   describeRollError,
   encodeLoadout,
   newSeed,
+  parsePrefs,
   roll,
+  rollSettingsFrom,
+  serializePrefs,
   type Locks,
   type RoleChoice,
+  type RollPrefs,
 } from "@fogroll/engine";
 import type { Character, Perk, Rarity, Role } from "@fogroll/schema";
 import {
@@ -58,6 +63,7 @@ import {
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Phone } from "./phone.svelte.ts";
+import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadGameData, type GameData } from "./data.ts";
 import type { OverlayView } from "./view.ts";
 
@@ -81,6 +87,17 @@ interface SettingsV1 {
   overlay: OverlaySettings;
   /** Added with phone control; missing in older files. */
   phone?: PhoneSettings;
+  /** Added with sync: the roll preferences last synced from the website (serializePrefs). */
+  prefs?: string;
+}
+
+function parseSavedPrefs(raw: string | null): RollPrefs {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<SettingsV1> | null;
+    return parsePrefs(v?.version === 1 && typeof v.prefs === "string" ? v.prefs : null);
+  } catch {
+    return parsePrefs(null);
+  }
 }
 
 function parsePhoneSettings(raw: string | null): PhoneSettings {
@@ -186,6 +203,13 @@ export class Helper {
   phoneSettings = $state.raw<PhoneSettings>({ enabled: false, secret: null });
   /** The connection to paired phones, through the relay. */
   phone = new Phone(this);
+  /**
+   * Owned characters, perk pool and filters. Set on the website and synced here (the helper has
+   * no roster of its own to edit); the defaults roll from everything.
+   */
+  prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
+  /** Sync with the website and other PCs (see sync.svelte.ts). */
+  sync = new HelperSync(this);
   data = $state.raw<GameData | null>(null);
   dataError = $state<string | null>(null);
   game = $state.raw<GameStatus>({ running: false, store: null, fullscreenMode: null });
@@ -295,7 +319,9 @@ export class Helper {
     this.streak = parseState(streak);
     this.overlay = parseSettings(settings);
     this.phoneSettings = parsePhoneSettings(settings);
+    this.prefs = parseSavedPrefs(settings);
     if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
+    if (!this.#stopped) void this.sync.start();
     this.game = game;
     this.hotkeys = hotkeys;
     this.#listeners.push(
@@ -348,6 +374,7 @@ export class Helper {
     this.#stopped = true;
     for (const unlisten of this.#listeners.splice(0)) unlisten();
     this.phone.close();
+    this.sync.stop();
   }
 
   async reloadData() {
@@ -428,6 +455,19 @@ export class Helper {
     if (next === this.streak) return;
     this.streak = next;
     void saveText("streak.json", serializeState(next));
+    this.sync.soon();
+  }
+
+  /** Puts a synced streak in place of this PC's. */
+  replaceStreak(next: StreakState) {
+    this.#setStreak(next);
+    this.announcement = "Your streak was updated from another device.";
+  }
+
+  /** Puts synced roll preferences in place. */
+  setPrefs(next: RollPrefs) {
+    this.prefs = next;
+    this.#saveSettings();
   }
 
   /** The last settings write; each waits for the one before, so a slider's writes land in order. */
@@ -449,6 +489,7 @@ export class Helper {
       version: 1,
       overlay: this.overlay,
       phone: this.phoneSettings,
+      prefs: serializePrefs(this.prefs),
     } satisfies SettingsV1);
     this.#settingsSaved = this.#settingsSaved
       .catch(() => {})
@@ -458,12 +499,7 @@ export class Helper {
   #roll(role: RoleChoice, locks: Locks = {}): boolean {
     const data = this.data;
     if (!data) return false;
-    const result = roll(
-      data.index,
-      { role, ownedCharacterIds: null, perkPool: "all" },
-      newSeed(),
-      locks,
-    );
+    const result = roll(data.index, rollSettingsFrom(this.prefs, role), newSeed(), locks);
     if (!result.ok) {
       this.problem = describeRollError(result.error);
       return false;

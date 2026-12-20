@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { OverlayView } from "./view.ts";
 
-export type HelperFile = "streak.json" | "settings.json" | "data-cache.json";
+export type HelperFile = "streak.json" | "settings.json" | "data-cache.json" | "sync.json";
 
 export type HotkeyAction =
   "win" | "loss" | `count-${0 | 1 | 2 | 3 | 4}` | "hatch" | "void" | "undo" | "reroll" | "overlay";

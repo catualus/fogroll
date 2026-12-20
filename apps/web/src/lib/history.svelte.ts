@@ -6,6 +6,8 @@ const STORAGE_KEY = "fogroll:history";
 export class RollHistory {
   /** Newest first. Replaced, never mutated. */
   entries = $state.raw<HistoryEntry[]>([]);
+  /** Called after each change is saved; sync listens here. */
+  onSaved: (() => void) | null = null;
 
   load() {
     try {
@@ -26,11 +28,18 @@ export class RollHistory {
     this.#save();
   }
 
+  /** Puts a synced history in place. */
+  replace(entries: HistoryEntry[]) {
+    this.entries = entries;
+    this.#save();
+  }
+
   #save() {
     try {
       localStorage.setItem(STORAGE_KEY, serializeHistory(this.entries));
     } catch {
       // Private mode or full storage: keep it for this visit.
     }
+    this.onSaved?.();
   }
 }
