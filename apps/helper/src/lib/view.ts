@@ -15,6 +15,8 @@ export interface OverlayView {
   ironman: { beaten: number; total: number } | null;
   character: { name: string; role: "survivor" | "killer"; portrait: string | null } | null;
   perks: { name: string; icon: string | null }[];
+  /** The challenge the loadout was rolled under, e.g. "Themed: Tracking"; null without one. */
+  challenge: string | null;
   /** The last few results, newest first. */
   recent: Result[];
   /** The latest result, to animate; `id` changes each time one is recorded or changed. */

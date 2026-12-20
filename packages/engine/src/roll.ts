@@ -599,7 +599,7 @@ export function categoryLabel(category: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-/** A short name for what a challenge came to, e.g. "Themed: Tracking" or "2 perks". */
+/** A short name for what a challenge came to, e.g. "Themed: Tracking" or "Fewer perks: 2". */
 export function challengeLabel(rolled: RolledChallenge): string {
   switch (rolled.kind) {
     case "themed":
@@ -609,8 +609,6 @@ export function challengeLabel(rolled: RolledChallenge): string {
     case "general":
       return "General perks only";
     case "fewer":
-      return rolled.count === 0
-        ? "No perks"
-        : `${rolled.count} perk${rolled.count === 1 ? "" : "s"}`;
+      return rolled.count === 0 ? "No perks" : `Fewer perks: ${rolled.count}`;
   }
 }

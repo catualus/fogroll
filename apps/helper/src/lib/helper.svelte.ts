@@ -265,6 +265,7 @@ export class Helper {
         name: perk.name,
         icon: iconUrl(icons?.perks[perk.id]),
       })),
+      challenge: shown?.challenge ?? null,
       recent: recentMatches(this.streak, 6).map((m) => m.result),
       last: this.#lastResult,
       opacity: this.overlay.opacity,

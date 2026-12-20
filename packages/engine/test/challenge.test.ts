@@ -163,7 +163,7 @@ describe("challenges", () => {
   it("have short labels", () => {
     expect(challengeLabel({ kind: "themed", category: "tracking" })).toBe("Themed: Tracking");
     expect(challengeLabel({ kind: "fewer", count: 0 })).toBe("No perks");
-    expect(challengeLabel({ kind: "fewer", count: 1 })).toBe("1 perk");
+    expect(challengeLabel({ kind: "fewer", count: 1 })).toBe("Fewer perks: 1");
     expect(challengeLabel({ kind: "general" })).toBe("General perks only");
   });
 });

@@ -27,6 +27,11 @@
         <span class="block truncate font-display text-sm leading-tight text-quiet">
           Win: {view.rule}
         </span>
+        {#if view.challenge}
+          <span class="block truncate font-display text-xs leading-tight text-accent">
+            {view.challenge}
+          </span>
+        {/if}
       </span>
     </div>
     <div class="flex gap-1.5">

@@ -254,6 +254,12 @@
                 <span class="block truncate font-display text-sm leading-tight text-quiet">
                   Win: {view.rule}
                 </span>
+                {#if view.challenge}
+                  <span class="block truncate font-display text-sm leading-tight text-accent">
+                    <span class="sr-only">Challenge:</span>
+                    {view.challenge}
+                  </span>
+                {/if}
               </span>
             </div>
             <ul class="flex gap-1" aria-label="Perks">

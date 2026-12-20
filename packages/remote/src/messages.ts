@@ -45,6 +45,8 @@ export interface RemoteView {
   ironman: { beaten: number; total: number } | null;
   character: { name: string; role: "survivor" | "killer"; portrait: string | null } | null;
   perks: { name: string; icon: string | null }[];
+  /** The challenge the loadout was rolled under; missing from helpers older than this. */
+  challenge?: string | null;
   recent: Result[];
   last: { result: Result; id: number } | null;
 }

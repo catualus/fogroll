@@ -62,7 +62,8 @@ they keep working when the game data changes. A loadout rolled under a challenge
 character's own three perks, the fourth slot empty), **general perks only**, or **fewer perks**
 (none to three). The theme or count is drawn with each roll and kept when you re-roll one slot.
 The challenge syncs with the other settings, so the desktop helper's rolls follow it too, and it's
-shown with the loadout.
+shown with the loadout: on the site, in the helper, on the in-game overlay, in the OBS sources and
+on the phone page.
 
 **Perks.** `/perks/` lists every survivor and killer perk with its effect. You can search by name,
 owner or effect, and show only the perks you can equip, your banned ones, or one type. Ban a perk
