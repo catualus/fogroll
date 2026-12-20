@@ -154,6 +154,13 @@ export class Settings {
     this.save();
   }
 
+  /** Owns exactly these characters and no others. */
+  setOwnedExactly(ids: Iterable<string>, allIds: readonly string[]): void {
+    const next = new Set(ids);
+    this.owned = allIds.every((id) => next.has(id)) ? null : next;
+    this.save();
+  }
+
   setRole(role: RoleChoice): void {
     this.role = role;
     this.save();

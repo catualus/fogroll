@@ -552,7 +552,7 @@ The question: would an optional Steam sign-in make things easier, with synced hi
 
 That makes it a faster start for Steam players, not a replacement for ticking.
 
-So the roster screen stays as it is: tick what you own, with "select by DLC" as the shortcut, and perhaps the Steam paste as a second shortcut.
+So the roster screen stays as it is: tick what you own, with "select by DLC" as the shortcut, and the Steam paste as a second shortcut. *The paste is built (December 2026, `apps/web/src/lib/steam.ts`), in Settings → Chapters.* It reads `rgOwnedApps` from the pasted page and matches it against each chapter's `steamAppId` from the game data (48 of the 50 chapters with characters have one). Applying it owns the base game and the chapters on the account, unticks the other Steam chapters, and leaves chapters with no Steam id as they were. It warns when the list is empty (not signed in) or doesn't include Dead by Daylight itself.
 
 **Other stores.** Epic and Microsoft Store players would get nothing from Steam sign-in. Epic's own sign-in needs a registered Epic product and brings the same server work. That splits the community, against the scope in §1.
 

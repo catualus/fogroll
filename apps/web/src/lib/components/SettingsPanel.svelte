@@ -2,8 +2,10 @@
   import type { ExtraFilters, PerkPool } from "@fogroll/engine";
   import type { Role, Snapshot } from "@fogroll/schema";
   import { iconUrl, type Icons } from "../data.ts";
+  import { tick } from "svelte";
   import { chapters, matches, roster } from "../roster.ts";
   import type { Settings } from "../settings.svelte.ts";
+  import { ownedFromSteam, STEAM_OWNED_URL, steamOwnedApps, steamOwnership } from "../steam.ts";
   import type { SiteSync } from "../sync.svelte.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
   import Portrait from "./Portrait.svelte";
@@ -87,6 +89,35 @@
       hint: "Leave out offerings that are no longer in the game.",
     },
   ];
+
+  // Filling in owned chapters from a paste of Steam's owned-apps page (see steam.ts).
+  let steamOpen = $state(false);
+  let steamText = $state("");
+  /** What the last fill-in did, until the box is opened again. */
+  let steamDone = $state("");
+  let steamToggle: HTMLButtonElement | undefined = $state();
+  const steamApps = $derived(steamText.trim() ? steamOwnedApps(steamText) : undefined);
+  const steamResult = $derived(
+    steamApps && steamApps.size > 0 ? steamOwnership(snapshot, chapterList, steamApps) : null,
+  );
+  const chaptersWord = (n: number) => `${n} ${n === 1 ? "chapter" : "chapters"}`;
+
+  function toggleSteam() {
+    steamOpen = !steamOpen;
+    steamText = "";
+    steamDone = "";
+  }
+
+  function applySteam() {
+    if (!steamResult) return;
+    const ids = ownedFromSteam(chapterList, steamResult, (id) => settings.isOwned(id));
+    settings.setOwnedExactly(ids, allIds);
+    steamDone = `Done: you own the base game and ${chaptersWord(steamResult.owned.length)} from Steam.`;
+    steamText = "";
+    steamOpen = false;
+    // The button that was pressed is gone; put focus back where the box opened.
+    void tick().then(() => steamToggle?.focus());
+  }
 
   const smallButton =
     "rounded-md border border-rule px-2.5 py-1 font-display text-base text-quiet transition-colors hover:border-quiet hover:text-ink";
@@ -281,6 +312,110 @@
               </button>
             </div>
           </div>
+
+          <section aria-labelledby="steam-title" class="mt-4 rounded-lg border border-rule p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="steam-title" class="font-display text-xl font-semibold">On Steam?</h3>
+              <button
+                bind:this={steamToggle}
+                type="button"
+                class={smallButton}
+                aria-expanded={steamOpen}
+                aria-controls={steamOpen ? "steam-fill" : undefined}
+                onclick={toggleSteam}
+              >
+                {steamOpen ? "Close" : "Fill in from Steam"}
+              </button>
+            </div>
+            {#if !steamOpen}
+              <p class="mt-1 text-sm text-quiet">
+                Tick every chapter you bought on Steam in one go, from a page Steam already has for
+                you.
+              </p>
+            {/if}
+            <p class={["text-sm text-ink", steamDone && "mt-1"]} role="status">{steamDone}</p>
+            {#if steamOpen}
+              <div id="steam-fill">
+                <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm">
+                  <li>
+                    Open
+                    <a
+                      href={STEAM_OWNED_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-accent underline underline-offset-2"
+                    >
+                      Steam's list of what you own
+                    </a>
+                    in this browser, signed in to the Steam store. It's a page of plain text.
+                  </li>
+                  <li>Select all of it and copy it (Ctrl+A, then Ctrl+C).</li>
+                  <li>Paste it below.</li>
+                </ol>
+                <label for="steam-paste" class="mt-3 block text-sm text-quiet">
+                  Steam's list
+                </label>
+                <textarea
+                  id="steam-paste"
+                  bind:value={steamText}
+                  rows="3"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-describedby="steam-privacy"
+                  class="mt-1 block w-full resize-y rounded-md border border-rule bg-raised px-3 py-2 font-mono text-xs text-ink"
+                ></textarea>
+                <p id="steam-privacy" class="mt-1 text-xs text-quiet">
+                  Only the game and DLC numbers in it are read. It isn't kept or sent anywhere.
+                </p>
+
+                {#if steamApps === null}
+                  <p class="mt-3 text-sm text-stain-text" role="alert">
+                    That isn't Steam's list. Copy the whole page from the link above.
+                  </p>
+                {:else if steamApps && !steamResult}
+                  <p class="mt-3 text-sm text-stain-text" role="alert">
+                    Steam's list is empty, which means the page didn't know who you are. Sign in to
+                    the Steam store in this browser, then open the link again.
+                  </p>
+                {:else if steamResult}
+                  {@const r = steamResult}
+                  <div class="mt-3 rounded-md bg-raised px-3 py-2.5 text-sm" role="status">
+                    <p class="font-display text-lg text-ink">
+                      Steam lists {r.owned.length} of {r.owned.length + r.missing.length} chapters as
+                      yours.
+                    </p>
+                    <p class="mt-1 text-quiet">
+                      Using it owns the base game and those chapters, and unticks the other {chaptersWord(
+                        r.missing.length,
+                      )}.
+                      {#if r.unknown.length}
+                        Steam doesn't sell {r.unknown.map((c) => c.name).join(" or ")}, so {r
+                          .unknown.length === 1
+                          ? "it stays"
+                          : "they stay"} as before.
+                      {/if}
+                      Characters bought in the game with shards or Auric Cells aren't on Steam's list:
+                      tick those afterwards.
+                    </p>
+                    {#if !r.ownsGame}
+                      <p class="mt-1 text-quiet">
+                        Dead by Daylight itself isn't on this Steam account, so this may be someone
+                        else's list.
+                      </p>
+                    {/if}
+                    <button
+                      type="button"
+                      class="mt-3 rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent transition-transform duration-150 ease-out hover:bg-accent-hover active:scale-[0.97]"
+                      onclick={applySteam}
+                    >
+                      Use Steam's list
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          </section>
+
           <ul class="mt-3">
             {#each chapterList as chapter (chapter.id)}
               {const ids = $derived(chapter.characters.map((c) => c.id))}

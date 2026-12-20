@@ -33,7 +33,10 @@ killer's power, two add-ons that fit it, and an offering. It is pure and seeded,
 and settings always give the same loadout. It respects:
 
 - **Owned characters.** Only characters you own are rolled, and with "Only perks you can equip"
-  only their perks plus the general perks.
+  only their perks plus the general perks. On Steam, Settings → Chapters can tick every chapter
+  you bought there in one go: open Steam's list of what you own (signed in to the Steam store),
+  copy the page and paste it in. Only the app numbers in it are read, and nothing is kept or sent.
+  Characters bought in the game with shards or Auric Cells aren't on Steam's list.
 - **Banned perks.** A banned perk is never rolled, unless you lock it yourself.
 - **Locks.** A locked slot keeps its value when you roll the rest. A lock that no longer fits your
   settings (another role, a character you unticked) is rolled again and reported. Locked add-ons
