@@ -1,7 +1,13 @@
 <script lang="ts">
   import {
+    ADDON_SLOTS,
+    addonSlot,
+    decodeLoadout,
     describeRollError,
+    encodeLoadout,
+    lockLoadout,
     newSeed,
+    NO_ITEM,
     PERK_SLOTS,
     rerollSlot,
     roll,
@@ -11,10 +17,13 @@
     type RollResult,
     type Slot,
   } from "@fogroll/engine";
+  import type { Rarity } from "@fogroll/schema";
+  import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import OwnedDialog from "#lib/components/OwnedDialog.svelte";
   import SlotControls from "#lib/components/SlotControls.svelte";
   import { iconUrl, loadData, type Icons } from "#lib/data.ts";
+  import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Settings } from "#lib/settings.svelte.ts";
 
   type Data =
@@ -22,13 +31,38 @@
     | { status: "ready"; index: EngineIndex; icons: Icons }
     | { status: "failed"; message: string };
 
+  /** One cell of the item, add-ons and offering row. */
+  interface Extra {
+    /** Null when it can't be locked or re-rolled: a killer's power, an empty add-on slot. */
+    slot: Slot | null;
+    /** For screen readers: "item", "add-on 2", ... */
+    label: string;
+    /** Changes when the content does, to replay the fog-clear. */
+    key: string;
+    shape: "square" | "hexagon";
+    name: string;
+    detail: string;
+    /** Null for an empty slot. */
+    rarity: Rarity | null;
+    icon: string | null;
+  }
+
+  const ALL_SLOTS: readonly Slot[] = [
+    "character",
+    ...Array.from({ length: PERK_SLOTS }, (_, i) => i),
+    "item",
+    ...Array.from({ length: ADDON_SLOTS }, (_, i) => addonSlot(i)),
+    "offering",
+  ];
+
   const settings = new Settings();
   let data = $state.raw<Data>({ status: "loading" });
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
-  let characterLocked = $state(false);
-  let perksLocked = $state(Array.from({ length: PERK_SLOTS }, () => false));
+  /** The slots the person locked. Replaced, never mutated. */
+  let pinned = $state.raw<ReadonlySet<Slot>>(new Set());
+  let copied = $state(false);
   let settingsDialog: OwnedDialog | undefined = $state();
 
   const index = $derived(data.status === "ready" ? data.index : null);
@@ -44,23 +78,136 @@
         })
       : [],
   );
-  const anyLocked = $derived(characterLocked || perksLocked.some(Boolean));
+
+  const extras = $derived.by((): Extra[] => {
+    if (!index || !loadout || !character) return [];
+    const { snapshot } = index;
+    const cells: Extra[] = [];
+    let noAddons: string;
+    if (loadout.role === "killer") {
+      const power = character.powerId ? snapshot.powers[character.powerId] : undefined;
+      cells.push({
+        slot: null,
+        label: "power",
+        key: power?.id ?? "power",
+        shape: "square",
+        name: power?.name ?? "Power",
+        detail: `${character.name}’s power`,
+        rarity: "none",
+        icon: iconUrl(power && icons?.powers[power.id]),
+      });
+      noAddons = "No add-ons fit this power";
+    } else {
+      const item = loadout.itemId ? snapshot.items[loadout.itemId] : undefined;
+      cells.push(
+        item
+          ? {
+              slot: "item",
+              label: "item",
+              key: item.id,
+              shape: "square",
+              name: item.name,
+              detail: rarityLabel(item.rarity, itemTypeLabel(item.itemType)),
+              rarity: item.rarity,
+              icon: iconUrl(icons?.items[item.id]),
+            }
+          : {
+              slot: "item",
+              label: "item",
+              key: NO_ITEM,
+              shape: "square",
+              name: "No item",
+              detail: "Going in empty-handed",
+              rarity: null,
+              icon: null,
+            },
+      );
+      noAddons = item
+        ? `${itemTypeLabel(item.itemType).replace(/^./, (c) => c.toUpperCase())}s take no add-ons`
+        : "No item to put one on";
+    }
+    const anyAddon = loadout.addonIds.some((id) => id !== null);
+    loadout.addonIds.forEach((id, i) => {
+      const addon = id ? snapshot.addons[id] : undefined;
+      cells.push(
+        addon
+          ? {
+              slot: addonSlot(i),
+              label: `add-on ${i + 1}`,
+              key: addon.id,
+              shape: "square",
+              name: addon.name,
+              detail: rarityLabel(addon.rarity, "add-on"),
+              rarity: addon.rarity,
+              icon: iconUrl(icons?.addons[addon.id]),
+            }
+          : {
+              slot: null,
+              label: `add-on ${i + 1}`,
+              key: `none-${i}`,
+              shape: "square",
+              name: "No add-on",
+              detail: anyAddon ? "No other add-on fits" : noAddons,
+              rarity: null,
+              icon: null,
+            },
+      );
+    });
+    const offering = loadout.offeringId ? snapshot.offerings[loadout.offeringId] : undefined;
+    cells.push(
+      offering
+        ? {
+            slot: "offering",
+            label: "offering",
+            key: offering.id,
+            shape: "hexagon",
+            name: offering.name,
+            detail: rarityLabel(offering.rarity, "offering"),
+            rarity: offering.rarity,
+            icon: iconUrl(icons?.offerings[offering.id]),
+          }
+        : {
+            slot: null,
+            label: "offering",
+            key: "none",
+            shape: "hexagon",
+            name: "No offering",
+            detail: "None fit your settings",
+            rarity: null,
+            icon: null,
+          },
+    );
+    return cells;
+  });
+
+  const anyLocked = $derived(pinned.size > 0);
   /** Read out after each roll, since the new loadout otherwise changes silently. */
   const announcement = $derived(
     character && perks.length > 0
-      ? `${character.name}, with ${perks.map(({ perk }) => perk.name).join(", ")}.`
+      ? `${character.name}, with ${perks.map(({ perk }) => perk.name).join(", ")}. ` +
+          `${extras
+            .filter((e) => e.rarity !== null)
+            .map((e) => e.name)
+            .join(", ")}.`
       : "",
   );
   let rollButton: HTMLButtonElement | undefined = $state();
   /** Non-uniform stagger, so the perks clear one after another without feeling mechanical. */
   const STAGGER_MS = [0, 40, 70, 95];
+  const EXTRA_STAGGER_MS = [110, 125, 138, 148];
 
   onMount(() => {
     settings.load();
     loadData().then(
       (loaded) => {
         data = { status: "ready", ...loaded };
-        rollAll();
+        // A shared link opens its loadout; otherwise start with a fresh roll.
+        const linked = decodeLoadout(location.search);
+        if (linked) {
+          apply(roll(loaded.index, settings.rollSettings, newSeed(), linked), new Set(), true);
+        } else {
+          rollAll();
+        }
       },
       (error: unknown) => {
         data = {
@@ -74,33 +221,94 @@
     );
   });
 
-  function apply(result: RollResult) {
+  /**
+   * Shows a roll's result. `kept` holds the ids the person locked: if the engine had to drop one,
+   * say so (dropping a slot that was only kept, like an offering the new killer can't burn, is
+   * expected). A link reports every dropped id: the game no longer has it.
+   */
+  function apply(result: RollResult, kept: ReadonlySet<string>, fromLink = false) {
     if (!result.ok) {
       problem = describeRollError(result.error);
       return;
     }
     problem = null;
     loadout = result.loadout;
+    copied = false;
+    const dropped = fromLink
+      ? result.ignoredLocks
+      : result.ignoredLocks.filter((id) => kept.has(id));
     notice =
-      result.ignoredLocks.length > 0
-        ? "Some locked slots no longer fit your settings, so they were rolled again."
-        : null;
+      dropped.length === 0
+        ? null
+        : fromLink
+          ? "Parts of this link aren’t in the game anymore, so those slots were rolled fresh."
+          : "Some locked slots no longer fit your settings, so they were rolled again.";
+    // The address bar always holds this loadout's link, without adding history entries.
+    void goto(`?${encodeLoadout(result.loadout)}`, { shallow: true, replace: true });
+  }
+
+  /** The ids in the slots the person locked. */
+  function pinnedIds(): Set<string> {
+    if (!loadout) return new Set();
+    const locks = lockLoadout(loadout, new Set(ALL_SLOTS.filter((s) => !pinned.has(s))));
+    const ids = [
+      locks.characterId,
+      ...(locks.perkIds ?? []),
+      locks.itemId,
+      ...(locks.addonIds ?? []),
+      locks.offeringId,
+    ];
+    return new Set(ids.filter((id): id is string => typeof id === "string"));
   }
 
   function rollAll() {
     if (!index) return;
-    const locks = loadout
-      ? {
-          characterId: characterLocked ? loadout.characterId : null,
-          perkIds: loadout.perkIds.map((id, slot) => (perksLocked[slot] ? id : null)),
-        }
-      : {};
-    apply(roll(index, settings.rollSettings, newSeed(), locks));
+    const free = new Set(ALL_SLOTS.filter((s) => !pinned.has(s)));
+    const locks = loadout ? lockLoadout(loadout, free) : {};
+    apply(roll(index, settings.rollSettings, newSeed(), locks), pinnedIds());
   }
 
-  function rerollOne(slot: Slot) {
-    if (!index || !loadout) return;
-    apply(rerollSlot(index, settings.rollSettings, loadout, slot, newSeed()));
+  function valueIn(l: Loadout, slot: Slot): string | null {
+    if (slot === "character") return l.characterId;
+    if (slot === "item") return l.itemId ?? NO_ITEM;
+    if (slot === "offering") return l.offeringId;
+    if (typeof slot === "number") return l.perkIds[slot] ?? null;
+    return l.addonIds[Number(slot.slice("addon-".length))] ?? null;
+  }
+
+  function rerollOne(slot: Slot | null) {
+    if (!index || !loadout || slot === null) return;
+    const before = loadout;
+    apply(rerollSlot(index, settings.rollSettings, before, slot, newSeed(), pinned), pinnedIds());
+    // Say why a re-roll changed nothing, rather than leave the button looking broken.
+    if (loadout !== before && valueIn(loadout, slot) === valueIn(before, slot)) {
+      const addonPinned = [...pinned].some((s) => typeof s === "string" && s.startsWith("addon-"));
+      notice =
+        slot === "character" && before.role === "killer" && addonPinned
+          ? "The locked add-ons belong to this killer’s power. Unlock them to change killer."
+          : "Nothing else fits this slot with your settings.";
+    }
+  }
+
+  function togglePin(slot: Slot | null) {
+    if (slot === null) return;
+    const next = new Set(pinned);
+    if (!next.delete(slot)) next.add(slot);
+    pinned = next;
+  }
+
+  const COPY_FAILED = "Couldn’t copy the link. Copy it from your browser’s address bar instead.";
+
+  async function copyLink() {
+    if (!loadout) return;
+    const link = `${location.origin}${location.pathname}?${encodeLoadout(loadout)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+      if (notice === COPY_FAILED) notice = null;
+    } catch {
+      notice = COPY_FAILED;
+    }
   }
 
   function chooseRole(role: RoleChoice) {
@@ -111,8 +319,17 @@
   }
 
   function unlockAll() {
-    characterLocked = false;
-    perksLocked = perksLocked.map(() => false);
+    pinned = new Set();
+  }
+
+  /** Points of a flat-topped hexagon centred in a 48×48 box. */
+  function hexagon(radius: number): string {
+    return Array.from({ length: 6 }, (_, i) => {
+      const angle = (Math.PI / 3) * i;
+      const x = 24 + radius * Math.cos(angle);
+      const y = 24 + radius * Math.sin(angle);
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    }).join(" ");
   }
 
   function ownerLabel(ownerId: string | null): string {
@@ -182,6 +399,17 @@
     <button
       type="button"
       class={[
+        "min-w-[6.5rem] rounded-md px-3 py-1.5 text-quiet hover:bg-raised hover:text-ink disabled:opacity-50",
+        pressable,
+      ]}
+      disabled={!loadout}
+      onclick={copyLink}
+    >
+      {copied ? "Link copied" : "Copy link"}
+    </button>
+    <button
+      type="button"
+      class={[
         "rounded-md border border-rule px-3.5 py-1.5 text-ink hover:border-quiet hover:bg-raised disabled:opacity-50",
         pressable,
       ]}
@@ -211,6 +439,7 @@
 </div>
 
 <p class="sr-only" aria-live="polite">{announcement}</p>
+<p class="sr-only" aria-live="polite">{copied ? "Link copied." : ""}</p>
 
 <div aria-live="polite" class="mt-6 max-w-[70ch] space-y-2 empty:hidden">
   {#if data.status === "failed"}
@@ -232,7 +461,7 @@
     class={[
       // The lock bar hangs in the page gutter, so the name lines up with the perk rules below.
       "mt-10 -ml-5 flex items-start gap-5 border-l-4 py-1 pl-4 transition-[border-color] duration-150 sm:-ml-6 sm:pl-5",
-      characterLocked ? "border-accent" : "border-transparent",
+      pinned.has("character") ? "border-accent" : "border-transparent",
     ]}
   >
     {#key character.id}
@@ -272,8 +501,8 @@
     {/key}
     <SlotControls
       label="character"
-      locked={characterLocked}
-      onToggleLock={() => (characterLocked = !characterLocked)}
+      locked={pinned.has("character")}
+      onToggleLock={() => togglePin("character")}
       onReroll={() => rerollOne("character")}
     />
   </section>
@@ -284,7 +513,7 @@
       stay in place, so keyboard focus survives a re-roll.
     -->
     {#each perks as { perk, slot } (slot)}
-      {const locked = $derived(perksLocked[slot] ?? false)}
+      {const locked = $derived(pinned.has(slot))}
       {const delay = $derived(`${STAGGER_MS[slot] ?? 0}ms`)}
       {const icon = $derived(iconUrl(icons?.perks[perk.id]))}
       <li
@@ -320,7 +549,7 @@
         <SlotControls
           label={`perk ${slot + 1}, ${perk.name}`}
           {locked}
-          onToggleLock={() => (perksLocked[slot] = !perksLocked[slot])}
+          onToggleLock={() => togglePin(slot)}
           onReroll={() => rerollOne(slot)}
         />
         {#key perk.id}
@@ -332,6 +561,87 @@
             {@html perk.descriptionHtml}
           </div>
         {/key}
+      </li>
+    {/each}
+  </ul>
+
+  <ul
+    class="mt-8 grid gap-x-10 md:grid-cols-2"
+    aria-label={loadout.role === "killer"
+      ? "Power, add-ons and offering"
+      : "Item, add-ons and offering"}
+  >
+    <!-- Keyed by position, like the perks, so focus survives a re-roll. -->
+    {#each extras as extra, i (i)}
+      {const locked = $derived(extra.slot !== null && pinned.has(extra.slot))}
+      {const delay = $derived(`${EXTRA_STAGGER_MS[i] ?? 0}ms`)}
+      <li
+        class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 border-t border-rule py-4"
+      >
+        {#key extra.key}
+          <!--
+            Squares for items and add-ons, a hexagon for the offering, as in the game; tinted by
+            rarity. An empty slot is a dashed outline. A lock adds a red ring.
+          -->
+          <span
+            class="fog-clear relative grid size-12 shrink-0 place-items-center"
+            style:--delay={delay}
+            aria-hidden="true"
+          >
+            {#if extra.shape === "hexagon"}
+              <svg viewBox="0 0 48 48" class="absolute inset-0 size-12">
+                <polygon
+                  points={hexagon(23)}
+                  class={[
+                    "fill-none stroke-2 transition-[stroke] duration-150",
+                    locked ? "stroke-accent" : "stroke-transparent",
+                  ]}
+                />
+                <polygon
+                  points={hexagon(18.5)}
+                  data-rarity={extra.rarity}
+                  class={extra.rarity === null
+                    ? "fill-none stroke-rule [stroke-dasharray:3_3]"
+                    : "rarity-tile stroke-tile-rim"}
+                />
+              </svg>
+            {:else}
+              <span
+                data-rarity={extra.rarity}
+                class={[
+                  "absolute size-10 rounded-[3px] border outline-2 outline-offset-[3px] transition-[outline-color] duration-150",
+                  extra.rarity === null
+                    ? "border-dashed border-rule"
+                    : "rarity-tile border-tile-rim",
+                  locked ? "outline-accent" : "outline-transparent",
+                ]}
+              ></span>
+            {/if}
+            {#if extra.icon}
+              <img src={extra.icon} alt="" width="128" height="128" class="relative size-11" />
+            {/if}
+          </span>
+          <div class="fog-clear min-w-0" style:--delay={delay}>
+            {#if extra.rarity === null}
+              <p class="font-display text-xl leading-tight font-semibold text-quiet">
+                {extra.name}
+              </p>
+            {:else}
+              <h3 class="font-display text-xl leading-tight font-semibold text-ink" translate="no">
+                {extra.name}
+              </h3>
+            {/if}
+            <p class="text-sm text-quiet italic">{extra.detail}</p>
+          </div>
+        {/key}
+        {#if extra.slot !== null}
+          <SlotControls
+            label={`${extra.label}, ${extra.name}`}
+            {locked}
+            onToggleLock={() => togglePin(extra.slot)}
+            onReroll={() => rerollOne(extra.slot)}
+          />
+        {/if}
       </li>
     {/each}
   </ul>

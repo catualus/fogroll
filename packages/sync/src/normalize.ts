@@ -117,6 +117,11 @@ export function normalize(
 
   // --- Characters ----------------------------------------------------------------------------
   const characters = new Map<string, Character>();
+  /** Upstream's internal code names (e.g. "Witch" for The Hag), lowercased, to killer ids. */
+  const killerByCodename = new Map<string, string>();
+  for (const [id, c] of Object.entries(raw.characters)) {
+    if (c.role === "killer") killerByCodename.set(c.id.toLowerCase(), id);
+  }
   for (const [id, c] of Object.entries(raw.characters)) {
     const context = `character ${id} (${c.name})`;
     const role = parseRole(c.role, context);
@@ -273,6 +278,21 @@ export function normalize(
       if (parsed === null) continue;
       role = parsed;
     }
+    const tags = o.tags ?? [];
+    const unavailableFor: string[] = [];
+    for (const tag of tags) {
+      const codename = /^not_available_for_(.+)$/.exec(tag)?.[1];
+      if (codename === undefined) continue;
+      const killerId = killerByCodename.get(codename.toLowerCase());
+      if (killerId === undefined) {
+        log.error(
+          "offering.unknown-killer",
+          `${context}: tag "${tag}" names no known killer, so the offering could be rolled for one who can't use it`,
+        );
+      } else {
+        unavailableFor.push(killerId);
+      }
+    }
     offerings.set(id, {
       id,
       name,
@@ -280,7 +300,8 @@ export function normalize(
       category: o.type,
       rarity: parseRarity(o.rarity, context),
       retired: o.retired !== 0,
-      tags: o.tags ?? [],
+      tags,
+      unavailableFor,
       iconAsset: o.image,
     });
   }

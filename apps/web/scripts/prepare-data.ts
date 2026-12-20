@@ -3,7 +3,7 @@
  *
  * - static/data/snapshot.<hash>.json: minified, named by content hash so browsers can cache it
  *   forever and still pick up a new game version immediately.
- *   It also carries `icons`: perk or character id → file in static/icons/.
+ *   It also carries `icons`: per kind (perks, characters, items, ...), id → file in static/icons/.
  * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run.
  * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
  *
@@ -58,11 +58,19 @@ const manifest = Manifest.parse(await readJson(join(GENERATED, "manifest.json"))
 
 // Icons are optional: without `pnpm icons` the site shows plain markers instead.
 const iconIndexPath = join(GENERATED, "icons", "index.json");
-const iconIndex = existsSync(iconIndexPath) ? IconIndex.parse(await readJson(iconIndexPath)) : null;
-const icons = { perks: iconIndex?.perks ?? {}, characters: iconIndex?.characters ?? {} };
+let iconIndex: IconIndex | null = null;
+if (existsSync(iconIndexPath)) {
+  const parsed = IconIndex.safeParse(await readJson(iconIndexPath));
+  if (!parsed.success) {
+    throw new Error(`${iconIndexPath} is in an older format. Run \`pnpm icons\` again.`);
+  }
+  iconIndex = parsed.data;
+}
+const ICON_KINDS = ["perks", "characters", "items", "addons", "offerings", "powers"] as const;
+const icons = Object.fromEntries(ICON_KINDS.map((kind) => [kind, iconIndex?.[kind] ?? {}]));
 
 await mkdir(ICON_DIR, { recursive: true });
-const iconFiles = new Set([...Object.values(icons.perks), ...Object.values(icons.characters)]);
+const iconFiles = new Set(Object.values(icons).flatMap((files) => Object.values(files)));
 for (const old of await readdir(ICON_DIR)) {
   if (!iconFiles.has(old)) await rm(join(ICON_DIR, old));
 }

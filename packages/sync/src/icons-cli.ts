@@ -1,18 +1,19 @@
 /**
- * `pnpm icons`: find, download and convert the perk icons and character portraits for the
- * current snapshot (run `pnpm sync` first).
+ * `pnpm icons`: find, download and convert the icons for the current snapshot (run `pnpm sync`
+ * first): perks, character portraits, items, add-ons, offerings and killer powers.
  *
- *   --offline   use only the pages and images cached by earlier runs (no network)
+ *   --offline   use only the pages and images cached by earlier runs (no network); doubles as a
+ *               dry run that lists what would be missing
  *
- * Writes generated/icons/<hash>.webp, generated/icons/index.json (perk or character id → file)
- * and generated/icons-report.md. Licensed characters get no portrait (Behaviour's fan-content
+ * Writes generated/icons/<hash>.webp, generated/icons/index.json (id → file, per kind) and
+ * generated/icons-report.md. Licensed characters get no portrait (Behaviour's fan-content
  * guidelines exclude third-party IP), so they are skipped.
  *
- * Polite to the wiki: three article pages to learn the file names (its robots.txt disallows the
+ * Polite to the wiki: a few article pages to learn the file names (its robots.txt disallows the
  * API), then one image at a time, only for files that are new or changed since the last run.
  *
- * Exit codes: 0 every perk and character resolved, 1 some are missing (the rest is still
- * written), 2 crashed.
+ * Exit codes: 0 every perk and character resolved (other kinds may have gaps, listed in the
+ * report), 1 a perk or character is missing (the rest is still written), 2 crashed.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -26,6 +27,9 @@ import { fetchBytes, fetchText, type FetchOptions } from "./fetch.ts";
 import {
   buildIndex,
   extractWikiFiles,
+  ICON_KINDS,
+  markAmbiguous,
+  REQUIRED_KINDS,
   resolveIcon,
   type IconKind,
   type IconRequest,
@@ -36,11 +40,26 @@ import {
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 
 const WIKI = "https://deadbydaylight.wiki.gg";
-const INDEX_PAGES = ["Perks", "Survivors", "Killers"];
+const INDEX_PAGES = ["Perks", "Survivors", "Killers", "Items", "Add-ons", "Offerings", "Powers"];
 const USER_AGENT = "Fogroll-sync/0.1 (open-source DBD randomizer; weekly data sync)";
 const DELAY_BETWEEN_REQUESTS_MS = 750;
-/** Output sizes: perks show at up to 64 CSS px, portraits at up to 160 (both at 2x). */
-const SIZE: Record<IconKind, number> = { perks: 128, characters: 320 };
+/** Output sizes, at 2x the largest CSS size each is shown at. */
+const SIZE: Record<IconKind, number> = {
+  perks: 128,
+  characters: 320,
+  items: 128,
+  addons: 128,
+  offerings: 128,
+  powers: 128,
+};
+const KIND_LABEL: Record<IconKind, string> = {
+  perks: "Perks",
+  characters: "Character portraits",
+  items: "Items",
+  addons: "Add-ons",
+  offerings: "Offerings",
+  powers: "Killer powers",
+};
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT_DIR = join(ROOT, "generated", "icons");
@@ -58,9 +77,14 @@ const fetchOptions: FetchOptions = {
   log,
 };
 
+const OverrideMap = z.record(z.string(), z.string()).default({});
 const ImageOverridesFile = z.looseObject({
-  perks: z.record(z.string(), z.string()),
-  characters: z.record(z.string(), z.string()),
+  perks: OverrideMap,
+  characters: OverrideMap,
+  items: OverrideMap,
+  addons: OverrideMap,
+  offerings: OverrideMap,
+  powers: OverrideMap,
 });
 
 /** File name → the version it was downloaded at. */
@@ -105,31 +129,20 @@ async function main(): Promise<number> {
   }
   const index = buildIndex(files);
 
-  const requests: IconRequest[] = [
-    ...Object.values(snapshot.perks).map((p) => ({
-      kind: "perks" as const,
-      id: p.id,
-      name: p.name,
-      asset: p.iconAsset,
-    })),
-    ...Object.values(snapshot.characters)
-      .filter((c) => !c.licensed)
-      .map((c) => ({
-        kind: "characters" as const,
-        id: c.id,
-        name: c.name,
-        asset: c.portraitAsset,
-      })),
-  ];
+  const requests = markAmbiguous(iconRequests(snapshot));
   const resolutions = requests.map((r) => resolveIcon(r, index, overrides));
 
   const cache = OriginalsCache.parse(
     (await readJsonIfExists(join(CACHE_DIR, "originals.json"))) ?? {},
   );
   const result: IconIndex = {
-    version: 1,
+    version: 2,
     perks: {},
     characters: {},
+    items: {},
+    addons: {},
+    offerings: {},
+    powers: {},
     source: { name: "deadbydaylight.wiki.gg", url: `${WIKI}/` },
   };
   const failed: { resolution: IconResolution; reason: string }[] = [];
@@ -177,7 +190,7 @@ async function main(): Promise<number> {
   await writeFileAtomic(join(CACHE_DIR, "originals.json"), toJson(cache));
 
   // Remove converted files no longer referenced, so the site never ships stale icons.
-  const used = new Set([...Object.values(result.perks), ...Object.values(result.characters)]);
+  const used = new Set(ICON_KINDS.flatMap((kind) => Object.values(result[kind])));
   for (const entry of await readdir(OUT_DIR)) {
     if (entry.endsWith(".webp") && !used.has(entry)) await rm(join(OUT_DIR, entry));
   }
@@ -185,7 +198,7 @@ async function main(): Promise<number> {
 
   const missing = resolutions.filter((r) => r.status === "missing");
   const report = buildIconReport({
-    total: requests.length,
+    requests,
     licensedSkipped: Object.values(snapshot.characters).filter((c) => c.licensed).length,
     missing,
     failed,
@@ -194,45 +207,88 @@ async function main(): Promise<number> {
   });
   await writeFileAtomic(REPORT, report);
 
-  const problems = missing.length + failed.length;
+  const gaps = [...missing.map((m) => m.request), ...failed.map((f) => f.resolution.request)];
+  const required = gaps.filter((r) => REQUIRED_KINDS.has(r.kind)).length;
+  const resolved = requests.length - gaps.length;
   log(
-    problems === 0
-      ? `Icons ready: ${requests.length} resolved, ${downloads} downloaded. See generated/icons-report.md.`
-      : `${problems} icon(s) missing or failed; see generated/icons-report.md.`,
+    `Icons: ${resolved} of ${requests.length} resolved, ${downloads} downloaded` +
+      (gaps.length === 0 ? "." : `; ${gaps.length} missing or failed (${required} required).`) +
+      " See generated/icons-report.md.",
   );
-  return problems === 0 ? 0 : 1;
+  return required === 0 ? 0 : 1;
+}
+
+/** Everything that should have an icon. Licensed characters are left out: no portrait for them. */
+export function iconRequests(snapshot: Snapshot): IconRequest[] {
+  const entry = (kind: IconKind, id: string, name: string, asset: string | null) => ({
+    kind,
+    id,
+    name,
+    asset,
+  });
+  return [
+    ...Object.values(snapshot.perks).map((p) => entry("perks", p.id, p.name, p.iconAsset)),
+    ...Object.values(snapshot.characters)
+      .filter((c) => !c.licensed)
+      .map((c) => entry("characters", c.id, c.name, c.portraitAsset)),
+    ...Object.values(snapshot.items).map((i) => entry("items", i.id, i.name, i.iconAsset)),
+    ...Object.values(snapshot.addons).map((a) => ({
+      ...entry("addons", a.id, a.name, a.iconAsset),
+      qualifier: a.kind === "power" ? snapshot.powers[a.parentIds[0] ?? ""]?.name : null,
+    })),
+    ...Object.values(snapshot.offerings).map((o) => entry("offerings", o.id, o.name, o.iconAsset)),
+    ...Object.values(snapshot.powers).map((p) => entry("powers", p.id, p.name, p.iconAsset)),
+  ];
 }
 
 export function buildIconReport(input: {
-  total: number;
+  requests: readonly IconRequest[];
   licensedSkipped: number;
   missing: IconResolution[];
   failed: { resolution: IconResolution; reason: string }[];
   downloads: number;
   written: number;
 }): string {
+  const gaps = new Set([
+    ...input.missing.map((m) => m.request),
+    ...input.failed.map((f) => f.resolution.request),
+  ]);
+  const rows = ICON_KINDS.map((kind) => {
+    const total = input.requests.filter((r) => r.kind === kind).length;
+    const open = [...gaps].filter((r) => r.kind === kind).length;
+    const note = open > 0 && REQUIRED_KINDS.has(kind) ? " (required: fix before release)" : "";
+    return `| ${KIND_LABEL[kind]} | ${total - open} of ${total}${note} |`;
+  });
   const lines = [
     "# Fogroll icon report",
     "",
-    `- **Resolved:** ${input.total - input.missing.length - input.failed.length} of ${input.total} perk icons and character portraits`,
+    "| Kind | Resolved |",
+    "| --- | --- |",
+    ...rows,
+    "",
     `- **Licensed characters skipped:** ${input.licensedSkipped} (shown with a generic portrait)`,
     `- **Downloaded this run:** ${input.downloads}`,
     `- **Files written:** ${input.written}`,
     "",
   ];
   if (input.missing.length > 0) {
+    const missing = input.missing.toSorted(
+      (a, b) =>
+        Number(REQUIRED_KINDS.has(b.request.kind)) - Number(REQUIRED_KINDS.has(a.request.kind)),
+    );
     lines.push(
       "## Missing",
       "",
-      "No wiki file matched these. Find the file on deadbydaylight.wiki.gg and add its name to",
-      "`packages/sync/overrides/images.json` under the kind and id shown.",
+      "No wiki file matched these (perks and characters first: the job fails until they're",
+      "fixed; the rest show without an icon). Find the file on deadbydaylight.wiki.gg and add its",
+      "name to `packages/sync/overrides/images.json` under the kind and id shown.",
       "",
       "| Kind | Id | Name | Game asset |",
       "| --- | --- | --- | --- |",
-      ...input.missing.map(
-        ({ request: r }) =>
-          `| ${r.kind} | \`${r.id}\` | ${r.name} | ${r.asset ? `\`${r.asset}\`` : "none"} |`,
-      ),
+      ...missing.map(({ request: r }) => {
+        const name = r.qualifier ? `${r.name} (${r.qualifier})` : r.name;
+        return `| ${r.kind} | \`${r.id}\` | ${name} | ${r.asset ? `\`${r.asset}\`` : "none"} |`;
+      }),
       "",
     );
   }

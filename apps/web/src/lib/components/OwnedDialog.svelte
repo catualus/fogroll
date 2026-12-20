@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PerkPool } from "@fogroll/engine";
+  import type { ExtraFilters, PerkPool } from "@fogroll/engine";
   import type { Character, Snapshot } from "@fogroll/schema";
   import type { Settings } from "../settings.svelte.ts";
 
@@ -72,6 +72,24 @@
     },
   ];
 
+  const filterOptions: { key: keyof ExtraFilters; label: string; hint: string }[] = [
+    {
+      key: "bloodwebOnly",
+      label: "Only bloodweb items",
+      hint: "Leave out event items you can't normally get.",
+    },
+    {
+      key: "allowNoItem",
+      label: "Sometimes no item",
+      hint: "Survivors can roll going in empty-handed, about as often as any one item.",
+    },
+    {
+      key: "skipRetired",
+      label: "Skip retired offerings",
+      hint: "Leave out offerings that are no longer in the game.",
+    },
+  ];
+
   const textButton =
     "rounded px-1.5 py-0.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink";
 </script>
@@ -116,6 +134,26 @@
               />
               <span class="block font-display text-lg font-semibold">{pool.label}</span>
               <span class="block text-sm text-quiet">{pool.hint}</span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend class="font-display text-xl font-semibold">Items and offerings</legend>
+        <div class="mt-2 space-y-1">
+          {#each filterOptions as option (option.key)}
+            <label class="flex cursor-pointer items-baseline gap-2.5 py-1">
+              <input
+                type="checkbox"
+                class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                checked={settings.filters[option.key]}
+                onchange={(event) => settings.setFilter(option.key, event.currentTarget.checked)}
+              />
+              <span>
+                <span class="font-display text-lg font-semibold">{option.label}</span>
+                <span class="block text-sm text-quiet">{option.hint}</span>
+              </span>
             </label>
           {/each}
         </div>

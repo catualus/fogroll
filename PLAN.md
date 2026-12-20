@@ -169,7 +169,7 @@ interface Snapshot  { gameVersion: string; generatedAt: string; disabled: string
 | **1. Data pipeline** | `sync` script, schemas, normalizer, tunable renderer, `dbd.json` + manifest, fixtures and tests | One command produces a valid snapshot of 10.3.2 |
 | **2. Core randomizer** | Engine module + minimal UI: role, character, 4 perks, re-roll, lock | Rolls respect owned pool and killswitch; engine tests pass |
 | **3. Icons** | wiki.gg index, overrides file, WebP pipeline, coverage report | 100% perk and character icons |
-| **4. Loadout extras** | Item/power + add-ons, offering, map, filters, share links | Full loadout from a shareable URL |
+| **4. Loadout extras** | Item/power + add-ons, offering, filters (bloodweb items only, retired offerings skipped, sometimes no item), share links that encode the loadout's ids; icons for all of them. Map left out (December 2026): it isn't a choice the player makes | Full loadout from a shareable URL |
 | **5. Automation** | Daily Action → PR with diff; deploy on merge; failure alerts | A new patch shows up as a PR with no manual work |
 | **6. Desktop helper + in-game overlay** | Tauri app: always-on-top, click-through overlay over borderless DBD, global hotkeys, local streak state, streak modes, process detection, `FullscreenMode` check, signed installer + update feed (see §8) | Pressing a hotkey mid-match updates the overlay in under a second, with nothing injected into or read from the game |
 | **7. Streamer extras** | Local OBS browser source served by the helper; optional cloud relay for phone control | The OBS source mirrors the in-game overlay; a phone tap updates both |
@@ -503,7 +503,7 @@ The MIT license covers **only the project's own code**. Everything else is kept 
 | Icons and portraits | © Behaviour Interactive, used under its fan-content guidelines; files hosted by deadbydaylight.wiki.gg | Generated and deployed, never committed to the repo |
 | Any wiki text reused, e.g. in overrides | CC BY-NC-SA 3.0 (wiki.gg site license); keep to a minimum, attribute, non-commercial | `overrides.json`, with attribution |
 | Licensed characters (Freddy, Ghost Face, etc.) | Third-party IP, excluded by Behaviour's guidelines | Shown by name with a generic portrait |
-| Perk icons from licensed chapters | Behaviour-drawn UI art | Shown like any other perk icon (decided December 2026) |
+| Perk, power and add-on icons from licensed chapters | Behaviour-drawn UI art | Shown like any other icon (decided December 2026 for perks; powers and add-ons follow the same rule) |
 
 Required in the footer, README and helper's About screen: *"Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour Interactive. Dead by Daylight and all related names and art are trademarks or copyrights of Behaviour Interactive Inc."* Plus credits to dbd.tricky.lol and deadbydaylight.wiki.gg.
 

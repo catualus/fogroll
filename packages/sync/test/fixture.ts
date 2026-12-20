@@ -176,7 +176,7 @@ export function makeRaw(): RawData {
       },
       Off_Killer: {
         type: "world",
-        tags: ["theme"],
+        tags: ["theme", "not_available_for_trapper"],
         name: "Dark Fog",
         role: "killer",
         rarity: "veryrare",

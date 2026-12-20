@@ -108,6 +108,32 @@
 }
 
 /*
+ * Item, add-on and offering tiles take a muted tint of the game's rarity colours (brown, yellow,
+ * green, purple, red), mixed into the dark tile so the pale art keeps its contrast. The rarity is
+ * also written out beside the tile, so the colour is only a cue.
+ */
+.rarity-tile {
+  --rarity-tint: color-mix(in oklab, var(--rarity, var(--tile)) 40%, var(--tile));
+  background-color: var(--rarity-tint);
+  fill: var(--rarity-tint);
+}
+[data-rarity="common"] {
+  --rarity: #7a5634;
+}
+[data-rarity="uncommon"] {
+  --rarity: #a8962c;
+}
+[data-rarity="rare"] {
+  --rarity: #3d7d3f;
+}
+[data-rarity="veryrare"] {
+  --rarity: #7a3d9e;
+}
+[data-rarity="visceral"] {
+  --rarity: #b0234f;
+}
+
+/*
  * The one motion on the page: a slot that changes clears out of the fog. It says which slots a
  * roll changed (locked slots stay still). Short, because people roll many times in a row.
  */

@@ -4,12 +4,20 @@ import {
   buildIndex,
   extractWikiFiles,
   iconKey,
+  markAmbiguous,
   resolveIcon,
   type IconRequest,
   type ImageOverrides,
 } from "../src/icons.ts";
 
-const noOverrides: ImageOverrides = { perks: {}, characters: {} };
+const noOverrides: ImageOverrides = {
+  perks: {},
+  characters: {},
+  items: {},
+  addons: {},
+  offerings: {},
+  powers: {},
+};
 
 describe("iconKey", () => {
   it("matches game assets to wiki file names despite capitalization and prefixes", () => {
@@ -88,7 +96,7 @@ describe("resolveIcon", () => {
   });
 
   it("uses an override before anything else, keeping the indexed version", () => {
-    const overrides = { perks: { HexBloodFavor: "IconPerks_hexBloodFavour.png" }, characters: {} };
+    const overrides = { ...noOverrides, perks: { HexBloodFavor: "IconPerks_hexBloodFavour.png" } };
     const r = resolveIcon(
       perk("HexBloodFavor", "Hex: Blood Favor", "x/iconPerks_hexBloodFavor"),
       index,
@@ -98,7 +106,7 @@ describe("resolveIcon", () => {
   });
 
   it("trusts an override the pages don't mention", () => {
-    const overrides = { perks: {}, characters: { "7": "S99_Someone_Portrait.png" } };
+    const overrides = { ...noOverrides, characters: { "7": "S99_Someone_Portrait.png" } };
     const r = resolveIcon(
       { kind: "characters", id: "7", name: "Someone", asset: "x.png" },
       index,
@@ -110,6 +118,96 @@ describe("resolveIcon", () => {
     });
   });
 
+  describe("add-ons that share a file name", () => {
+    const addons = buildIndex([
+      { name: "IconAddon_pocketWatchSpencersLastBreath.png", version: "n1" },
+      { name: "IconAddon_pocketWatch.png", version: "p1" },
+      { name: "IconAddon_honingStone.png", version: "h1" },
+    ]);
+    const addon = (id: string, power: string, name = "Pocket Watch"): IconRequest => ({
+      kind: "addons",
+      id,
+      name,
+      asset: `Icons/ItemAddons/${id}/iconAddon_pocketWatch`,
+      qualifier: power,
+    });
+    const [nurse, vampire] = markAmbiguous([
+      addon("Nurse", "Spencer's Last Breath"),
+      addon("Vampire", "Vampiric Shift"),
+    ]);
+
+    it("aren't ambiguous when they use the very same game image", () => {
+      const chains = (id: string): IconRequest => ({
+        kind: "addons",
+        id,
+        name: "Begrimed Chains",
+        asset: "Icons/ItemAddons/iconAddon_chainsBloody",
+      });
+      const marked = markAmbiguous([chains("Hillbilly"), chains("Bubba")]);
+      expect(marked.map((r) => r.shared)).toEqual([
+        { asset: false, name: false },
+        { asset: false, name: false },
+      ]);
+    });
+
+    it("are flagged as sharing both keys", () => {
+      expect([nurse?.shared, vampire?.shared]).toEqual([
+        { asset: true, name: true },
+        { asset: true, name: true },
+      ]);
+    });
+
+    it("match by file name plus power name", () => {
+      expect(resolveIcon(nurse!, addons, noOverrides)).toMatchObject({
+        status: "resolved",
+        file: { version: "n1" },
+      });
+    });
+
+    it("never fall back to the shared plain name, which may be another killer's", () => {
+      expect(resolveIcon(vampire!, addons, noOverrides).status).toBe("missing");
+    });
+
+    it("still match plainly when the name is unique", () => {
+      const [stone] = markAmbiguous([
+        {
+          kind: "addons",
+          id: "Stone",
+          name: "Honing Stone",
+          asset: "x/iconAddon_honingStone",
+          qualifier: "Bear Trap",
+        },
+      ]);
+      expect(resolveIcon(stone!, addons, noOverrides)).toMatchObject({ via: "asset" });
+    });
+  });
+
+  it("matches by name when upstream swapped two perks' asset paths", () => {
+    const teamwork = buildIndex([
+      { name: "IconPerks_teamworkToughenUp.png", version: "t1" },
+      { name: "IconPerks_teamworkThrowDown.png", version: "d1" },
+    ]);
+    const [toughen, throwDown] = markAmbiguous([
+      perk("S47P03", "Teamwork: Toughen Up", "x/T_UI_iconPerks_TeamworkThrowDown"),
+      perk("S48P03", "Teamwork: Throw Down", "x/T_UI_iconPerks_TeamworkToughenUp"),
+    ]);
+    expect(resolveIcon(toughen!, teamwork, noOverrides)).toMatchObject({
+      via: "name",
+      file: { version: "t1" },
+    });
+    expect(resolveIcon(throwDown!, teamwork, noOverrides)).toMatchObject({
+      via: "name",
+      file: { version: "d1" },
+    });
+  });
+
+  it("doesn't count an entry's own matching asset and name as shared", () => {
+    const [conviction] = markAmbiguous([
+      perk("Conviction", "Conviction", "x/T_UI_iconPerks_Conviction"),
+    ]);
+    expect(conviction?.shared).toEqual({ asset: false, name: false });
+  });
+
   it("reports a miss", () => {
     expect(resolveIcon(perk("Nope", "Nope", "x/iconPerks_nope"), index, noOverrides).status).toBe(
       "missing",
@@ -118,19 +216,31 @@ describe("resolveIcon", () => {
 });
 
 describe("buildIconReport", () => {
-  it("lists missing icons with what to add to the overrides", () => {
+  const request = (kind: IconRequest["kind"], id: string): IconRequest => ({
+    kind,
+    id,
+    name: id,
+    asset: null,
+  });
+
+  it("counts per kind and lists missing icons, required kinds first", () => {
+    const missingAddon = request("addons", "Rope");
+    const missingPerk = request("perks", "Nope");
     const report = buildIconReport({
-      total: 3,
+      requests: [request("perks", "Ok"), missingPerk, missingAddon, request("items", "Kit")],
       licensedSkipped: 1,
       missing: [
-        { request: { kind: "perks", id: "Nope", name: "Nope", asset: null }, status: "missing" },
+        { request: missingAddon, status: "missing" },
+        { request: missingPerk, status: "missing" },
       ],
       failed: [],
       downloads: 2,
       written: 2,
     });
-    expect(report).toContain("**Resolved:** 2 of 3");
-    expect(report).toContain("| perks | `Nope` | Nope | none |");
+    expect(report).toContain("| Perks | 1 of 2 (required: fix before release) |");
+    expect(report).toContain("| Add-ons | 0 of 1 |");
+    expect(report).toContain("| Items | 1 of 1 |");
+    expect(report.indexOf("`Nope`")).toBeLessThan(report.indexOf("`Rope`"));
     expect(report).toContain("overrides/images.json");
   });
 });

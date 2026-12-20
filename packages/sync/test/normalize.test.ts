@@ -100,6 +100,21 @@ describe("normalize", () => {
     expect(snapshot.offerings["Off_Killer"]).toMatchObject({ role: "killer", retired: true });
   });
 
+  it("resolves not_available_for_<codename> tags to killer ids", () => {
+    const { snapshot } = build();
+    expect(snapshot.offerings["Off_Killer"]?.unavailableFor).toEqual([KILLER_ID]);
+    expect(snapshot.offerings["Off_Both"]?.unavailableFor).toEqual([]);
+  });
+
+  it("errors when an offering's tag names an unknown killer", () => {
+    const raw = makeRaw();
+    raw.offerings["Off_Both"] = {
+      ...raw.offerings["Off_Both"]!,
+      tags: ["not_available_for_ghost"],
+    };
+    expect(codes(build(raw).log)).toContain("offering.unknown-killer");
+  });
+
   it("keeps DLC with unlocalized names, with a null name", () => {
     const { snapshot } = build();
     expect(snapshot.dlc["NewPack"]?.name).toBeNull();

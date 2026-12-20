@@ -8,10 +8,48 @@
     "53": "S54_AuroraStardotter_Portrait.png",
     "268435460": "K06_TheHag_Portrait.png"
   },
+  "addons": {
+    "ADDON_Chainsaw_CarburatorGuide": "IconAddon_tunedCarburettor.png",
+    "ADDON_LFChainsaw_AwardWinningChili": "IconAddon_award-winningChilli.png",
+    "ADDON_LFChainsaw_CarburatorGuide": "IconAddon_carburettorTuningGuide.png",
+    "ADDON_LFChainsaw_Chili": "IconAddon_chilli.png",
+    "ADDON_LFChainsaw_GrislyChains": "IconAddon_grislyChains.png",
+    "ADDON_LFChainsaw_RustedChain": "IconAddon_rustedChains.png",
+    "Addon_Demogorgon_VermillionWebcap": "IconAddon_vermilionWebcap.png",
+    "Addon_GasBomb_12": "IconAddon_sulphuricAcidVial.png",
+    "Addon_GasBomb_20": "IconAddon_redheadsPinkieFinger.png",
+    "Addon_Harpoon_HoneyLocustThorns": "IconAddon_honeyLocustThorn.png",
+    "Addon_K31_01": "IconAddon_adiValenteIssue1.png",
+    "Addon_K31_15": "IconAddon_randomisedStrobes.png",
+    "Addon_K32_09": "IconAddon_foreignPlantFibres.png",
+    "Addon_K33_13": "IconAddon_moultedSkin.png",
+    "Addon_K34_20": "IconAddon_mirrorShards.png",
+    "Addon_K43_11": "T_UI_iconAddon_MirrorShards.png",
+    "Addon_K44_08": "T_UI_iconAddon_MagnetisedManacles.png",
+    "Addon_Medkit_008": "IconAddon_anti-haemorrhagicSyringe.png",
+    "Addon_Plague_HematiteSeal": "IconAddon_haematiteSeal.png",
+    "Addon_ReverseBearTrap_RuleSetN2": "IconAddon_rulesSetNo.2.png",
+    "Addon_Spark_MoldyElectrode": "IconAddon_mouldyElectrode.png",
+    "Addon_Stalker_BlondHair": "IconAddon_blondHair.png",
+    "Addon_Stalker_Jewelry": "IconAddon_jewellery.png",
+    "Addon_Stalker_JewelryBox": "IconAddon_jewelleryBox.png"
+  },
+  "offerings": {
+    "Halloween2022Offering": "IconFavors_arcaneDousingRod.png",
+    "Winter2024Offering": "IconsFavors_Winter.png"
+  },
+  "powers": {
+    "Item_Slasher_K38Power": "IconPowers_K38_dashCommand.png",
+    "Item_Slasher_K40Power": "IconPowers_throw.png",
+    "Item_Slasher_TormentMode": "IconPowers_ritesOfJudgement.png"
+  },
   "notes": {
-    "about": "Wiki file names for icons the automatic matching can't find, keyed by perk or character id. The wiki's spelling or numbering differs from the game's for these.",
+    "about": "Wiki file names for icons the automatic matching can't find, keyed by kind, then id. The wiki's spelling or numbering differs from the game's for these.",
     "BBQAndChilli": "Wiki spells it \"Chilli\" and writes out \"and\".",
     "HexBloodFavor": "Wiki uses the British spelling \"Favour\".",
-    "268435460": "The game's asset is K05; the wiki numbers The Hag K06."
+    "268435460": "The game's asset is K05; the wiki numbers The Hag K06.",
+    "addons": "Mostly British spellings on the wiki (Carburettor, Chilli, Sulphuric, Randomised, Fibres, Moulted, Haematite, Mouldy, Jewellery). The two Mirror Shards share a game file name; the wiki's Add-ons page lists IconAddon_mirrorShards.png under Playtime's Over and T_UI_iconAddon_MirrorShards.png under Omnipresent Evil. The Anti-Exhaustion Syringe reuses the Anti-Haemorrhagic Syringe's art; the wiki's Add-ons page shows that file for it.",
+    "offerings": "Wiki spells it \"Dousing\". Mistle Toes isn't on the Offerings page; its own article uses IconsFavors_Winter.png, the game's file name with an extra \"s\" in the prefix.",
+    "powers": "Wiki orders K38's file name differently and spells \"Judgement\". Fazbear's Fright's main icon on the Powers page is the generic-sounding IconPowers_throw.png."
   }
 }

@@ -105,6 +105,8 @@ export const Offering = z.object({
   rarity: Rarity,
   retired: z.boolean(),
   tags: z.array(z.string()),
+  /** Killers who can't burn it (from upstream's `not_available_for_<codename>` tags). */
+  unavailableFor: z.array(Id),
   iconAsset: Asset,
 });
 export type Offering = z.infer<typeof Offering>;
@@ -188,10 +190,17 @@ export type Manifest = z.infer<typeof Manifest>;
  * generated/icons/index.json, written by `pnpm icons`: perk or character id → converted image
  * file (named by content hash). Licensed characters and unresolved icons have no entry.
  */
+const IconFiles = z.record(z.string(), z.string());
+
+/** generated/icons/index.json: entity id → converted icon file, per kind. */
 export const IconIndex = z.object({
-  version: z.literal(1),
-  perks: z.record(z.string(), z.string()),
-  characters: z.record(z.string(), z.string()),
+  version: z.literal(2),
+  perks: IconFiles,
+  characters: IconFiles,
+  items: IconFiles,
+  addons: IconFiles,
+  offerings: IconFiles,
+  powers: IconFiles,
   source: z.object({ name: z.string(), url: z.string() }),
 });
 export type IconIndex = z.infer<typeof IconIndex>;

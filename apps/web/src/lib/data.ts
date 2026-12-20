@@ -8,11 +8,10 @@ import meta from "./generated/data.json";
 
 export { meta };
 
-/** Perk or character id → icon file in /icons/. Missing for licensed characters and gaps. */
-export interface Icons {
-  perks: Record<string, string>;
-  characters: Record<string, string>;
-}
+const ICON_KINDS = ["perks", "characters", "items", "addons", "offerings", "powers"] as const;
+
+/** Per kind, id → icon file in /icons/. Missing for licensed characters and gaps. */
+export type Icons = Record<(typeof ICON_KINDS)[number], Record<string, string>>;
 
 export interface SiteData {
   index: EngineIndex;
@@ -24,10 +23,10 @@ export async function loadData(fetchImpl: typeof fetch = fetch): Promise<SiteDat
   if (!response.ok) throw new Error(`Couldn't load game data (HTTP ${response.status}).`);
   // Validated with the full schema when the site was built; not re-validated here to keep
   // the schema library out of the browser bundle.
-  const { icons, ...snapshot } = (await response.json()) as Snapshot & { icons?: Icons };
+  const { icons, ...snapshot } = (await response.json()) as Snapshot & { icons?: Partial<Icons> };
   return {
     index: createIndex(snapshot),
-    icons: icons ?? { perks: {}, characters: {} },
+    icons: Object.fromEntries(ICON_KINDS.map((kind) => [kind, icons?.[kind] ?? {}])) as Icons,
   };
 }
 

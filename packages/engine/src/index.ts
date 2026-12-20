@@ -1,12 +1,23 @@
 export { createIndex, type EngineIndex } from "./index-data.ts";
+export { decodeLoadout, encodeLoadout, isLoadoutLink } from "./link.ts";
 export {
+  ADDON_SLOTS,
+  addonPoolFor,
+  addonSlot,
   characterPoolFor,
+  DEFAULT_FILTERS,
   describeRollError,
+  itemPoolFor,
+  lockLoadout,
+  NO_ITEM,
+  offeringPoolFor,
   PERK_SLOTS,
   perkPoolFor,
   rerollSlot,
   roll,
   ROLES,
+  type AddonSlot,
+  type ExtraFilters,
   type Loadout,
   type Locks,
   type PerkPool,

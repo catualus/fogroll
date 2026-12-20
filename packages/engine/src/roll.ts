@@ -1,17 +1,25 @@
 /**
- * Rolling a loadout: a role, a character and four perks.
+ * Rolling a loadout: a role, a character and four perks, then the extras: a survivor's item and
+ * its add-ons or a killer's power add-ons, and an offering.
  *
  * Order of draws (fixed, so a seed always reproduces the same loadout):
  *   1. role, only when it isn't decided by the settings or a lock
  *   2. character, unless locked
  *   3. the unlocked perk slots, filled in slot order
+ *   4. survivors: the item, unless locked
+ *   5. the unlocked add-on slots, filled in slot order
+ *   6. the offering, unless locked
  */
-import type { Character, Perk, Role } from "@fogroll/schema";
-import type { EngineIndex } from "./index-data.ts";
-import { createRng, pickOne, sample } from "./rng.ts";
+import type { Addon, Character, Item, Offering, Perk, Role } from "@fogroll/schema";
+import { itemAddonKey, powerAddonKey, type EngineIndex } from "./index-data.ts";
+import { createRng, pickOne, sample, type Rng } from "./rng.ts";
 
 export const PERK_SLOTS = 4;
+export const ADDON_SLOTS = 2;
 export const ROLES: readonly Role[] = ["survivor", "killer"];
+
+/** The item lock (and link value) for going in with no item. */
+export const NO_ITEM = "none";
 
 export type RoleChoice = Role | "any";
 
@@ -22,17 +30,38 @@ export type RoleChoice = Role | "any";
  */
 export type PerkPool = "all" | "owned";
 
+export interface ExtraFilters {
+  /** Only items and add-ons from the bloodweb, so no event items. */
+  bloodwebOnly: boolean;
+  /** Leave out offerings that are no longer in the game. */
+  skipRetired: boolean;
+  /** A survivor may roll no item at all (and so no add-ons), as often as any one item. */
+  allowNoItem: boolean;
+}
+
+export const DEFAULT_FILTERS: Readonly<ExtraFilters> = {
+  bloodwebOnly: true,
+  skipRetired: true,
+  allowNoItem: true,
+};
+
 export interface RollSettings {
   role: RoleChoice;
   /** Characters you own. `null` means all of them. */
   ownedCharacterIds: ReadonlySet<string> | null;
   perkPool: PerkPool;
+  /** Defaults to DEFAULT_FILTERS. */
+  filters?: ExtraFilters;
 }
 
-/** Slots to keep. A perk lock's array index is its slot. */
+/** Slots to keep. A perk or add-on lock's array index is its slot. */
 export interface Locks {
   characterId?: string | null;
   perkIds?: readonly (string | null | undefined)[];
+  /** An item id, or NO_ITEM to keep going in empty-handed. Survivors only. */
+  itemId?: string | null;
+  addonIds?: readonly (string | null | undefined)[];
+  offeringId?: string | null;
 }
 
 export interface Loadout {
@@ -40,6 +69,12 @@ export interface Loadout {
   characterId: string;
   /** Always PERK_SLOTS long, unique, in slot order. */
   perkIds: string[];
+  /** The survivor's item; null for no item. Always null for killers, whose power is their item. */
+  itemId: string | null;
+  /** Always ADDON_SLOTS long, in slot order; null where there's no add-on to give. */
+  addonIds: (string | null)[];
+  /** Null only when no offering can be rolled. */
+  offeringId: string | null;
 }
 
 export type RollError =
@@ -50,7 +85,10 @@ export type RollResult =
   | {
       ok: true;
       loadout: Loadout;
-      /** Locks that were dropped: unknown or disabled ids, duplicates, or the other role's perks. */
+      /**
+       * Locks that were dropped: unknown or disabled ids, duplicates, the other role's things, or
+       * an add-on or offering that doesn't fit the rest of the loadout.
+       */
       ignoredLocks: string[];
     }
   | { ok: false; error: RollError };
@@ -59,6 +97,8 @@ export interface RollOptions {
   /** Ids not to roll this time (used to make a single-slot re-roll actually change the slot). */
   exclude?: ReadonlySet<string>;
 }
+
+const filtersOf = (settings: RollSettings) => settings.filters ?? DEFAULT_FILTERS;
 
 /** The set of perk ids the settings allow for a role. */
 export function perkPoolFor(index: EngineIndex, settings: RollSettings, role: Role): Perk[] {
@@ -84,6 +124,42 @@ export function characterPoolFor(
 ): Character[] {
   const owned = settings.ownedCharacterIds;
   return index.characters[role].filter((c) => owned === null || owned.has(c.id));
+}
+
+/** The survivor items the settings allow. */
+export function itemPoolFor(index: EngineIndex, settings: RollSettings): Item[] {
+  const { bloodwebOnly } = filtersOf(settings);
+  return index.items.filter((i) => !bloodwebOnly || (i.inBloodweb && i.event === null));
+}
+
+/** The add-ons that fit a survivor's item, or a killer's power. */
+export function addonPoolFor(
+  index: EngineIndex,
+  settings: RollSettings,
+  character: Character,
+  item: Item | null,
+): Addon[] {
+  const key =
+    character.role === "survivor"
+      ? item && itemAddonKey(item.itemType)
+      : character.powerId && powerAddonKey(character.powerId);
+  const { bloodwebOnly } = filtersOf(settings);
+  return (key ? (index.addons.get(key) ?? []) : []).filter((a) => !bloodwebOnly || a.inBloodweb);
+}
+
+/** The offerings a character can burn under the settings. */
+export function offeringPoolFor(
+  index: EngineIndex,
+  settings: RollSettings,
+  character: Character,
+): Offering[] {
+  const { skipRetired } = filtersOf(settings);
+  return index.offerings.filter(
+    (o) =>
+      (o.role === "both" || o.role === character.role) &&
+      !(skipRetired && o.retired) &&
+      !o.unavailableFor.includes(character.id),
+  );
 }
 
 interface Plan {
@@ -128,6 +204,36 @@ function plan(
 
 const isError = (value: Plan | RollError): value is RollError => "code" in value;
 
+/** One option, avoiding excluded ones while there's anything else. */
+function pickFresh<T>(
+  rng: Rng,
+  options: readonly T[],
+  exclude: ReadonlySet<string>,
+  key: (option: T) => string,
+): T | undefined {
+  const fresh = options.filter((o) => !exclude.has(key(o)));
+  return pickOne(rng, fresh.length > 0 ? fresh : options);
+}
+
+/** `count` distinct options, avoiding excluded ones while there are enough others. */
+function sampleFresh<T extends { id: string }>(
+  rng: Rng,
+  options: readonly T[],
+  count: number,
+  exclude: ReadonlySet<string>,
+): T[] {
+  const drawn = sample(
+    rng,
+    options.filter((o) => !exclude.has(o.id)),
+    count,
+  );
+  if (drawn.length < count) {
+    const excluded = options.filter((o) => exclude.has(o.id));
+    drawn.push(...sample(rng, excluded, count - drawn.length));
+  }
+  return drawn;
+}
+
 export function roll(
   index: EngineIndex,
   settings: RollSettings,
@@ -138,47 +244,83 @@ export function roll(
   const rng = createRng(seed);
   const exclude = options.exclude ?? new Set<string>();
   const ignoredLocks: string[] = [];
+  const { snapshot } = index;
 
   // Resolve locks against the snapshot; anything unusable is dropped and reported.
-  let lockedCharacter: Character | undefined;
-  if (locks.characterId) {
-    const character = index.snapshot.characters[locks.characterId];
-    if (character && !index.disabled.has(character.id)) lockedCharacter = character;
-    else ignoredLocks.push(locks.characterId);
-  }
-  let lockedPerks: (Perk | undefined)[] = Array.from({ length: PERK_SLOTS }, (_, slot) => {
-    const id = locks.perkIds?.[slot];
+  const usable = <T extends { id: string }>(
+    record: Readonly<Record<string, T>>,
+    id: string | null | undefined,
+  ): T | undefined => {
     if (!id) return undefined;
-    const perk = index.snapshot.perks[id];
-    if (perk && !index.disabled.has(perk.id)) return perk;
+    const value = record[id];
+    if (value && !index.disabled.has(value.id)) return value;
     ignoredLocks.push(id);
     return undefined;
-  });
-  const seen = new Set<string>();
-  lockedPerks = lockedPerks.map((perk) => {
-    if (!perk) return undefined;
-    if (seen.has(perk.id)) {
-      ignoredLocks.push(perk.id);
-      return undefined;
-    }
-    seen.add(perk.id);
-    return perk;
-  });
+  };
+  const keepIf = <T extends { id: string }>(value: T | undefined, keep: (v: T) => boolean) => {
+    if (value === undefined || keep(value)) return value;
+    ignoredLocks.push(value.id);
+    return undefined;
+  };
+  const unique = <T extends { id: string }>(values: (T | undefined)[]) => {
+    const seen = new Set<string>();
+    return values.map((value) =>
+      keepIf(value, (v) => {
+        if (seen.has(v.id)) return false;
+        seen.add(v.id);
+        return true;
+      }),
+    );
+  };
+  const slots = <T>(count: number, at: (slot: number) => T) =>
+    Array.from({ length: count }, (_, i) => at(i));
 
-  // A lock decides the role; then the settings; then a draw between the roles that can roll.
+  let lockedCharacter = usable(snapshot.characters, locks.characterId);
+  let lockedPerks = unique(slots(PERK_SLOTS, (i) => usable(snapshot.perks, locks.perkIds?.[i])));
+  /** undefined: not locked; null: locked to no item. */
+  let lockedItem: Item | null | undefined =
+    locks.itemId === NO_ITEM ? null : usable(snapshot.items, locks.itemId);
+  let lockedAddons = unique(
+    slots(ADDON_SLOTS, (i) => usable(snapshot.addons, locks.addonIds?.[i])),
+  );
+  let lockedOffering = usable(snapshot.offerings, locks.offeringId);
+
+  // A lock decides the role (the first in slot order); then the settings; then a draw between
+  // the roles that can roll. Locks for the other role are dropped.
   let role: Role | undefined =
-    lockedCharacter?.role ?? lockedPerks.find((p) => p !== undefined)?.role;
+    lockedCharacter?.role ??
+    lockedPerks.find((p) => p !== undefined)?.role ??
+    (lockedItem !== undefined ? "survivor" : undefined) ??
+    lockedAddons.find((a) => a !== undefined)?.role ??
+    (lockedOffering?.role === "both" ? undefined : lockedOffering?.role);
   if (role !== undefined) {
-    lockedPerks = lockedPerks.map((perk) => {
-      if (perk && perk.role !== role) {
-        ignoredLocks.push(perk.id);
-        return undefined;
-      }
-      return perk;
-    });
+    const forRole = role;
+    lockedPerks = lockedPerks.map((p) => keepIf(p, (v) => v.role === forRole));
+    if (forRole === "killer" && lockedItem !== undefined) {
+      ignoredLocks.push(lockedItem?.id ?? NO_ITEM);
+      lockedItem = undefined;
+    }
+    lockedAddons = lockedAddons.map((a) => keepIf(a, (v) => v.role === forRole));
+    lockedOffering = keepIf(lockedOffering, (o) => o.role === "both" || o.role === forRole);
   } else if (settings.role !== "any") {
     role = settings.role;
   }
+
+  // Locked add-ons must fit together: a power add-on brings its killer, an item add-on its type.
+  let itemType: string | undefined;
+  lockedAddons = lockedAddons.map((addon) => {
+    if (addon === undefined) return undefined;
+    if (addon.kind === "power") {
+      lockedCharacter ??= addon.parentIds
+        .map((id) => index.killerByPower.get(id))
+        .find((k) => k !== undefined && !index.disabled.has(k.id));
+      const power = lockedCharacter?.powerId;
+      return keepIf(addon, (a) => power != null && a.parentIds.includes(power));
+    }
+    if (lockedItem !== undefined) return keepIf(addon, (a) => a.itemType === lockedItem?.itemType);
+    itemType ??= addon.itemType ?? undefined;
+    return keepIf(addon, (a) => a.itemType === itemType);
+  });
 
   let chosen: Plan | RollError;
   if (role !== undefined) {
@@ -194,18 +336,86 @@ export function roll(
   const drawn = sample(rng, chosen.perkCandidates, chosen.needed);
   const perkIds = chosen.lockedPerks.map((perk) => perk?.id ?? (drawn.shift() as Perk).id);
 
+  // The item: survivors only. "No item" is one more option, when allowed and no add-on is locked.
+  let item: Item | null = null;
+  if (chosen.role === "survivor") {
+    if (lockedItem !== undefined) {
+      item = lockedItem;
+    } else {
+      let pool = itemPoolFor(index, settings);
+      if (itemType !== undefined) {
+        const typed = pool.filter((i) => i.itemType === itemType);
+        if (typed.length > 0) {
+          pool = typed;
+        } else {
+          // The filters allow no item the locked add-ons fit, so the add-ons give way.
+          lockedAddons = lockedAddons.map((a) => keepIf(a, () => false));
+          itemType = undefined;
+        }
+      }
+      const choices: (Item | null)[] = [...pool];
+      if (filtersOf(settings).allowNoItem && itemType === undefined) choices.push(null);
+      item = pickFresh(rng, choices, exclude, (i) => i?.id ?? NO_ITEM) ?? null;
+    }
+  }
+
+  const lockedAddonIds = new Set(lockedAddons.flatMap((a) => (a ? [a.id] : [])));
+  const addonChoices = addonPoolFor(index, settings, character, item).filter(
+    (a) => !lockedAddonIds.has(a.id),
+  );
+  const open = lockedAddons.filter((a) => a === undefined).length;
+  const drawnAddons = sampleFresh(rng, addonChoices, open, exclude);
+  const addonIds = lockedAddons.map((addon) => addon?.id ?? drawnAddons.shift()?.id ?? null);
+
+  const offering =
+    keepIf(lockedOffering, (o) => !o.unavailableFor.includes(character.id)) ??
+    pickFresh(rng, offeringPoolFor(index, settings, character), exclude, (o) => o.id);
+
   return {
     ok: true,
-    loadout: { role: chosen.role, characterId: character.id, perkIds },
+    loadout: {
+      role: chosen.role,
+      characterId: character.id,
+      perkIds,
+      itemId: item?.id ?? null,
+      addonIds,
+      offeringId: offering?.id ?? null,
+    },
     ignoredLocks,
   };
 }
 
-export type Slot = "character" | number;
+/** A perk slot is its index; add-on slots are `addon-0` and `addon-1`. */
+export type Slot = "character" | number | "item" | AddonSlot | "offering";
+export type AddonSlot = `addon-${number}`;
+export const addonSlot = (index: number): AddonSlot => `addon-${index}`;
+
+/** Locks that keep every slot of a loadout except the `free` ones. */
+export function lockLoadout(loadout: Loadout, free: ReadonlySet<Slot> = new Set()): Locks {
+  return {
+    characterId: free.has("character") ? null : loadout.characterId,
+    perkIds: loadout.perkIds.map((id, i) => (free.has(i) ? null : id)),
+    itemId: free.has("item") || loadout.role !== "survivor" ? null : (loadout.itemId ?? NO_ITEM),
+    addonIds: loadout.addonIds.map((id, i) => (free.has(addonSlot(i)) ? null : id)),
+    offeringId: free.has("offering") ? null : loadout.offeringId,
+  };
+}
+
+function valueAt(loadout: Loadout, slot: Slot): string | null {
+  if (slot === "character") return loadout.characterId;
+  if (slot === "item") return loadout.role === "survivor" ? (loadout.itemId ?? NO_ITEM) : null;
+  if (slot === "offering") return loadout.offeringId;
+  if (typeof slot === "number") return loadout.perkIds[slot] ?? null;
+  return loadout.addonIds[Number(slot.slice("addon-".length))] ?? null;
+}
 
 /**
  * Re-rolls one slot and keeps everything else. The slot gets a different value when there is one
  * to give; otherwise it may come back unchanged.
+ *
+ * Add-ons belong to the item, or to the killer's power, so re-rolling the item or a killer
+ * re-rolls the add-ons too, except those in `pinned` (the slots the person locked). A pinned
+ * power add-on keeps its killer, so the character can't change then.
  */
 export function rerollSlot(
   index: EngineIndex,
@@ -213,13 +423,17 @@ export function rerollSlot(
   current: Loadout,
   slot: Slot,
   seed: number,
+  pinned: ReadonlySet<Slot> = new Set(),
 ): RollResult {
-  const locks: Locks = {
-    characterId: slot === "character" ? null : current.characterId,
-    perkIds: current.perkIds.map((id, i) => (i === slot ? null : id)),
-  };
-  const currentValue = slot === "character" ? current.characterId : current.perkIds[slot];
-  if (currentValue !== undefined) {
+  const free = new Set<Slot>([slot]);
+  if (slot === "item" || (slot === "character" && current.role === "killer")) {
+    current.addonIds.forEach((_, i) => {
+      if (!pinned.has(addonSlot(i))) free.add(addonSlot(i));
+    });
+  }
+  const locks = lockLoadout(current, free);
+  const currentValue = valueAt(current, slot);
+  if (currentValue !== null) {
     const changed = roll(index, settings, seed, locks, { exclude: new Set([currentValue]) });
     if (changed.ok) return changed;
   }

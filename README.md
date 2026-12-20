@@ -7,8 +7,8 @@ A Dead by Daylight loadout randomizer and streak overlay, for every PC store.
 > Behaviour Interactive Inc. See [NOTICE.md](NOTICE.md).
 
 The design, research and roadmap are in [PLAN.md](PLAN.md). This repository currently holds
-**phase 1, the data pipeline**, and **phase 2, the randomizer**: a seeded roll engine and the web
-page that uses it.
+**phase 1, the data pipeline**, and **phases 2 to 4, the randomizer**: a seeded roll engine and
+the web page that uses it, with icons, items, add-ons, offerings and share links.
 
 ## Requirements
 
@@ -20,24 +20,35 @@ page that uses it.
 ```sh
 pnpm install
 pnpm sync      # download game data and build generated/snapshot.json
-pnpm icons     # download perk icons and portraits (optional; the site works without them)
+pnpm icons     # download icons and portraits (optional; the site works without them)
 pnpm check     # type-check, test, and check formatting
 pnpm --filter @fogroll/web dev    # run the randomizer at http://localhost:5173
 ```
 
 ## The randomizer
 
-`packages/engine` rolls a loadout: a role, a character and four perks. It is pure and seeded, so
-the same seed and settings always give the same loadout. It respects:
+`packages/engine` rolls a loadout: a role, a character, four perks, an item (survivors) or the
+killer's power, two add-ons that fit it, and an offering. It is pure and seeded, so the same seed
+and settings always give the same loadout. It respects:
 
 - **Owned characters.** Only characters you own are rolled, and with "Only perks you can equip"
   only their perks plus the general perks.
 - **Locks.** A locked slot keeps its value when you roll the rest. A lock that no longer fits your
-  settings (another role, a character you unticked) is rolled again and reported.
+  settings (another role, a character you unticked) is rolled again and reported. Locked add-ons
+  hold their item type or killer in place.
+- **Item and offering filters**, all on by default: only bloodweb items (no event items), survivors
+  sometimes go in with no item, and retired offerings are skipped. Killer-specific offerings (the
+  Splinters) are never rolled for the killer who can't burn them.
 - **The killswitch.** Anything listed in the snapshot's `disabled` is never rolled.
 
 Its tests include property tests over thousands of random settings and a chi-square check that
 perks are picked uniformly.
+
+**Share links.** The page's address always holds the current loadout as readable ids, for example
+`?c=268435473&p=Play_With_Your_Food.Monstrous_Shrine.K31P02.K36P02&a=Addon_Kanobo_ChippedSaihai.Addon_Kanobo_WoodenOniMask&o=SmokingSplinter`
+(survivor links add `i`, the item, or `i=none`). Opening a link rolls with every slot locked to it, so anything
+the game has since removed is rolled fresh and the page says so. Links name ids, not a seed, so
+they keep working when the game data changes.
 
 `apps/web` is the SvelteKit site, built as static files (`pnpm --filter @fogroll/web build`
 writes `apps/web/build/`). It copies `generated/snapshot.json` into the build with a content hash
@@ -81,21 +92,25 @@ go in [`packages/sync/overrides/`](packages/sync/overrides):
 - **`text.json`**: fill in perk numbers that upstream doesn't provide (shown as "?" until
   then). Check them in-game or on the wiki; never guess.
 - **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
-  couldn't match, find the file on the wiki and add its exact file name under the perk or
-  character id.
+  couldn't match, find the file on the wiki and add its exact file name under its id, in the
+  section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Missing
+  perk icons and portraits fail the run; the others are only listed.
 
 Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm sync`.
 
 ## Icons
 
-`pnpm icons` (after `pnpm sync`) fetches perk icons and character portraits from
-[deadbydaylight.wiki.gg](https://deadbydaylight.wiki.gg/) and converts them to small WebP files
-in `generated/icons/`, named by content hash. The web build copies them into the site.
+`pnpm icons` (after `pnpm sync`) fetches perk, item, add-on, offering and power icons and
+character portraits from [deadbydaylight.wiki.gg](https://deadbydaylight.wiki.gg/) and converts
+them to small WebP files in `generated/icons/`, named by content hash. The web build copies them
+into the site.
 
-The wiki's `robots.txt` disallows its API to scripts, so the job reads three ordinary article
-pages (Perks, Survivors, Killers) to learn the file names, then downloads one image at a time and
-only files that are new or changed since the last run. Licensed characters get no portrait.
-`pnpm icons:offline` rebuilds from the cached originals in `.cache/icons/`.
+The wiki's `robots.txt` disallows its API to scripts, so the job reads seven ordinary article
+pages (Perks, Survivors, Killers, Items, Add-ons, Offerings, Powers) to learn the file names, then
+downloads one image at a time and only files that are new or changed since the last run. Some
+add-ons share a name across killers (Mirror Shards, Begrimed Chains); for those the match also
+needs the power's name, so one killer never shows another's art. Licensed characters get no
+portrait. `pnpm icons:offline` rebuilds from the cached originals in `.cache/icons/`.
 
 ## Layout
 

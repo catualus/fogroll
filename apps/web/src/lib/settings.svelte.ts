@@ -2,7 +2,13 @@
  * The player's settings, kept in localStorage as versioned JSON so a future format change can
  * migrate old settings instead of losing them.
  */
-import type { PerkPool, RoleChoice, RollSettings } from "@fogroll/engine";
+import {
+  DEFAULT_FILTERS,
+  type ExtraFilters,
+  type PerkPool,
+  type RoleChoice,
+  type RollSettings,
+} from "@fogroll/engine";
 
 const STORAGE_KEY = "fogroll:settings";
 
@@ -12,10 +18,23 @@ interface StoredV1 {
   perkPool: PerkPool;
   /** Owned character ids; null means all. */
   owned: string[] | null;
+  /** Added in phase 4; older saved settings get the defaults. */
+  filters?: ExtraFilters;
 }
 
 const ROLE_CHOICES: readonly RoleChoice[] = ["any", "survivor", "killer"];
 const PERK_POOLS: readonly PerkPool[] = ["all", "owned"];
+
+function parseFilters(value: unknown): ExtraFilters {
+  const v = (typeof value === "object" && value !== null ? value : {}) as Partial<ExtraFilters>;
+  const flag = (key: keyof ExtraFilters) =>
+    typeof v[key] === "boolean" ? v[key] : DEFAULT_FILTERS[key];
+  return {
+    bloodwebOnly: flag("bloodwebOnly"),
+    skipRetired: flag("skipRetired"),
+    allowNoItem: flag("allowNoItem"),
+  };
+}
 
 function parse(raw: string | null): StoredV1 | null {
   if (raw === null) return null;
@@ -30,6 +49,7 @@ function parse(raw: string | null): StoredV1 | null {
       perkPool: PERK_POOLS.includes(v.perkPool as PerkPool) ? (v.perkPool as PerkPool) : "all",
       owned:
         Array.isArray(v.owned) && v.owned.every((id) => typeof id === "string") ? v.owned : null,
+      filters: parseFilters(v.filters),
     };
   } catch {
     return null;
@@ -41,11 +61,18 @@ export class Settings {
   perkPool = $state<PerkPool>("all");
   /** Owned character ids; null means all. Replaced, never mutated. */
   owned = $state.raw<ReadonlySet<string> | null>(null);
+  /** Replaced, never mutated. */
+  filters = $state.raw<ExtraFilters>({ ...DEFAULT_FILTERS });
   /** False until saved settings are read, so the page never shows a choice it's about to change. */
   ready = $state(false);
 
   get rollSettings(): RollSettings {
-    return { role: this.role, perkPool: this.perkPool, ownedCharacterIds: this.owned };
+    return {
+      role: this.role,
+      perkPool: this.perkPool,
+      ownedCharacterIds: this.owned,
+      filters: this.filters,
+    };
   }
 
   /** Call once in the browser. */
@@ -60,6 +87,7 @@ export class Settings {
       this.role = stored.role;
       this.perkPool = stored.perkPool;
       this.owned = stored.owned === null ? null : new Set(stored.owned);
+      this.filters = stored.filters ?? { ...DEFAULT_FILTERS };
     }
     this.ready = true;
   }
@@ -70,6 +98,7 @@ export class Settings {
       role: this.role,
       perkPool: this.perkPool,
       owned: this.owned === null ? null : [...this.owned].sort(),
+      filters: this.filters,
     };
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(stored));
@@ -100,6 +129,11 @@ export class Settings {
 
   setPerkPool(pool: PerkPool): void {
     this.perkPool = pool;
+    this.save();
+  }
+
+  setFilter(key: keyof ExtraFilters, value: boolean): void {
+    this.filters = { ...this.filters, [key]: value };
     this.save();
   }
 }
