@@ -41,6 +41,20 @@ export const placeOverlay = (corner: Corner, scale: number) =>
 export const setOverlayVisible = (visible: boolean) =>
   invoke<void>("set_overlay_visible", { visible });
 
+export interface StreamInfo {
+  /** The OBS address without the piece, ending in "/"; null when the server isn't running. */
+  base: string | null;
+  /** Why it isn't running, for the player. */
+  problem: string | null;
+  /** True when the remembered port was taken, so the address changed this time. */
+  moved: boolean;
+}
+export const streamInfo = () => invoke<StreamInfo>("stream_info");
+/** The old address stops working; returns the new one. */
+export const newStreamToken = () => invoke<StreamInfo>("stream_new_token");
+/** Main window → OBS browser sources: the same view the overlay window draws. */
+export const sendStreamView = (view: OverlayView) => invoke<void>("stream_view", { view });
+
 export const onHotkey = (handler: (action: HotkeyAction) => void): Promise<UnlistenFn> =>
   listen<HotkeyAction>("hotkey", (event) => handler(event.payload));
 export const onGame = (handler: (status: GameStatus) => void): Promise<UnlistenFn> =>

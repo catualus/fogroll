@@ -1,10 +1,11 @@
 //! Fogroll's desktop helper. The Rust side is kept small: the overlay window, global hotkeys,
-//! the game check and saving files. The streak itself is kept by the web side (packages/streak),
-//! which this hands hotkey presses to.
+//! the game check, the OBS browser source and saving files. The streak itself is kept by the web
+//! side (packages/streak), which this hands hotkey presses to.
 
 mod game;
 mod hotkeys;
 mod overlay;
+mod stream;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -19,6 +20,7 @@ struct Shared {
     hotkeys: Mutex<hotkeys::Hotkeys>,
     game: Mutex<game::GameStatus>,
     placement: Mutex<overlay::Placement>,
+    stream: stream::Stream,
 }
 
 fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
@@ -120,6 +122,27 @@ fn set_overlay_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     overlay::set_visible(&app, visible)
 }
 
+/// The OBS browser source's address, and whether it's running.
+#[tauri::command]
+fn stream_info(state: tauri::State<Shared>) -> stream::StreamInfo {
+    state.stream.info()
+}
+
+/// Hands the OBS browser sources the overlay's state (the same the overlay window draws).
+#[tauri::command]
+fn stream_view(state: tauri::State<Shared>, view: serde_json::Value) {
+    state.stream.send_view(view.to_string());
+}
+
+/// A new secret in the OBS address: the old address stops working.
+#[tauri::command]
+fn stream_new_token(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+) -> Result<stream::StreamInfo, String> {
+    state.stream.new_token(&app)
+}
+
 /// Checks the game every few seconds and tells every window when that changes.
 fn watch_game(app: AppHandle) {
     std::thread::spawn(move || loop {
@@ -175,13 +198,20 @@ pub fn run() {
                 hotkeys: Mutex::new(keys),
                 game: Mutex::new(game::status()),
                 placement: Mutex::new(overlay::Placement::default()),
+                stream: stream::Stream::start(&handle),
             });
             // The windows are made only now ("create": false in tauri.conf.json): made earlier,
-            // a fast page could call a command before the state above exists.
-            for window in &app.config().app.windows {
+            // a fast page could call a command before the state above exists. The main window
+            // comes last, once the overlay is made and click-through, as it shows the overlay.
+            let windows = &app.config().app.windows;
+            let (main, others): (Vec<_>, Vec<_>) = windows.iter().partition(|w| w.label == "main");
+            for window in others {
                 tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
             }
             overlay::prepare(&handle)?;
+            for window in main {
+                tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
+            }
             watch_game(handle);
             Ok(())
         })
@@ -195,7 +225,10 @@ pub fn run() {
             set_hotkey,
             reset_hotkeys,
             place_overlay,
-            set_overlay_visible
+            set_overlay_visible,
+            stream_info,
+            stream_view,
+            stream_new_token
         ])
         .build(tauri::generate_context!())
         .expect("couldn't start the Fogroll helper");

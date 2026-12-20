@@ -1,0 +1,62 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import LoadoutPiece from "./lib/overlay/LoadoutPiece.svelte";
+  import ResultsPiece from "./lib/overlay/ResultsPiece.svelte";
+  import StreakPiece from "./lib/overlay/StreakPiece.svelte";
+  import OverlayCard from "./lib/OverlayCard.svelte";
+  import { STREAM_PIECES, type StreamPiece } from "./lib/stream.ts";
+  import type { OverlayView } from "./lib/view.ts";
+
+  // The address is /obs/<token>/<piece>, served by the helper (src-tauri/src/stream.rs).
+  const [, , token = "", name = ""] = location.pathname.split("/");
+  const piece = STREAM_PIECES.find((p) => p.id === name) as StreamPiece | undefined;
+
+  let view = $state.raw<OverlayView | null>(null);
+  let width = $state(0);
+  let height = $state(0);
+  /** Drawn to fill the browser source: its width and height in OBS set the size. */
+  const zoom = $derived(piece ? Math.min(width / piece.width, height / piece.height) : 1);
+
+  onMount(() => {
+    const events = new EventSource(`/obs/${token}/events`);
+    events.onmessage = (event) => (view = JSON.parse(event.data) as OverlayView);
+    // Closed for good (not just reconnecting): the address was replaced, so show nothing.
+    events.onerror = () => {
+      if (events.readyState === EventSource.CLOSED) view = null;
+    };
+    return () => events.close();
+  });
+</script>
+
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+
+<!--
+  Fixed layouts, scaled as a whole, so a source looks the same at any size. Before the first game,
+  the results piece has nothing to show, so it draws nothing rather than an empty box.
+-->
+{#if view && piece && !(piece.id === "results" && view.recent.length === 0)}
+  <div class="origin-top-left" style:zoom aria-hidden="true">
+    {#if piece.id === "card"}
+      <OverlayCard view={{ ...view, opacity: 1, scale: 1 }} />
+    {:else}
+      <div class="p-1">
+        <div
+          class={[
+            "fogroll-panel flex rounded-xl border border-rule bg-paper shadow-[0_8px_30px_rgb(0_0_0/0.5)] [&>*]:flex-1",
+            piece.id === "results" ? "px-2 py-[7px]" : "p-3",
+          ]}
+          style:width="{piece.width - 8}px"
+          style:height="{piece.height - 8}px"
+        >
+          {#if piece.id === "streak"}
+            <StreakPiece {view} />
+          {:else if piece.id === "loadout"}
+            <LoadoutPiece {view} />
+          {:else}
+            <ResultsPiece {view} />
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+{/if}

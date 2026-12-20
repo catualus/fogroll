@@ -2,6 +2,7 @@
   import type { Corner } from "../bridge.ts";
   import type { Helper } from "../helper.svelte.ts";
   import OverlayCard from "../OverlayCard.svelte";
+  import StreamPanel from "../StreamPanel.svelte";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -189,4 +190,6 @@
       </fieldset>
     </div>
   </div>
+
+  <StreamPanel {helper} />
 </div>

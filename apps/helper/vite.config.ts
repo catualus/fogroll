@@ -3,7 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
-// Two pages, one per window: the helper's own window and the in-game overlay.
+// Three pages: the helper's own window, the in-game overlay, and the OBS browser source (served
+// by the helper itself, from the built files: see src-tauri/src/stream.rs).
 export default defineConfig({
   plugins: [tailwindcss(), svelte({ compilerOptions: { runes: true } })],
   clearScreen: false,
@@ -15,6 +16,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, "index.html"),
         overlay: resolve(import.meta.dirname, "overlay.html"),
+        obs: resolve(import.meta.dirname, "obs.html"),
       },
     },
   },

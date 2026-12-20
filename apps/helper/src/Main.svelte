@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { onOverlayReady, sendView } from "./lib/bridge.ts";
+  import { onOverlayReady, sendStreamView, sendView } from "./lib/bridge.ts";
   import { Helper } from "./lib/helper.svelte.ts";
   import HotkeysPanel from "./lib/HotkeysPanel.svelte";
   import { Motion } from "./lib/motion.svelte.ts";
@@ -30,9 +30,11 @@
     };
   });
 
-  // Keep the overlay window in step: what it draws, and whether it shows.
+  // Keep the overlay window and the OBS sources in step: what they draw, and whether it shows.
   $effect(() => {
-    void sendView(helper.view);
+    const view = helper.view;
+    void sendView(view);
+    sendStreamView(view).catch(() => {});
   });
   $effect(() => {
     void helper.overlayShowing;
