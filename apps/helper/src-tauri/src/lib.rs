@@ -3,6 +3,7 @@
 //! streak itself is kept by the web side (packages/streak), which this hands hotkey presses to.
 
 mod capture;
+mod desktop;
 mod game;
 mod hotkeys;
 mod overlay;
@@ -255,6 +256,22 @@ fn stream_new_token(
     state.stream.new_token(&app)
 }
 
+/// Whether closing keeps the helper in the tray, and whether it starts with Windows.
+#[tauri::command]
+fn desktop_status(app: AppHandle) -> desktop::DesktopStatus {
+    desktop::status(&app)
+}
+
+#[tauri::command]
+fn set_close_to_tray(app: AppHandle, on: bool) -> desktop::DesktopStatus {
+    desktop::set_close_to_tray(&app, on)
+}
+
+#[tauri::command]
+fn set_start_with_windows(app: AppHandle, on: bool) -> Result<desktop::DesktopStatus, String> {
+    desktop::set_start_with_windows(&app, on)
+}
+
 /// Set when another window comes to the front, to check the game at once.
 static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 
@@ -302,14 +319,16 @@ fn watch_game(app: AppHandle) {
 }
 
 /// Whether a helper is already running for this Windows user, in which case its window is
-/// brought forward. A second copy would draw a second overlay, find every hotkey taken, and
-/// save over the first one's streak.
+/// brought forward (out of the tray too). A second copy would draw a second overlay, find every
+/// hotkey taken, and save over the first one's streak. A second start with Windows (`--hidden`)
+/// leaves the first one where it is.
 #[cfg(windows)]
-fn already_running() -> bool {
+fn already_running(hidden: bool) -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        FindWindowW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        SW_SHOW,
     };
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let name = wide("Local\\Fogroll.Helper");
@@ -318,14 +337,17 @@ fn already_running() -> bool {
         CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         GetLastError() == ERROR_ALREADY_EXISTS
     };
-    if taken {
+    if taken && !hidden {
         let title = wide("Fogroll Helper");
-        // SAFETY: looks up a top-level window by its title; the handle is only shown and raised.
+        // SAFETY: looks up a top-level window by its title (hidden ones included); the handle is
+        // only shown and raised.
         unsafe {
             let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
             if !hwnd.is_null() {
                 if IsIconic(hwnd) != 0 {
                     ShowWindow(hwnd, SW_RESTORE);
+                } else if IsWindowVisible(hwnd) == 0 {
+                    ShowWindow(hwnd, SW_SHOW);
                 }
                 SetForegroundWindow(hwnd);
             }
@@ -335,12 +357,14 @@ fn already_running() -> bool {
 }
 
 #[cfg(not(windows))]
-fn already_running() -> bool {
+fn already_running(_hidden: bool) -> bool {
     false
 }
 
 pub fn run() {
-    if already_running() {
+    // Started with Windows: wait in the tray rather than open the window.
+    let hidden = std::env::args().any(|arg| arg == desktop::HIDDEN_ARG);
+    if already_running(hidden) {
         return;
     }
     let app = tauri::Builder::default()
@@ -364,10 +388,14 @@ pub fn run() {
                 })
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let mut keys = hotkeys::Hotkeys::load(&handle);
             keys.register(&handle);
+            let desktop = desktop::load(&handle);
+            desktop::check_run_key(&desktop);
+            let place = desktop.place;
+            app.manage(desktop::DesktopState(Mutex::new(desktop)));
             app.manage(Shared {
                 hotkeys: Mutex::new(keys),
                 game: Mutex::new(game::status()),
@@ -383,9 +411,17 @@ pub fn run() {
                 tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
             }
             overlay::prepare(&handle)?;
+            // Made hidden, put back where it was, then shown: no jump from the default place.
             for window in main {
-                tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
+                let made = tauri::WebviewWindowBuilder::from_config(app, window)?
+                    .visible(false)
+                    .build()?;
+                desktop::restore(&made, place);
+                if !hidden {
+                    made.show()?;
+                }
             }
+            desktop::tray(&handle)?;
             watch_game(handle);
             Ok(())
         })
@@ -408,22 +444,36 @@ pub fn run() {
             set_overlay_visible,
             stream_info,
             stream_view,
-            stream_new_token
+            stream_new_token,
+            desktop_status,
+            set_close_to_tray,
+            set_start_with_windows
         ])
         .build(tauri::generate_context!())
         .expect("couldn't start the Fogroll helper");
 
     app.run(|app, event| {
-        // Closing the main window quits, overlay and all.
-        if let RunEvent::WindowEvent {
-            label,
-            event: WindowEvent::CloseRequested { .. },
-            ..
-        } = event
-        {
-            if label == "main" {
-                app.exit(0);
+        let RunEvent::WindowEvent { label, event, .. } = event else { return };
+        if label != "main" {
+            return;
+        }
+        match event {
+            // Closing the main window hides it in the tray, or quits, overlay and all.
+            WindowEvent::CloseRequested { api, .. } => {
+                let to_tray = app.state::<desktop::DesktopState>().0.lock().unwrap().close_to_tray;
+                if to_tray {
+                    api.prevent_close();
+                    desktop::hide_main(app);
+                } else {
+                    desktop::quit(app);
+                }
             }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                if let Some(window) = app.get_webview_window("main") {
+                    desktop::remember(&window);
+                }
+            }
+            _ => {}
         }
     });
 }

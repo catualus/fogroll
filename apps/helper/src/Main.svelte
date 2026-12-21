@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import { onOverlayReady, sendStreamView, sendView } from "./lib/bridge.ts";
   import { Helper } from "./lib/helper.svelte.ts";
+  import BackgroundPanel from "./lib/BackgroundPanel.svelte";
   import HotkeysPanel from "./lib/HotkeysPanel.svelte";
   import { Motion } from "./lib/motion.svelte.ts";
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
@@ -195,6 +196,7 @@
           <SyncPage {helper} />
         {:else if page === "hotkeys"}
           <HotkeysPanel {helper} />
+          <BackgroundPanel />
         {:else}
           <HistoryPage {helper} />
         {/if}

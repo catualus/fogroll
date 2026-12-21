@@ -1,0 +1,340 @@
+//! Living beside the game: a tray icon, starting with Windows (waiting in the tray), closing the
+//! window into the tray, and putting the window back where it was.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+
+/// Given by the Run key, so a start with Windows waits in the tray instead of opening.
+pub const HIDDEN_ARG: &str = "--hidden";
+/// Kept beside the web side's files, but only this side reads or writes it.
+const FILE: &str = "desktop.json";
+
+/// Where the main window was, in screen pixels: its outer corner and its inner size.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Desktop {
+    /// Closing the window keeps the helper running in the tray, hotkeys and overlay included.
+    pub close_to_tray: bool,
+    /// Whether the person asked to start with Windows. The Run key is put back from this if
+    /// something (an update's reinstall) took it away.
+    pub start_with_windows: bool,
+    pub place: Option<Place>,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self { close_to_tray: true, start_with_windows: false, place: None }
+    }
+}
+
+pub struct DesktopState(pub Mutex<Desktop>);
+
+/// What the window shows of these settings.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopStatus {
+    pub close_to_tray: bool,
+    pub start_with_windows: bool,
+}
+
+fn file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join(FILE))
+}
+
+pub fn load(app: &AppHandle) -> Desktop {
+    file(app)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the settings and the window's place. Losing this to a crash only loses the place.
+pub fn save(app: &AppHandle) {
+    let Some(state) = app.try_state::<DesktopState>() else { return };
+    let Ok(text) = serde_json::to_string(&*state.0.lock().unwrap()) else { return };
+    if let Some(path) = file(app) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, text);
+    }
+}
+
+pub fn status(app: &AppHandle) -> DesktopStatus {
+    let desktop = app.state::<DesktopState>().0.lock().unwrap().clone();
+    DesktopStatus {
+        close_to_tray: desktop.close_to_tray,
+        start_with_windows: desktop.start_with_windows && run_key::get().is_some(),
+    }
+}
+
+pub fn set_close_to_tray(app: &AppHandle, on: bool) -> DesktopStatus {
+    app.state::<DesktopState>().0.lock().unwrap().close_to_tray = on;
+    save(app);
+    status(app)
+}
+
+pub fn set_start_with_windows(app: &AppHandle, on: bool) -> Result<DesktopStatus, String> {
+    run_key::set(if on { Some(run_command()?) } else { None })?;
+    app.state::<DesktopState>().0.lock().unwrap().start_with_windows = on;
+    save(app);
+    Ok(status(app))
+}
+
+/// The Run key's command: this program, waiting in the tray.
+fn run_command() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(format!("\"{}\" {HIDDEN_ARG}", exe.display()))
+}
+
+/// At start: the Run key follows what the person chose, and points at this copy of the helper
+/// (an update or a move to another folder changes the path).
+pub fn check_run_key(desktop: &Desktop) {
+    if !desktop.start_with_windows {
+        return;
+    }
+    if let Ok(command) = run_command() {
+        if run_key::get().as_deref() != Some(command.as_str()) {
+            let _ = run_key::set(Some(command));
+        }
+    }
+}
+
+/// Brings the main window back from the tray, a minimised state or behind other windows. Only
+/// ever from the person's own action: a tray click, or starting the helper a second time.
+pub fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Closes the window into the tray, keeping its place.
+pub fn hide_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        remember(&window);
+        let _ = window.hide();
+    }
+    save(app);
+}
+
+pub fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Fogroll Helper", true, None::<&str>)?;
+    let reroll = MenuItem::with_id(app, "reroll", "New loadout", true, None::<&str>)?;
+    let line = PredefinedMenuItem::separator(app)?;
+    let leave = MenuItem::with_id(app, "quit", "Quit Fogroll Helper", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &reroll, &line, &leave])?;
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("Fogroll Helper")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            // The same as the hotkey, so the window says what it rolled.
+            "reroll" => {
+                let _ = app.emit_to("main", "hotkey", "reroll");
+            }
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+pub fn quit(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        remember(&window);
+    }
+    save(app);
+    app.exit(0);
+}
+
+/// Notes where the window is, unless it's minimised or hidden (where its place means nothing).
+/// While maximised, the place it had before is kept, to go back to.
+pub fn remember(window: &WebviewWindow) {
+    if window.is_minimized().unwrap_or(true) || !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    let (Ok(corner), Ok(size)) = (window.outer_position(), window.inner_size()) else { return };
+    let state = window.state::<DesktopState>();
+    let mut desktop = state.0.lock().unwrap();
+    desktop.place = Some(match (maximized, desktop.place) {
+        (true, Some(before)) => Place { maximized: true, ..before },
+        _ => Place { x: corner.x, y: corner.y, width: size.width, height: size.height, maximized },
+    });
+}
+
+/// Whether a window at `place` would show its title bar on one of these screens (given as
+/// corner and size), so it can be dragged; a screen since unplugged doesn't count.
+pub fn on_a_screen(place: &Place, screens: &[(i32, i32, u32, u32)]) -> bool {
+    // A point in the title bar, a little in from the left.
+    let (x, y) = (place.x.saturating_add(80), place.y.saturating_add(16));
+    screens.iter().any(|&(left, top, width, height)| {
+        x >= left
+            && y >= top
+            && i64::from(x) < i64::from(left) + i64::from(width)
+            && i64::from(y) < i64::from(top) + i64::from(height)
+    })
+}
+
+/// Puts the window back as it was: its size always, its place when that's still on a screen.
+pub fn restore(window: &WebviewWindow, place: Option<Place>) {
+    let Some(place) = place else { return };
+    let _ = window.set_size(PhysicalSize::new(place.width, place.height));
+    let screens: Vec<_> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+        .collect();
+    if on_a_screen(&place, &screens) {
+        let _ = window.set_position(PhysicalPosition::new(place.x, place.y));
+    }
+    if place.maximized {
+        let _ = window.maximize();
+    }
+}
+
+#[cfg(windows)]
+mod run_key {
+    //! The current user's Run key: what Windows starts at sign-in. No administrator rights.
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
+        RRF_RT_REG_SZ,
+    };
+
+    const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const NAME: &str = "Fogroll Helper";
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    pub fn get() -> Option<String> {
+        let (key, name) = (wide(KEY), wide(NAME));
+        let mut buffer = [0u16; 1024];
+        let mut bytes = std::mem::size_of_val(&buffer) as u32;
+        // SAFETY: reads one string value into a buffer whose size in bytes is passed with it.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        if result != ERROR_SUCCESS {
+            return None;
+        }
+        let chars = (bytes as usize / 2).saturating_sub(1);
+        Some(String::from_utf16_lossy(&buffer[..chars.min(buffer.len())]))
+    }
+
+    /// Sets the value to `command`, or removes it with None.
+    pub fn set(command: Option<String>) -> Result<(), String> {
+        let (key, name) = (wide(KEY), wide(NAME));
+        // SAFETY: writes or deletes one value under the current user's Run key; the data is a
+        // NUL-terminated UTF-16 string whose size in bytes is passed with it.
+        let result = unsafe {
+            match &command {
+                Some(command) => {
+                    let data = wide(command);
+                    RegSetKeyValueW(
+                        HKEY_CURRENT_USER,
+                        key.as_ptr(),
+                        name.as_ptr(),
+                        REG_SZ,
+                        data.as_ptr().cast(),
+                        (data.len() * 2) as u32,
+                    )
+                }
+                None => RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()),
+            }
+        };
+        // Removing a value that isn't there is fine.
+        if result == ERROR_SUCCESS || (command.is_none() && get().is_none()) {
+            Ok(())
+        } else {
+            Err(format!("Windows wouldn't change the startup list (error {result})."))
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod run_key {
+    pub fn get() -> Option<String> {
+        None
+    }
+    pub fn set(_command: Option<String>) -> Result<(), String> {
+        Err("Starting with the system is only offered on Windows.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREENS: [(i32, i32, u32, u32); 2] = [(0, 0, 1920, 1080), (-1280, 100, 1280, 1024)];
+
+    fn at(x: i32, y: i32) -> Place {
+        Place { x, y, width: 960, height: 780, maximized: false }
+    }
+
+    #[test]
+    fn keeps_a_place_whose_title_bar_is_on_a_screen() {
+        assert!(on_a_screen(&at(100, 100), &SCREENS));
+        assert!(on_a_screen(&at(-1200, 200), &SCREENS));
+        // Mostly off the right edge, but the title bar's grip is still on the screen.
+        assert!(on_a_screen(&at(1800, 900), &SCREENS));
+    }
+
+    #[test]
+    fn drops_a_place_on_an_unplugged_screen() {
+        assert!(!on_a_screen(&at(2000, 100), &SCREENS));
+        assert!(!on_a_screen(&at(-1200, 0), &SCREENS));
+        assert!(!on_a_screen(&at(i32::MAX, i32::MAX), &SCREENS));
+        assert!(!on_a_screen(&at(100, 100), &[]));
+    }
+
+    #[test]
+    fn reads_old_or_partial_settings() {
+        let read = |text: &str| serde_json::from_str::<Desktop>(text).unwrap();
+        assert_eq!(read("{}"), Desktop::default());
+        assert!(!read(r#"{"closeToTray":false}"#).close_to_tray);
+        let place = read(r#"{"place":{"x":1,"y":2,"width":3,"height":4,"maximized":true}}"#).place;
+        assert_eq!(place, Some(Place { x: 1, y: 2, width: 3, height: 4, maximized: true }));
+    }
+}

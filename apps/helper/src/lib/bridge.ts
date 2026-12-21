@@ -79,6 +79,16 @@ export const resumeHotkeys = () => invoke<HotkeyStatus[]>("resume_hotkeys");
 export const setHotkey = (action: HotkeyAction, keys: string | null) =>
   invoke<HotkeyStatus[]>("set_hotkey", { action, keys });
 export const resetHotkeys = () => invoke<HotkeyStatus[]>("reset_hotkeys");
+export interface DesktopStatus {
+  /** Closing the window keeps the helper running in the tray. */
+  closeToTray: boolean;
+  /** Starts at sign-in, waiting in the tray. */
+  startWithWindows: boolean;
+}
+export const desktopStatus = () => invoke<DesktopStatus>("desktop_status");
+export const setCloseToTray = (on: boolean) => invoke<DesktopStatus>("set_close_to_tray", { on });
+export const setStartWithWindows = (on: boolean) =>
+  invoke<DesktopStatus>("set_start_with_windows", { on });
 export const placeOverlay = (corner: Corner, scale: number) =>
   invoke<void>("place_overlay", { corner, scale });
 export const setOverlayVisible = (visible: boolean) =>
