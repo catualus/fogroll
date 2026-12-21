@@ -315,6 +315,27 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
 
 **Conclusion:** the game exposes no readable match data on PC. That confirms manual Win/Loss input as the core design, with process detection and the settings file as safe, read-only helpers.
 
+**Training data and the icon matcher (December 2026).**
+- **Where the data comes from.** No public set of scoreboard screenshots exists. The wiki has one or two, NightLight keeps its users' uploads, and dbdie_ml publishes none. Bulk-downloading other people's posts would break the sites' terms. So we don't train a model on screenshots. Instead we match against the icon set we already have, and practise on scoreboards drawn from it.
+- **Real screenshots.** A handful of real scoreboards (yours, saved after matches) are needed for two things: to measure the layout at 1080p and 1440p, and to check the matcher. They stay on your machine under `.cache/` and are never committed.
+- **The matcher (`packages/scoreboard`).**
+  - It correlates edges rather than colours, so the tile's rarity colour, its glow and the game's brightness don't decide the answer.
+  - For each candidate icon, it estimates the tile colour from the parts of the slot the icon leaves bare.
+  - Each candidate is tried at a grid of positions around the slot (half size first, then the best few at full size), because a box even a sixth of a slot off makes every icon look alike.
+- **Results on practice scoreboards** (`node packages/scoreboard/scripts/synth.ts`): icons 26–64 px across, on rarity tiles, blurred and JPEG-compressed, with the slot box up to a quarter of a slot off.
+
+  | Icon kind | Read correctly | Time per slot |
+  |---|---|---|
+  | Perks | 100% | about 50–100 ms |
+  | Add-ons | 99.5% | |
+  | Offerings | 99.8% | |
+  | Items | 99.5% | |
+
+  With the box exactly placed, perks score 100%. When it's a sixth of a slot off and only that one spot is tried, perks drop to 57%.
+- **What still gets missed.** The only misses are icons that share a drawing and differ in rarity, such as Faint vs Murky Reagent and Toolbox vs Worn-Out Tools. Reading the tile's colour will separate them.
+- **Narrowing the candidates.** In a real scoreboard, killer and survivor rows each take only their own perks, and add-ons narrow to the killer's power or the item. That makes each slot's bank far smaller.
+- **Still to do:** measure the real layout, read the fate icons and the killer portrait, read rarity, and capture the scoreboard in the helper.
+
 ### 8.9 Reading hooks from the HUD (decided December 2026, not built)
 The end-of-match scoreboard shows each survivor's fate but no hook count and nothing about the
 gates, so a hook rule can only be read live, from the in-match HUD. The open-source

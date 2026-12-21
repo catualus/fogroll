@@ -217,6 +217,12 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/scoreboard:
+    devDependencies:
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@26.6.12)
+
   packages/streak:
     dependencies:
       '@fogroll/engine':

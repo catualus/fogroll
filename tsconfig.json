@@ -21,6 +21,7 @@
   "include": [
     "packages/*/src",
     "packages/*/test",
+    "packages/*/scripts",
     "apps/*/test",
     "apps/relay/relay.mjs",
     "vitest.config.ts"
