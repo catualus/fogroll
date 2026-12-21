@@ -4,16 +4,17 @@
  * The website carries the helper's streak along without using it, so it never has a conflict to
  * ask about: settings changed on both sides keep this browser's, and histories are combined.
  */
-import { isDefaultPrefs, parsePrefs, serializePrefs } from "@fogroll/engine";
+import { isDefaultPrefs, parsePrefs, readsPrefs, serializePrefs } from "@fogroll/engine";
 import {
   parseSyncCode,
   Syncer,
   syncLink,
   type Conflict,
+  type SectionName,
   type SyncSide,
   type SyncStatus,
 } from "@fogroll/remote";
-import { mergeHistories, parseHistory, serializeHistory } from "./history.ts";
+import { mergeHistories, parseHistory, readsHistory, serializeHistory } from "./history.ts";
 import type { RollHistory } from "./history.svelte.ts";
 import type { Settings } from "./settings.svelte.ts";
 
@@ -23,6 +24,8 @@ export class SiteSync {
   code = $state<string | null>(null);
   status = $state.raw<SyncStatus>({ state: "off" });
   conflicts = $state.raw<Conflict[]>([]);
+  /** Sections a newer version of the site or helper saved, not synced until this page updates. */
+  outdated = $state.raw<readonly SectionName[]>([]);
   /** Why a sync link couldn't be used, if it couldn't. */
   linkError = $state<string | null>(null);
   readonly #syncer: Syncer;
@@ -32,6 +35,7 @@ export class SiteSync {
       name: "settings",
       read: () => serializePrefs(settings.prefs),
       empty: (text) => isDefaultPrefs(parsePrefs(text)),
+      knows: readsPrefs,
       apply: (text) => settings.applyPrefs(parsePrefs(text)),
       // Joining takes the synced roster; afterwards, the browser in front of you wins.
       merge: (local, remote, first) => (first ? remote.data : local),
@@ -40,6 +44,7 @@ export class SiteSync {
       name: "rolls",
       read: () => serializeHistory(history.entries),
       empty: (text) => parseHistory(text).length === 0,
+      knows: readsHistory,
       apply: (text) => history.replace(parseHistory(text)),
       merge: (local, remote) =>
         serializeHistory(mergeHistories(parseHistory(local), parseHistory(remote.data))),
@@ -53,6 +58,7 @@ export class SiteSync {
         this.code = this.#syncer.code;
         this.status = this.#syncer.status;
         this.conflicts = this.#syncer.conflicts;
+        this.outdated = this.#syncer.outdated;
       },
       awake: () => document.visibilityState === "visible",
     });

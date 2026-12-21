@@ -34,6 +34,13 @@
       case "syncing":
         return { tone: "ready", text: "Syncing…" };
       case "synced":
+        if (sync.outdated.length > 0) {
+          const what = sync.outdated.map((name) => (name === "settings" ? "roll settings" : name));
+          return {
+            tone: "bad",
+            text: `Your ${what.join(" and ")} came from a newer version of Fogroll. Update this helper to sync again. Your data is safe on this PC.`,
+          };
+        }
         return sync.conflicts.length > 0
           ? { tone: "ready", text: "Waiting for you to choose a streak." }
           : { tone: "good", text: `Synced at ${clock.format(s.at)}.` };

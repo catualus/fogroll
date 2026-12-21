@@ -8,7 +8,14 @@
  *
  * Everything read lies left of x = 1030 (of 2560): a caller may keep only that much (KEEP).
  */
-import { fateSample, readFate, type Fate, type FateRead, type FateSample } from "./fate.ts";
+import {
+  fateSample,
+  readFate,
+  whiteness,
+  type Fate,
+  type FateRead,
+  type FateSample,
+} from "./fate.ts";
 import type { Box, Rgba } from "./image.ts";
 
 /** The height the layout was measured at. */
@@ -39,6 +46,12 @@ const TITLE_RED = 204;
  * the same in every language. Light grey (170–190) but the player's own, which is white.
  */
 const SCORE = { x: 940, w: 90, below: 50, h: 34 } as const;
+/**
+ * A score's mark: its grid, fine enough to keep digits apart, and how alike the same score is.
+ * On two real matches, resized, dimmed and compressed, one score was at least 0.91 alike and two
+ * different ones at most 0.85.
+ */
+const MARK = { across: 45, down: 17, alike: 0.88 } as const;
 /** How far above the rest of its box a digit's pixels are, as taken (the row behind is 45–85). */
 const SCORE_LIFT = 60;
 /**
@@ -301,6 +314,48 @@ export function readFates(image: Rgba, samples: readonly FateSample[], area?: Bo
   });
   if (!rows.some((r) => r.marked)) return [];
   return rows.map((r) => ({ ...r, read: r.marked ? readFate(image, r.box, samples) : undefined }));
+}
+
+/**
+ * The five scores as numbers to compare: two pictures of one match's scoreboard have the same
+ * mark (sameBoard), whenever each was taken and whichever fates show, and two matches don't, as
+ * their scores differ. `area` is the game's picture (gameArea), found here when left out.
+ */
+export function boardMark(image: Rgba, area?: Box): number[] {
+  const layout = layoutOf(image, area);
+  return NAME_LINES.flatMap((line) => {
+    const box = place(layout, { x: SCORE.x, y: line + SCORE.below, w: SCORE.w, h: SCORE.h });
+    return Array.from(whiteness(image, box, MARK.across, MARK.down));
+  });
+}
+
+/** Every player's row: the four survivors, then the killer. */
+const PLAYERS = [0, 1, 2, 3, 4] as const;
+
+/**
+ * Whether two marks are of one match's scoreboard, judged by `rows`: while others still play,
+ * only the scores of survivors who are out have stopped changing.
+ */
+export function sameBoard(
+  a: readonly number[],
+  b: readonly number[],
+  rows: readonly number[] = PLAYERS,
+): boolean {
+  return a.length === b.length && rows.length > 0 && likeness(a, b, rows) >= MARK.alike;
+}
+
+/** How alike the scores of `rows` are in two marks, on average: 1 for the same. */
+export function likeness(
+  a: readonly number[],
+  b: readonly number[],
+  rows: readonly number[] = PLAYERS,
+): number {
+  const size = MARK.across * MARK.down;
+  let sum = 0;
+  for (const row of rows) {
+    for (let i = row * size; i < (row + 1) * size; i++) sum += (a[i] ?? 0) * (b[i] ?? 0);
+  }
+  return sum / rows.length;
 }
 
 /** The sample naming `row`'s icon `fate` makes, to keep with the others. */

@@ -20,6 +20,13 @@
     const s = sync.status;
     if (s.state === "off") return { tone: "off", text: "Not syncing." };
     if (s.state === "syncing") return { tone: "ready", text: "Syncing…" };
+    if (s.state === "synced" && sync.outdated.length > 0) {
+      const what = sync.outdated.map((name) => (name === "rolls" ? "roll history" : name));
+      return {
+        tone: "bad",
+        text: `Your ${what.join(" and ")} came from a newer version of Fogroll. Reload this page to sync again.`,
+      };
+    }
     if (s.state === "synced") return { tone: "good", text: `Synced at ${clock.format(s.at)}.` };
     return { tone: "bad", text: `${s.message} Your settings are safe in this browser.` };
   });

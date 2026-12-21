@@ -222,12 +222,14 @@ pub fn start(
                         let act = steps.after(Instant::now(), look.found.map(|(_, rows)| rows));
                         if let (Act::Offer(marked), Some((layout, _))) = (act, look.found) {
                             if let Ok(strip) = live.strip(layout) {
-                                if watch.keep.load(Ordering::SeqCst) {
-                                    keep(strip.width, strip.height, &strip.rgba, layout.k);
-                                }
+                                let kept = watch.keep.load(Ordering::SeqCst).then(|| strip.rgba.clone());
                                 let id = watch.ids.fetch_add(1, Ordering::SeqCst) + 1;
                                 *watch.picture.lock().unwrap() = Some((id, strip.rgba));
                                 tell(Seen { id, width: strip.width, height: strip.height, marked });
+                                // After telling: writing the file at this priority can take seconds.
+                                if let Some(rgba) = kept {
+                                    keep(strip.width, strip.height, &rgba, layout.k);
+                                }
                             }
                         }
                     }

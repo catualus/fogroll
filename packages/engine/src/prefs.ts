@@ -58,6 +58,15 @@ export function serializePrefs(prefs: RollPrefs): string {
   });
 }
 
+/** Whether `raw` is saved preferences of a version this one reads (parsePrefs defaults if not). */
+export function readsPrefs(raw: string): boolean {
+  try {
+    return (JSON.parse(raw) as { version?: unknown } | null)?.version === 1;
+  } catch {
+    return false;
+  }
+}
+
 /** Reads saved preferences; anything missing or malformed falls back to the default. */
 export function parsePrefs(raw: string | null): RollPrefs {
   try {

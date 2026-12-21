@@ -24,6 +24,7 @@
   const lives = $derived(rules?.lives ?? 0);
   const preview = (details: MatchDetails): Result => judge(rules, details) ?? "loss";
   const COUNTS = [0, 1, 2, 3, 4];
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
   /** The keys bound to an action, as shown on its button; null when it's turned off. */
   function keysFor(action: HotkeyAction): string | null {
@@ -93,17 +94,21 @@
       class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2.5"
     >
       <p class="min-w-0 flex-1">
-        The scoreboard you saved shows <span class="font-display font-semibold">
-          {implied.label}
-        </span>.
+        The scoreboard{helper.seenAt ? ` from ${clock.format(helper.seenAt)}` : ""} shows
+        <span class="font-display font-semibold">{implied.label}</span>.
         {#if implied.note}<span class="text-sm text-quiet">{implied.note}</span>{/if}
+        {#if implied.likely}
+          <span class="text-sm text-quiet">It looks like the match you just entered.</span>
+        {/if}
       </p>
       <button
         type="button"
-        class={`rounded-md bg-accent px-3 py-1.5 font-display text-base font-semibold text-on-accent hover:bg-accent-hover ${pressable}`}
+        class={implied.likely
+          ? quiet
+          : `rounded-md bg-accent px-3 py-1.5 font-display text-base font-semibold text-on-accent hover:bg-accent-hover ${pressable}`}
         onclick={() => helper.enterImplied()}
       >
-        Enter {implied.label}
+        {implied.likely ? "Enter it anyway" : `Enter ${implied.label}`}
       </button>
       <button type="button" class={quiet} onclick={() => helper.declineImplied()}>Not this</button>
     </div>

@@ -66,10 +66,14 @@
       correcting = correcting.filter((r) => r !== row.row);
       helper.announcement = `Survivor ${row.row + 1} named ${FATE_WORD[fate].toLowerCase()}. The helper reads that icon from now on.`;
     } catch (error) {
-      helper.announcement = `Couldn't save that. ${String(error)}`;
+      notSaved(error);
     } finally {
       busy = false;
     }
+  }
+
+  function notSaved(error: unknown) {
+    helper.announcement = `Couldn't save that. ${error instanceof Error ? error.message : String(error)}`;
   }
 
   async function forget(fate: Fate) {
@@ -77,6 +81,8 @@
     try {
       await fates.forget(fate);
       helper.announcement = `Forgot ${FATE_WORD[fate].toLowerCase()}. You'll be asked to name it again.`;
+    } catch (error) {
+      notSaved(error);
     } finally {
       busy = false;
     }

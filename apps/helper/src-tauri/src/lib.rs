@@ -376,55 +376,89 @@ fn watch_game(app: AppHandle) {
     });
 }
 
-/// Whether a helper is already running for this Windows user, in which case its window is
-/// brought forward (out of the tray too). A second copy would draw a second overlay, find every
-/// hotkey taken, and save over the first one's streak. A second start with Windows (`--hidden`)
-/// leaves the first one where it is.
+/// One helper at a time for each Windows user: a second copy would draw a second overlay, find
+/// every hotkey taken, and save over the first one's streak.
 #[cfg(windows)]
-fn already_running(hidden: bool) -> bool {
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-    use windows_sys::Win32::System::Threading::CreateMutexW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
-        SW_SHOW,
+mod only_one {
+    use super::desktop;
+    use tauri::AppHandle;
+    use windows_sys::Win32::Foundation::{
+        GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, WAIT_OBJECT_0,
     };
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let name = wide("Local\\Fogroll.Helper");
-    // SAFETY: a named mutex, held (never closed) for as long as this process runs.
-    let taken = unsafe {
-        CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        GetLastError() == ERROR_ALREADY_EXISTS
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, CreateMutexW, SetEvent, WaitForSingleObject, INFINITE,
     };
-    if taken && !hidden {
-        let title = wide("Fogroll Helper");
-        // SAFETY: looks up a top-level window by its title (hidden ones included); the handle is
-        // only shown and raised.
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+
+    /// The signal a second start gives the first copy to show its window.
+    pub struct Show(isize);
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    /// The signal, when this is the only copy. Otherwise None, with the copy already running
+    /// asked to come forward (out of the tray too), unless Windows is what started this one
+    /// (`hidden`). It's asked rather than its window shown from here: shown by another program, a
+    /// window goes on counting itself hidden, and its X button then does nothing.
+    pub fn claim(hidden: bool) -> Option<Show> {
+        claim_as("Local\\Fogroll.Helper", hidden)
+    }
+
+    pub(super) fn claim_as(name: &str, hidden: bool) -> Option<Show> {
+        let (mutex, event) = (wide(name), wide(&format!("{name}.Show")));
+        // SAFETY: a named event (reset by the one wait it wakes) and a named mutex, both held
+        // (never closed) for as long as this process runs. The event comes first, so whoever
+        // finds the mutex taken finds the event there too.
         unsafe {
-            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-            if !hwnd.is_null() {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                } else if IsWindowVisible(hwnd) == 0 {
-                    ShowWindow(hwnd, SW_SHOW);
-                }
-                SetForegroundWindow(hwnd);
+            let show = CreateEventW(std::ptr::null(), 0, 0, event.as_ptr());
+            CreateMutexW(std::ptr::null(), 0, mutex.as_ptr());
+            // Denied: a copy run as administrator holds it.
+            if !matches!(GetLastError(), ERROR_ALREADY_EXISTS | ERROR_ACCESS_DENIED) {
+                return Some(Show(show as isize));
+            }
+            if !hidden && !show.is_null() {
+                // Windows lets a program come to the front only when the one in front allows it.
+                AllowSetForegroundWindow(ASFW_ANY);
+                SetEvent(show);
             }
         }
+        None
     }
-    taken
+
+    impl Show {
+        /// Waits up to `most` ms for a second start; false when none came.
+        pub(super) fn wait(&self, most: u32) -> bool {
+            // SAFETY: waits on the event made in `claim_as`, which stays open.
+            unsafe { WaitForSingleObject(self.0 as _, most) == WAIT_OBJECT_0 }
+        }
+
+        /// Shows the window each time the helper is started again.
+        pub fn listen(self, app: AppHandle) {
+            std::thread::spawn(move || {
+                while self.wait(INFINITE) {
+                    desktop::show_main(&app);
+                }
+            });
+        }
+    }
 }
 
 #[cfg(not(windows))]
-fn already_running(_hidden: bool) -> bool {
-    false
+mod only_one {
+    pub struct Show;
+    pub fn claim(_hidden: bool) -> Option<Show> {
+        Some(Show)
+    }
+    impl Show {
+        pub fn listen(self, _app: tauri::AppHandle) {}
+    }
 }
 
 pub fn run() {
     // Started with Windows: wait in the tray rather than open the window.
     let hidden = std::env::args().any(|arg| arg == desktop::HIDDEN_ARG);
-    if already_running(hidden) {
-        return;
-    }
+    let Some(show) = only_one::claim(hidden) else { return };
     let app = tauri::Builder::default()
         // Updates come from GitHub releases (see tauri.conf.json); the window offers them.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -480,6 +514,7 @@ pub fn run() {
                 }
             }
             desktop::tray(&handle)?;
+            show.listen(handle.clone());
             let (tell, kept) = (handle.clone(), handle.clone());
             watcher::start(
                 &watcher::WATCH,
@@ -575,5 +610,21 @@ mod tests {
         ] {
             assert!(!is_scoreboard_name(name), "{name}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_second_start_asks_the_first_to_show_itself() {
+        use super::only_one::claim_as;
+        let name = format!("Local\\Fogroll.Test.{}", std::process::id());
+        let first = claim_as(&name, false).expect("the only copy");
+        assert!(!first.wait(0));
+        // Started with Windows, it leaves the first one in the tray.
+        assert!(claim_as(&name, true).is_none());
+        assert!(!first.wait(0));
+        assert!(claim_as(&name, false).is_none());
+        assert!(first.wait(1000));
+        // Once for each start.
+        assert!(!first.wait(0));
     }
 }

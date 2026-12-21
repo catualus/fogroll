@@ -9,6 +9,7 @@ import {
   parseState,
   PRESETS,
   presetOf,
+  readsState,
   recentMatches,
   record,
   removeMatch,
@@ -161,6 +162,13 @@ describe("lives", () => {
     expect(summarize(play(twoLosses, "L"))).toMatchObject({ current: 0, best: 3, livesLeft: 2 });
   });
 
+  it("aren't used by a loss before the streak starts", () => {
+    const one = setRules(initialState(), { ...COMMUNITY, lives: 1 }, 0);
+    expect(summarize(play(one, "L"))).toMatchObject({ current: 0, livesLeft: 1 });
+    expect(summarize(play(one, "LWWWL"))).toMatchObject({ current: 3, livesLeft: 0 });
+    expect(summarize(play(one, "WWWL"))).toMatchObject({ current: 3, livesLeft: 0 });
+  });
+
   it("keep their old count when the rules change later", () => {
     const state = play(setRules(initialState(), { ...COMMUNITY, lives: 1 }, 0), "WLW");
     // Lives are stored with each result, so the new rules don't rewrite the old streak.
@@ -309,11 +317,49 @@ describe("setMode and setRules", () => {
   it("end a running streak", () => {
     const state = setMode(play(initialState(), "WW"), "randomizer", 5);
     expect(state.mode).toBe("randomizer");
-    expect(state.log.at(-1)).toEqual({ kind: "reset", at: 5, reason: "mode" });
+    expect(state.log.at(-1)).toEqual({
+      kind: "reset",
+      at: 5,
+      reason: "mode",
+      from: { mode: "classic", rules: null },
+    });
     expect(summarize(state)).toMatchObject({ current: 0, best: 2 });
     const ruled = setRules(play(state, "W"), TEAM, 6);
     expect(ruled.rules).toEqual(TEAM);
-    expect(ruled.log.at(-1)).toEqual({ kind: "reset", at: 6, reason: "rules" });
+    expect(ruled.log.at(-1)).toMatchObject({ kind: "reset", at: 6, reason: "rules" });
+  });
+
+  it("go back with the streak when undone, so it's never judged by the new rules", () => {
+    const five = play(setRules(initialState(), COMMUNITY, 0), "WWWWW");
+    const strict = setRules(setMode(five, "ironman", 6), TEAM, 7);
+    const back = undo(strict)!.state;
+    expect(back).toEqual(five);
+    expect(summarize(back).current).toBe(5);
+  });
+
+  it("can't be undone when an older helper logged them, not saying from what", () => {
+    const five = play(initialState(), "WWWWW");
+    const old = {
+      ...five,
+      mode: "ironman" as const,
+      log: [...five.log, { kind: "reset" as const, at: 6, reason: "mode" as const }],
+    };
+    expect(undo(old)).toBeNull();
+  });
+
+  it("keep matches on either side apart when one is fixed later, streak running or not", () => {
+    // Classic W W W W L, then Ironman and one win. The old loss was really a win.
+    const changed = setMode(play(initialState(), "WWWWL"), "ironman", 5);
+    const played = record(changed, { side: null, judged: "win" }, 6)!;
+    expect(summarize(played)).toMatchObject({ current: 1, best: 4 });
+    expect(summarize(correctMatch(played, 4, "win")!)).toMatchObject({ current: 1, best: 5 });
+    expect(summarize(removeMatch(played, 4)!)).toMatchObject({ current: 1, best: 4 });
+  });
+
+  it("leave a streak ended by hand ended when only the change is undone", () => {
+    const ended = reset(play(initialState(), "WW"), 3);
+    const back = undo(setMode(ended, "randomizer", 4))!.state;
+    expect(back).toEqual(ended);
   });
 
   it("add nothing when there's no streak, or nothing changes", () => {
@@ -365,7 +411,7 @@ describe("the log limit", () => {
           played.forEach((result, i) => {
             state = result === "void" ? voidMatch(state, null, i) : entryFor(state, result, i);
             if (result === "win") best = Math.max(best, ++run);
-            if (result === "loss" && ++lost > lives) run = lost = 0;
+            if (result === "loss" && run > 0 && ++lost > lives) run = lost = 0;
           });
           expect(state.log.length).toBeLessThanOrEqual(LOG_LIMIT);
           expect(summarize(state)).toMatchObject({ current: run, best });
@@ -405,6 +451,12 @@ describe("parseState", () => {
     state = record(state, { side: "survivor", escapes: 3, hatch: true }, 11)!;
     const once = serializeState(parseState(serializeState(state)));
     expect(serializeState(parseState(once))).toBe(once);
+  });
+
+  it("says which saves it can read, so sync never takes a newer one as empty", () => {
+    expect(readsState(serializeState(initialState()))).toBe(true);
+    expect(readsState('{"version":1}')).toBe(true);
+    for (const raw of ["", "{oops", "[]", '{"version":3}']) expect(readsState(raw)).toBe(false);
   });
 
   it("starts fresh from missing, broken or unknown data", () => {

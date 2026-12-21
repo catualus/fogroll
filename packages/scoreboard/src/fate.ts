@@ -87,10 +87,28 @@ export function readFate(
   return { fate: first[0], score: first[1], lead };
 }
 
-/** How white each pixel of `box` is, as a GRID × GRID grid with zero mean and unit length. */
+/**
+ * `samples` without the ones that call the icon in `box` something other than `fate`: what a
+ * player correcting a wrong name replaces. Left in, the old name and the new would tie on that
+ * icon, and it would never be read again. Another fate's own icon scores well below FATE.score.
+ */
+export function withoutRivals(
+  image: Rgba,
+  box: Box,
+  fate: Fate,
+  samples: readonly FateSample[],
+): FateSample[] {
+  return samples.filter((s) => s.fate === fate || !readFate(image, box, [s]));
+}
+
 function signature(image: Rgba, box: Box): Float32Array {
-  const small = resample(image, box, GRID, GRID);
-  const out = new Float32Array(GRID * GRID);
+  return whiteness(image, box, GRID, GRID);
+}
+
+/** How white each pixel of `box` is, as an `across` × `down` grid of zero mean and unit length. */
+export function whiteness(image: Rgba, box: Box, across: number, down: number): Float32Array {
+  const small = resample(image, box, across, down);
+  const out = new Float32Array(across * down);
   let mean = 0;
   for (let i = 0; i < out.length; i++) {
     const o = i * 4;

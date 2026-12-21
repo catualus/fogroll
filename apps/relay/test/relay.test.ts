@@ -397,7 +397,7 @@ describe("sync storage", () => {
     const syncer = (d: ReturnType<typeof side>) =>
       new Syncer({
         relay: relayUrl,
-        sides: [d.side],
+        sides: [{ ...d.side, knows: () => true }],
         load: async () => null,
         save: () => {},
         changed: () => {},

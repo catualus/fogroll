@@ -225,7 +225,7 @@ pub fn on_a_screen(place: &Place, screens: &[(i32, i32, u32, u32)]) -> bool {
 /// Puts the window back as it was: its size always, its place when that's still on a screen.
 pub fn restore(window: &WebviewWindow, place: Option<Place>) {
     let Some(place) = place else { return };
-    let _ = window.set_size(PhysicalSize::new(place.width, place.height));
+    let size = PhysicalSize::new(place.width, place.height);
     let screens: Vec<_> = window
         .available_monitors()
         .unwrap_or_default()
@@ -233,7 +233,14 @@ pub fn restore(window: &WebviewWindow, place: Option<Place>) {
         .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
         .collect();
     if on_a_screen(&place, &screens) {
-        let _ = window.set_position(PhysicalPosition::new(place.x, place.y));
+        // Windows rescales a window that crosses to a screen with other scaling, so: onto its
+        // screen, then the size in that screen's pixels, then the place again (as overlay.rs).
+        let corner = PhysicalPosition::new(place.x, place.y);
+        let _ = window.set_position(corner);
+        let _ = window.set_size(size);
+        let _ = window.set_position(corner);
+    } else {
+        let _ = window.set_size(size);
     }
     if place.maximized {
         let _ = window.maximize();

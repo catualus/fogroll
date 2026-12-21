@@ -3,7 +3,7 @@
  * other PCs and browsers through one sync code (packages/remote/src/sync.ts). The helper carries
  * the website's roll history along without using it.
  */
-import { isDefaultPrefs, parsePrefs, serializePrefs } from "@fogroll/engine";
+import { isDefaultPrefs, parsePrefs, readsPrefs, serializePrefs } from "@fogroll/engine";
 import {
   forgetSection,
   parseSyncSaved,
@@ -14,7 +14,7 @@ import {
   type SyncSide,
   type SyncStatus,
 } from "@fogroll/remote";
-import { parseState, serializeState, type StreakState } from "@fogroll/streak";
+import { parseState, readsState, serializeState, type StreakState } from "@fogroll/streak";
 import { loadText, saveText } from "./bridge.ts";
 import { readChecked } from "./recover.ts";
 import { SITE } from "./data.ts";
@@ -37,6 +37,8 @@ export class HelperSync {
   code = $state<string | null>(null);
   status = $state.raw<SyncStatus>({ state: "off" });
   conflicts = $state.raw<Conflict[]>([]);
+  /** Sections a newer version of Fogroll saved, not synced until this helper is updated. */
+  outdated = $state.raw<readonly SectionName[]>([]);
   readonly #syncer: Syncer;
 
   constructor(helper: Helper) {
@@ -44,6 +46,7 @@ export class HelperSync {
       name: "streak",
       read: () => streakText(helper.streak),
       empty: (text) => isEmptyStreak(parseState(text)),
+      knows: readsState,
       apply: (text) => helper.replaceStreak(parseState(text)),
       // Two different streaks can't be merged sensibly: the person chooses.
       merge: () => null,
@@ -52,6 +55,7 @@ export class HelperSync {
       name: "settings",
       read: () => serializePrefs(helper.prefs),
       empty: (text) => isDefaultPrefs(parsePrefs(text)),
+      knows: readsPrefs,
       apply: (text) => helper.setPrefs(parsePrefs(text)),
       // The helper can't change them, so a difference here is always the website's change.
       merge: (_local, remote) => remote.data,
@@ -80,6 +84,7 @@ export class HelperSync {
         this.code = this.#syncer.code;
         this.status = this.#syncer.status;
         this.conflicts = this.#syncer.conflicts;
+        this.outdated = this.#syncer.outdated;
       },
     });
   }

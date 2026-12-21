@@ -3,6 +3,7 @@ import {
   DEFAULT_PREFS,
   isDefaultPrefs,
   parsePrefs,
+  readsPrefs,
   recentIds,
   rollSettingsFrom,
   serializePrefs,
@@ -36,6 +37,11 @@ describe("roll preferences", () => {
     const a = serializePrefs({ ...DEFAULT_PREFS, owned: ["b", "a", "a"] });
     const b = serializePrefs({ ...DEFAULT_PREFS, owned: ["a", "b"] });
     expect(a).toBe(b);
+  });
+
+  it("say which versions they can be read from, so sync leaves a newer one alone", () => {
+    expect(readsPrefs(serializePrefs(DEFAULT_PREFS))).toBe(true);
+    for (const raw of ["", "{", "null", '{"version":2}']) expect(readsPrefs(raw)).toBe(false);
   });
 
   it("fall back to the defaults for anything missing or malformed", () => {

@@ -109,9 +109,15 @@ describe("deciding a section", () => {
       code: "K7Q2-M9XD-4PH1-R8WT-2CV0",
       rev: 3,
       base: { streak: "a", settings: "s" },
+      here: { streak: "b", settings: "s" },
     });
     const saved = parseSyncSaved(forgetSection(raw, "streak"));
-    expect(saved).toEqual({ code: "K7Q2-M9XD-4PH1-R8WT-2CV0", rev: 3, base: { settings: "s" } });
+    expect(saved).toEqual({
+      code: "K7Q2-M9XD-4PH1-R8WT-2CV0",
+      rev: 3,
+      base: { settings: "s" },
+      here: { settings: "s" },
+    });
     expect(decide(here("empty", true), "a", saved?.base.streak ?? null)).toBe("take");
     // Anything that isn't a saved sync is left as it was.
     expect(forgetSection("", "streak")).toBe("");
@@ -163,6 +169,7 @@ function device(name: "streak" | "rolls", data: string, merge?: SyncSide["merge"
       name,
       read: () => d.data,
       empty: (v: string) => v === "",
+      knows: (v: string) => !v.startsWith("v3:"),
       apply: (v: string) => void (d.data = v),
       merge: merge ?? (() => null),
     },
@@ -295,6 +302,39 @@ describe("syncing", () => {
     });
     expect(a.point.rev).toBe(slot.copy?.rev);
     expect(rolls.data).toBe("r1");
+  });
+
+  it("neither takes nor overwrites what a newer version saved", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    await a.sync(slot);
+    // Another device, updated first, moves the streak to a format this one doesn't know.
+    slot.copy = { rev: 2, doc: { version: 1, sections: { streak: { at: 6, data: "v3:A2" } } } };
+    expect(await a.sync(slot)).toMatchObject({ outdated: ["streak"], took: [], sent: [] });
+    a.data = "A1 and a match";
+    expect((await a.sync(slot)).outdated).toEqual(["streak"]);
+    expect(a.data).toBe("A1 and a match");
+    expect(slot.copy.doc.sections.streak!.data).toBe("v3:A2");
+    // Updated: both have changed since they last met, so the person is asked.
+    a.side.knows = () => true;
+    expect((await a.sync(slot)).conflicts).toHaveLength(1);
+  });
+
+  it("doesn't send back a copy without what it couldn't keep of it", async () => {
+    const slot = new MemorySlot();
+    const old = device("streak", "");
+    // A newer version adds "+note", which this one drops when it reads the streak.
+    old.side.apply = (v) => void (old.data = v.replace("+note", ""));
+    slot.copy = { rev: 1, doc: { version: 1, sections: { streak: { at: 1, data: "A1+note" } } } };
+    expect((await old.sync(slot)).took).toEqual(["streak"]);
+    expect(old.data).toBe("A1");
+    expect(await old.sync(slot)).toMatchObject({ sent: [], took: [], conflicts: [] });
+    expect(slot.copy.doc.sections.streak!.data).toBe("A1+note");
+    // The other device's next change still arrives, and this one's own still go out.
+    slot.copy = { rev: 2, doc: { version: 1, sections: { streak: { at: 2, data: "A2+note" } } } };
+    expect(await old.sync(slot)).toMatchObject({ took: ["streak"], conflicts: [] });
+    old.data = "A3";
+    expect((await old.sync(slot)).sent).toEqual(["streak"]);
   });
 
   it("keeps sections it doesn't use", async () => {

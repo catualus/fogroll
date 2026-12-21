@@ -34,6 +34,7 @@ import {
   judge,
   MAX_HOOKS,
   parseState,
+  readsState,
   record,
   recentMatches,
   removeMatch,
@@ -83,7 +84,8 @@ import {
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import { readChecked, versioned, withRetries } from "./recover.ts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { boardTime, describeFates, Fates, impliedCount, type Implied } from "./fates.svelte.ts";
+import { boardTime, describeFates, Fates } from "./fates.svelte.ts";
+import { noteBoard, offerFor, offerWords, type Offer, type SeenMatch } from "./offer.ts";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadCachedData, loadGameData, type GameData } from "./data.ts";
@@ -306,7 +308,12 @@ export class Helper {
   /** Sync with the website and other PCs (see sync.svelte.ts). */
   sync = new HelperSync(this);
   /** Each survivor's fate, read from saved scoreboards and learned from the player. */
-  fates = new Fates();
+  fates = new Fates((board) => {
+    const { rules, loadout } = this.streak;
+    this.#clock = Date.now();
+    const at = boardTime(board.name) ?? this.#clock;
+    this.#matches = noteBoard(this.#matches, board, { side: this.side, rules, loadout }, at);
+  });
   data = $state.raw<GameData | null>(null);
   dataError = $state<string | null>(null);
   game = $state.raw<GameStatus>({
@@ -350,30 +357,33 @@ export class Helper {
 
   ask = $derived(askFor(this.streak.rules, this.side));
 
-  /** The scoreboard picture whose offered result was turned down. */
-  #declined = $state<string | null>(null);
+  /** The last few matches whose scoreboards were read, the one on the Scoreboard page first. */
+  #matches = $state.raw<readonly SeenMatch[]>([]);
+  /** The time, to the minute: an offer runs out even when nothing else changes. */
+  #clock = $state(Date.now());
 
-  /**
-   * The count the last scoreboard picture shows, offered as the result while nothing has been
-   * entered since it was saved (and it's from the last few hours).
-   */
-  implied = $derived.by((): Implied | null => {
+  /** What the last scoreboard read comes to (offer.ts); null when there's nothing to do. */
+  offer = $derived.by((): Offer | null => {
     const board = this.fates.board;
-    if (!board?.scoreboard || board.name === this.#declined) return null;
-    const at = boardTime(board.name);
-    const last = this.streak.log.at(-1)?.at ?? 0;
-    if (at === null || at <= last || Date.now() - at > 3 * 60 * 60 * 1000) return null;
-    return impliedCount(board.rows, this.ask, this.streak.rules?.survivor.minEscapes ?? 1);
+    if (!board?.scoreboard) return null;
+    return offerFor(this.#matches[0], board.rows, this.streak, this.side, this.#clock);
   });
 
-  /** Enters the result the scoreboard shows. */
+  /** The result the last scoreboard shows, to enter; null when it doesn't settle one. */
+  implied = $derived(this.offer?.kind === "enter" ? this.offer : null);
+
+  /** When the last scoreboard was first seen (ms). */
+  seenAt = $derived(this.#matches[0]?.at ?? null);
+
+  /** Enters the result the scoreboard shows, for the loadout that match was played with. */
   enterImplied() {
-    if (this.implied) this.enter({ count: this.implied.count });
+    const match = this.#matches[0];
+    if (match && this.implied) this.enter({ count: this.implied.count }, match.loadout);
   }
 
   /** Stops offering the last scoreboard's result. */
   declineImplied() {
-    this.#declined = this.fates.board?.name ?? null;
+    this.#matches = this.#matches.map((m, i) => (i === 0 ? { ...m, declined: true } : m));
   }
 
   /** Every killer the randomizer can roll. */
@@ -563,6 +573,10 @@ export class Helper {
     this.#listeners.push(await onScoreboard((seen) => void this.#onSeen(seen)));
     if (this.#stopped) this.stop();
     await this.reloadData();
+    if (!this.#stopped) {
+      const ticking = setInterval(() => (this.#clock = Date.now()), 60_000);
+      this.#listeners.push(() => clearInterval(ticking));
+    }
     // A helper left running for days still hears of new data and of a pause the site asks for.
     // Cheap: only the small pointer file is fetched unless the data changed.
     if (!this.#stopped) {
@@ -585,7 +599,7 @@ export class Helper {
    */
   async #readStreak(text: string | null): Promise<StreakState> {
     const checked = await readChecked("streak.json", text, {
-      valid: versioned(1, 2),
+      valid: readsState,
       what: "streak",
       otherwise: "so it starts again",
     });
@@ -1009,8 +1023,11 @@ export class Helper {
     }
   }
 
-  /** Records a match from what was entered. */
-  enter(input: { outcome: "win" | "loss" } | { count: number }) {
+  /** Records a match from what was entered, played with `loadout` (the one on show). */
+  enter(
+    input: { outcome: "win" | "loss" } | { count: number },
+    loadout: string | null = this.streak.loadout,
+  ) {
     const side = this.side;
     const ask = this.ask;
     let details: MatchDetails;
@@ -1035,20 +1052,21 @@ export class Helper {
       return;
     }
     if (this.#tooSoon()) return;
-    const next = record(this.streak, details, Date.now());
+    const next = record({ ...this.streak, loadout }, details, Date.now());
     if (!next) return;
-    this.#afterResult(next);
+    this.#afterResult({ ...next, loadout: this.streak.loadout });
   }
 
   /** When the last result was entered; cleared by Undo, so a quick correction still goes in. */
-  #enteredAt = 0;
+  #enteredAt = -Infinity;
 
   /**
    * True for a second result within a moment of the first: a double click, or a hotkey held or
-   * pressed twice. No two matches end that close together.
+   * pressed twice. No two matches end that close together. Not by the PC's clock: set back, that
+   * would turn every result away until it caught up.
    */
   #tooSoon(): boolean {
-    const now = Date.now();
+    const now = performance.now();
     if (now - this.#enteredAt < 1500) return true;
     this.#enteredAt = now;
     return false;
@@ -1131,7 +1149,7 @@ export class Helper {
 
   #afterResult(next: StreakState) {
     const entry = next.log.at(-1) as MatchEntry;
-    const livesBefore = this.summary.livesLeft;
+    const { current: before, livesLeft: livesBefore } = this.summary;
     this.#setStreak(next);
     this.#lastResult = { result: entry.result, id: ++this.#resultCount };
     // The count was for the match just entered; the next one starts from nothing.
@@ -1140,7 +1158,8 @@ export class Helper {
     const lives = this.streak.rules?.lives ?? 0;
     const missed = entry.result === "loss" ? missedBy(this.streak.rules, entry.details) : null;
     let note = `${RESULT_WORD[entry.result]} recorded${missed ? `: ${missed}` : ""}. Streak ${current}.`;
-    if (entry.result === "loss" && lives > 0) {
+    // With no streak running, a loss uses no life, so there's nothing to say about them.
+    if (entry.result === "loss" && lives > 0 && before > 0) {
       note += livesLeft < livesBefore ? ` ${livesLeft} of ${lives} lives left.` : " Out of lives.";
     }
     this.announcement = note;
@@ -1183,10 +1202,13 @@ export class Helper {
   undo() {
     const result = undo(this.streak);
     if (!result) {
-      this.announcement = "Nothing to undo.";
+      this.announcement =
+        this.streak.log.length === 0
+          ? "Nothing to undo."
+          : "The last change was the mode or the win rules, made in an older version that didn't keep what they were. It can't be undone.";
       return;
     }
-    this.#enteredAt = 0;
+    this.#enteredAt = -Infinity;
     let next = result.state;
     // In modes that roll after each result, taking one back brings back the loadout it was
     // played with.
@@ -1199,10 +1221,16 @@ export class Helper {
     if (result.undone.kind === "match" && result.undone.details.hooks !== undefined) {
       this.hooks = result.undone.details.hooks;
     }
-    this.announcement =
-      result.undone.kind === "match"
-        ? `Took back the ${RESULT_WORD[result.undone.result].toLowerCase()}. Streak ${this.summary.current}.`
-        : `Streak restored to ${this.summary.current}.`;
+    const { undone } = result;
+    // Back in Ironman, the killer on show may be one already won with, or a survivor.
+    if (undone.kind === "reset" && undone.from?.mode === "ironman") this.setMode("ironman");
+    const what =
+      undone.kind === "match"
+        ? `Took back the ${RESULT_WORD[undone.result].toLowerCase()}.`
+        : undone.reason === "manual"
+          ? "Took back ending the streak."
+          : `Took back the change of ${undone.reason === "mode" ? "mode" : "win rules"}.`;
+    this.announcement = `${what} Streak ${this.summary.current}.`;
   }
 
   endStreak() {
@@ -1276,9 +1304,9 @@ export class Helper {
     try {
       const saved = await saveScoreboard();
       const board = await this.fates.read(saved.path.split(/[\\/]/).pop());
-      const offer = this.implied ? ` That's ${this.implied.label}: enter it on the Run page.` : "";
+      const said = this.offer ? ` ${offerWords(this.offer).said}`.trimEnd() : "";
       this.announcement = board?.scoreboard
-        ? `Saved the scoreboard. ${describeFates(board.rows)}${offer}`
+        ? `Saved the scoreboard. ${describeFates(board.rows)}${said}`
         : `Saved a picture of the game (${saved.width} × ${saved.height}). It isn't the end scoreboard, so there are no fates to read.`;
     } catch (error) {
       this.announcement = `Couldn't save the scoreboard. ${String(error)}`;
@@ -1309,19 +1337,12 @@ export class Helper {
     try {
       const rgba = new Uint8Array(await watchedPicture(seen.id));
       const board = await this.fates.readPixels(seenName(), seen.width, seen.height, rgba);
-      if (!board?.scoreboard) return;
-      const offer = this.implied ? ` That's ${this.implied.label}: enter it on the Run page.` : "";
-      this.announcement = `Scoreboard seen. ${describeFates(board.rows)}${offer}`;
+      // Nothing left to do for this match: its result is in, or was turned down.
+      if (!board?.scoreboard || !this.offer) return;
+      const { said, notice } = offerWords(this.offer);
+      this.announcement = `Scoreboard seen. ${describeFates(board.rows)} ${said}`.trimEnd();
       // Long enough to notice on the scoreboard, and saying what's left to do: it never counts.
-      const unnamed = board.rows.some((row) => row.marked && !row.read);
-      this.#flash(
-        this.implied
-          ? `Scoreboard: ${this.implied.label}? Enter it in the helper`
-          : unnamed
-            ? "Scoreboard seen: name its fates in the helper"
-            : "Scoreboard seen",
-        SEEN_NOTICE,
-      );
+      this.#flash(notice, SEEN_NOTICE);
     } catch {
       // Gone before it was asked for (a newer one came, or watching was turned off): nothing to say.
     }

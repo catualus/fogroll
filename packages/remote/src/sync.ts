@@ -240,6 +240,11 @@ export interface SyncSide {
   read(): string;
   /** Whether that is nothing worth keeping yet, as on a fresh install: a synced copy replaces it. */
   empty(data: string): boolean;
+  /**
+   * Whether this version can read `data`. A section saved by a newer version of the app is left
+   * as it is, never taken (it would read as empty) nor sent over, until this device is updated.
+   */
+  knows(data: string): boolean;
   /** Puts synced data in place here. */
   apply(data: string): void;
   /**
@@ -255,6 +260,11 @@ export interface SyncPoint {
   rev: number;
   /** Each section's digest at that point. */
   base: Partial<Record<string, string>>;
+  /**
+   * The digest of this device's own text at that point, where it isn't `base`: a newer version's
+   * additions, which this one doesn't keep, are then no change made here to send back without them.
+   */
+  here?: Partial<Record<string, string>>;
 }
 
 /** A section that changed both here and elsewhere, waiting on the person. */
@@ -271,24 +281,31 @@ export interface SyncReport {
   /** Sections this device saved to it. */
   sent: SectionName[];
   conflicts: Conflict[];
+  /** Sections saved by a newer version than this one, left alone. */
+  outdated: SectionName[];
 }
 
 export type Decision = "same" | "take" | "send" | "conflict";
 
-/** What to do with one section, from its digest here, in the copy, and when they last met. */
+/**
+ * What to do with one section, from its digest here, in the copy, and when they last met (`mine`:
+ * this device's own then, if it wasn't the same).
+ */
 export function decide(
   local: { digest: string; empty: boolean },
   remote: string | null,
   base: string | null,
+  mine: string | null = base,
 ): Decision {
   if (remote === null) return local.empty ? "same" : "send";
   if (local.digest === remote) return "same";
   // A device that has never met this section and has nothing of its own simply takes the copy.
   if (base === null && local.empty) return "take";
-  const here = local.digest !== base;
+  const here = local.digest !== mine;
   const there = remote !== base;
   if (here && there) return "conflict";
-  return here ? "send" : "take";
+  if (here) return "send";
+  return there ? "take" : "same";
 }
 
 /** How many times a sync starts over when another device saved first. */
@@ -306,29 +323,39 @@ export async function syncOnce(
   now: () => number = Date.now,
 ): Promise<SyncReport> {
   const base = { ...point.base };
+  const here = { ...point.here };
   const took = new Set<SectionName>();
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const remote = await store.get();
     const sections = { ...remote?.doc.sections };
-    /** Digests to remember once the save lands; not before, or a lost save would look synced. */
-    const pending: Record<string, string> = {};
+    /** What to remember once the save lands; not before, or a lost save would look synced. */
+    const pending = { base: {} as Record<string, string>, here: {} as Record<string, string> };
     const sent: SectionName[] = [];
     const conflicts: Conflict[] = [];
+    const outdated: SectionName[] = [];
     let changed = false;
 
     for (const side of sides) {
       const local = side.read();
       const there = sections[side.name] ?? null;
+      if (there && !side.knows(there.data)) {
+        outdated.push(side.name);
+        continue;
+      }
       const localDigest = await digest(local);
       const remoteDigest = there ? await digest(there.data) : null;
       const decision = decide(
         { digest: localDigest, empty: side.empty(local) },
         remoteDigest,
         base[side.name] ?? null,
+        here[side.name] ?? base[side.name] ?? null,
       );
       let keep: string | null;
       if (decision === "same") {
-        if (remoteDigest !== null) base[side.name] = remoteDigest;
+        if (remoteDigest !== null) {
+          base[side.name] = remoteDigest;
+          here[side.name] = localDigest;
+        }
         continue;
       } else if (decision === "take") keep = there!.data;
       else if (decision === "send") keep = local;
@@ -352,25 +379,31 @@ export async function syncOnce(
         changed = true;
         break;
       }
+      // What this device has once it's in place: `keep`, or as much of it as this version knows.
+      let mine = local;
       if (kept !== localDigest) {
         side.apply(keep);
+        mine = side.read();
         took.add(side.name);
       }
-      if (kept === remoteDigest) base[side.name] = kept;
-      else {
+      const remember = kept === remoteDigest ? { base, here } : pending;
+      remember.base[side.name] = kept;
+      remember.here[side.name] = await digest(mine);
+      if (kept !== remoteDigest) {
         sections[side.name] = { at: now(), data: keep };
-        pending[side.name] = kept;
         sent.push(side.name);
       }
     }
 
     if (changed) continue;
+    const report = { took: [...took], sent, conflicts, outdated };
     const rev = remote?.rev ?? 0;
-    if (sent.length === 0) return { point: { rev, base }, took: [...took], sent, conflicts };
+    if (sent.length === 0) return { point: { rev, base, here }, ...report };
     const saved = await store.put(rev, { version: 1, sections });
     if (saved.ok) {
-      Object.assign(base, pending);
-      return { point: { rev: saved.rev, base }, took: [...took], sent, conflicts };
+      Object.assign(base, pending.base);
+      Object.assign(here, pending.here);
+      return { point: { rev: saved.rev, base, here }, ...report };
     }
     // Another device saved first: meet its copy instead.
   }
@@ -393,9 +426,12 @@ export function parseSyncSaved(raw: string | null): SyncSaved | null {
     const v = JSON.parse(raw ?? "null") as Partial<SyncSaved> | null;
     const code = typeof v?.code === "string" ? parseSyncCode(v.code) : null;
     if (!code || typeof v?.rev !== "number" || typeof v.base !== "object" || !v.base) return null;
-    const base: Record<string, string> = {};
-    for (const [name, d] of Object.entries(v.base)) if (typeof d === "string") base[name] = d;
-    return { code, rev: v.rev, base };
+    const digests = (from: object) =>
+      Object.fromEntries(Object.entries(from).filter(([, d]) => typeof d === "string"));
+    const base = digests(v.base);
+    // Missing in what versions before it saved.
+    const here = typeof v.here === "object" && v.here ? { here: digests(v.here) } : {};
+    return { code, rev: v.rev, base, ...here };
   } catch {
     return null;
   }
@@ -410,9 +446,9 @@ export function parseSyncSaved(raw: string | null): SyncSaved | null {
 export function forgetSection(raw: string | null, name: SectionName): string | null {
   const saved = parseSyncSaved(raw);
   if (!saved) return raw;
-  const base = { ...saved.base };
-  delete base[name];
-  return JSON.stringify({ ...saved, base } satisfies SyncSaved);
+  const { [name]: _, ...base } = saved.base;
+  const { [name]: __, ...here } = saved.here ?? {};
+  return JSON.stringify({ ...saved, base, here } satisfies SyncSaved);
 }
 
 export interface SyncerOptions {
@@ -436,6 +472,8 @@ export class Syncer {
   saved: SyncSaved | null = null;
   status: SyncStatus = { state: "off" };
   conflicts: Conflict[] = [];
+  /** Sections a newer version saved, not synced here until this one is updated. */
+  outdated: SectionName[] = [];
   readonly #options: SyncerOptions;
   #store: SlotStore | null = null;
   #choices: Partial<Record<SectionName, "local" | "remote">> = {};
@@ -496,6 +534,7 @@ export class Syncer {
     this.saved = null;
     this.#store = null;
     this.conflicts = [];
+    this.outdated = [];
     this.#choices = {};
     this.status = { state: "off" };
     await this.#options.save(null);
@@ -553,6 +592,7 @@ export class Syncer {
       }
       this.saved = { code: saved.code, ...report.point };
       this.conflicts = report.conflicts;
+      this.outdated = report.outdated;
       this.status = { state: "synced", at: Date.now() };
       await this.#options.save(JSON.stringify(this.saved));
     } catch (error) {
@@ -575,6 +615,7 @@ export class Syncer {
     const use = this.#uses;
     this.saved = saved;
     this.conflicts = [];
+    this.outdated = [];
     this.#choices = {};
     this.#store = store ?? this.#open(await deriveSyncKeys(saved.code));
     await this.#options.save(JSON.stringify(saved));

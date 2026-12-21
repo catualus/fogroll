@@ -3,7 +3,18 @@
  * 1280 × 720 (test/boards.ts): none of the game's art.
  */
 import { describe, expect, it } from "vitest";
-import { gameArea, isEndScoreboard, KEEP, nameFate, readFates, type Fate } from "../src/index.ts";
+import {
+  boardMark,
+  gameArea,
+  isEndScoreboard,
+  KEEP,
+  nameFate,
+  readFates,
+  sameBoard,
+  withoutRivals,
+  type Fate,
+  type Rgba,
+} from "../src/index.ts";
 import {
   barred,
   board,
@@ -12,6 +23,7 @@ import {
   FOUR,
   H,
   ICONS,
+  K,
   part,
   RED,
   redAround,
@@ -71,6 +83,69 @@ describe("isEndScoreboard", () => {
   it("finds it on a dimmer picture, judging white by the title", () => {
     expect(isEndScoreboard(dimmed(board(FOUR), 0.55, 0.7))).toBe(true);
     expect(isEndScoreboard(dimmed(board([null, null, null, null]), 0.55, 0.7))).toBe(false);
+  });
+});
+
+/** `image` with two of the digits of `row`'s score drawn as "1"s where there were "0"s. */
+function rescored(image: Rgba, row: number): Rgba {
+  const data = new Uint8ClampedArray(image.data);
+  const line = [396, 533, 670, 806, 943][row]!;
+  for (const digit of [962, 984]) {
+    for (let y = Math.round((line + 52) * K); y < (line + 80) * K; y++) {
+      for (let x = Math.round(digit * K); x < (digit + 16) * K; x++) {
+        const stroke = x >= (digit + 6) * K && x < (digit + 10) * K;
+        data.set(stroke ? [180, 180, 180] : [46, 64, 80], (y * image.width + x) * 4);
+      }
+    }
+  }
+  return { ...image, data };
+}
+
+describe("boardMark", () => {
+  const first = board(FOUR);
+  const all = (from: Rgba) => [0, 1, 2, 3, 4].reduce(rescored, from);
+
+  it("is the same for one match, dimmed, inside bars, or with fates still to come", () => {
+    const later = board([ICONS[0]!, null, null, ICONS[2]!]);
+    for (const image of [later, dimmed(first, 0.6, 0.7), barred(first, 40, 0)]) {
+      expect(sameBoard(boardMark(first), boardMark(image))).toBe(true);
+    }
+  });
+
+  it("differs when the scores do", () => {
+    expect(sameBoard(boardMark(first), boardMark(all(first)))).toBe(false);
+    expect(sameBoard(boardMark(first), [])).toBe(false);
+  });
+
+  it("can go by only the survivors who are out, whose scores have stopped", () => {
+    const later = [1, 3, 4].reduce(rescored, first);
+    const marks = [boardMark(first), boardMark(later)] as const;
+    expect(sameBoard(...marks, [0, 2])).toBe(true);
+    expect(sameBoard(...marks, [1, 3])).toBe(false);
+    expect(sameBoard(...marks, [])).toBe(false);
+  });
+});
+
+describe("withoutRivals", () => {
+  it("lets a wrong name be put right: the icon reads as the new one from then on", () => {
+    const image = board(FOUR);
+    const rows = readFates(image, []);
+    const wrong = [
+      nameFate(image, rows[0]!, "killed"),
+      nameFate(image, rows[1]!, "sacrificed"),
+      nameFate(image, rows[3]!, "killed"),
+    ];
+    const right = nameFate(image, rows[0]!, "escaped");
+    // Kept, the old name ties with the new one, and neither is read.
+    expect(readFates(image, [...wrong, right])[0]!.read).toBeUndefined();
+    const samples = [...withoutRivals(image, rows[0]!.box, "escaped", wrong), right];
+    expect(samples).toHaveLength(3);
+    expect(readFates(image, samples).map((r) => r.read?.fate)).toEqual([
+      "escaped",
+      "sacrificed",
+      "sacrificed",
+      "killed",
+    ]);
   });
 });
 

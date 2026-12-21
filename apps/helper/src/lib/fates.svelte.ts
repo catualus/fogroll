@@ -5,10 +5,12 @@
  * only, no picture).
  */
 import {
+  boardMark,
   gameArea,
   KEEP,
   nameFate,
   readFates,
+  withoutRivals,
   type Box,
   type Fate,
   type FateRow,
@@ -17,7 +19,7 @@ import {
 } from "@fogroll/scoreboard";
 import { latestScoreboard, loadText, saveText, scoreboardPicture } from "./bridge.ts";
 import { parseSamples, serializeSamples, withSample } from "./fate-samples.ts";
-import { readChecked } from "./recover.ts";
+import { readChecked, withRetries } from "./recover.ts";
 
 export * from "./fate-samples.ts";
 
@@ -35,9 +37,18 @@ export interface Board {
   /** False when the picture isn't the end scoreboard. */
   readonly scoreboard: boolean;
   readonly rows: readonly ShownRow[];
+  /** Its scores, to know the same match's scoreboard again (boardMark); empty if it isn't one. */
+  readonly mark: readonly number[];
 }
 
 export class Fates {
+  readonly #seen: (board: Board) => void;
+
+  /** `seen` is told of each scoreboard as it's read. */
+  constructor(seen: (board: Board) => void) {
+    this.#seen = seen;
+  }
+
   samples = $state.raw<FateSample[]>([]);
   board = $state.raw<Board | null>(null);
   /** Why the last picture couldn't be read, for the player. */
@@ -49,9 +60,18 @@ export class Fates {
   /** Where the game is in #image, which is only the left of the picture (see read). */
   #area: Box | null = null;
 
+  /** True once fates.json is read: before that, saving would write over the icons in it. */
+  #loaded = false;
+
   /** Reads the icons the player has named; returns a note for them if the file was damaged. */
   async load(): Promise<string | null> {
-    const checked = await readChecked("fates.json", await loadText("fates.json"), {
+    let text: string | null;
+    try {
+      text = await withRetries(() => loadText("fates.json"));
+    } catch (error) {
+      return `Couldn't open the scoreboard icons you named (${String(error)}). Restart the helper to try again.`;
+    }
+    const checked = await readChecked("fates.json", text, {
       valid: (text) => {
         try {
           return Array.isArray((JSON.parse(text) as { samples?: unknown } | null)?.samples);
@@ -63,7 +83,17 @@ export class Fates {
       otherwise: "so the icons you named need naming again",
     });
     this.samples = parseSamples(checked.text);
+    this.#loaded = true;
+    // A picture read before the names were in.
+    this.#reread();
     return checked.note;
+  }
+
+  async #save(samples: FateSample[]) {
+    if (!this.#loaded) throw new Error("The icons named before aren't open. Restart the helper.");
+    this.samples = samples;
+    this.#reread();
+    await saveText("fates.json", serializeSamples(samples));
   }
 
   /** Counts reads, so one that finishes after a newer one started is dropped. */
@@ -101,9 +131,7 @@ export class Fates {
       this.#bitmap = part;
       part = null;
       this.#image = { width: pixels.width, height: pixels.height, data: pixels.data };
-      this.board = { name: file, scoreboard: false, rows: [] };
-      this.#reread();
-      return this.board;
+      return this.#open(file);
     } catch (error) {
       if (current()) this.problem = `Couldn't read the picture. ${String(error)}`;
       return null;
@@ -124,9 +152,11 @@ export class Fates {
     height: number,
     rgba: Uint8Array,
   ): Promise<Board | null> {
+    if (rgba.length !== width * height * 4) return null;
     const read = ++this.#reads;
     this.problem = null;
-    if (rgba.length !== width * height * 4) return null;
+    // A saved picture still being opened gives way to this one, and no longer says when it's done.
+    this.reading = false;
     const data = new Uint8ClampedArray(rgba);
     const bitmap = await createImageBitmap(new ImageData(data, width, height));
     if (read !== this.#reads) {
@@ -138,8 +168,14 @@ export class Fates {
     this.#image = { width, height, data };
     // The game's picture starts at the strip's corner; its width doesn't change the layout.
     this.#area = { x: 0, y: 0, w: Math.round((height * 16) / 9), h: height };
-    this.board = { name, scoreboard: false, rows: [] };
+    return this.#open(name);
+  }
+
+  /** Reads the picture now held (#image, #bitmap and #area) as the last one, `name`. */
+  #open(name: string): Board {
+    this.board = { name, scoreboard: false, rows: [], mark: [] };
     this.#reread();
+    if (this.board.scoreboard) this.#seen(this.board);
     return this.board;
   }
 
@@ -147,27 +183,26 @@ export class Fates {
   async name(row: number, fate: Fate) {
     const shown = this.board?.rows.find((r) => r.row === row);
     if (!shown || !this.#image) return;
-    this.samples = withSample(this.samples, nameFate(this.#image, shown, fate));
-    await saveText("fates.json", serializeSamples(this.samples));
-    this.#reread();
+    const others = withoutRivals(this.#image, shown.box, fate, this.samples);
+    await this.#save(withSample(others, nameFate(this.#image, shown, fate)));
   }
 
   /** Drops every sample of `fate`; it's asked about again next time. */
   async forget(fate: Fate) {
-    this.samples = this.samples.filter((s) => s.fate !== fate);
-    await saveText("fates.json", serializeSamples(this.samples));
-    this.#reread();
+    await this.#save(this.samples.filter((s) => s.fate !== fate));
   }
 
   #reread() {
     const image = this.#image;
     const bitmap = this.#bitmap;
     if (!image || !bitmap || !this.board) return;
-    const rows = readFates(image, this.samples, this.#area ?? undefined);
+    const area = this.#area ?? undefined;
+    const rows = readFates(image, this.samples, area);
     this.board = {
       name: this.board.name,
       scoreboard: rows.length > 0,
       rows: rows.map((row) => ({ ...row, crop: crop(bitmap, row) })),
+      mark: rows.length > 0 ? boardMark(image, area) : [],
     };
   }
 }

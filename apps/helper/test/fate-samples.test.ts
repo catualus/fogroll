@@ -88,24 +88,33 @@ describe("the result a scoreboard implies", () => {
       1,
     );
     expect(shown).toEqual({ count: 2, label: "2 kills", note: "1 disconnected, not counted." });
-    expect(impliedCount(board("sacrificed"), "kills", 1)?.label).toBe("1 kill");
+    const one = board("sacrificed", "escaped", "escaped", "escaped");
+    expect(impliedCount(one, "kills", 1)?.label).toBe("1 kill");
   });
 
   it("counts escapes for a team rule", () => {
-    expect(impliedCount(board("escaped", "escaped", "sacrificed"), "escapes", 3)?.count).toBe(2);
+    const two = board("escaped", "escaped", "sacrificed", "killed");
+    expect(impliedCount(two, "escapes", 3)?.count).toBe(2);
   });
 
-  it("offers nothing while a fate is still to be named, or with no fates", () => {
-    expect(impliedCount(board("sacrificed", undefined), "kills", 1)).toBeNull();
-    expect(impliedCount([row(undefined, false)], "kills", 1)).toBeNull();
+  it("offers nothing until all four fates show and are named", () => {
+    const three = ["sacrificed", "killed", "killed"] as const;
+    expect(impliedCount(board(...three, undefined), "kills", 1)).toBeNull();
+    // The last survivor is still playing: three kills so far isn't the match's count.
+    expect(impliedCount([...board(...three), row(undefined, false)], "kills", 1)).toBeNull();
+    expect(impliedCount(board(...three), "kills", 1)).toBeNull();
+    expect(impliedCount([], "kills", 1)).toBeNull();
   });
 
   it("with 'you or the team', offers only a count that settles it without knowing which is you", () => {
-    expect(impliedCount(board("sacrificed", "killed"), "either", 2)?.count).toBe(0);
-    expect(impliedCount(board("escaped", "escaped"), "either", 2)?.count).toBe(2);
-    expect(impliedCount(board("escaped", "killed"), "either", 2)).toBeNull();
-    expect(impliedCount(board("escaped"), "escape", 1)).toBeNull();
-    expect(impliedCount(board("escaped"), "call", 1)).toBeNull();
+    const none = board("sacrificed", "killed", "killed", "sacrificed");
+    const one = board("escaped", "killed", "killed", "sacrificed");
+    const two = board("escaped", "escaped", "killed", "sacrificed");
+    expect(impliedCount(none, "either", 2)?.count).toBe(0);
+    expect(impliedCount(two, "either", 2)?.count).toBe(2);
+    expect(impliedCount(one, "either", 2)).toBeNull();
+    expect(impliedCount(one, "escape", 1)).toBeNull();
+    expect(impliedCount(one, "call", 1)).toBeNull();
   });
 
   it("reads when a picture was saved from its name", () => {

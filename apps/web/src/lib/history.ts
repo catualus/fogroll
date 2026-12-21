@@ -66,6 +66,15 @@ export function serializeHistory(entries: readonly HistoryEntry[]): string {
   return JSON.stringify(stored);
 }
 
+/** Whether `raw` is a saved history of a version this one reads (parseHistory is empty if not). */
+export function readsHistory(raw: string): boolean {
+  try {
+    return (JSON.parse(raw) as { version?: unknown } | null)?.version === 1;
+  } catch {
+    return false;
+  }
+}
+
 /** Reads a saved history, leaving out anything malformed. */
 export function parseHistory(raw: string | null): HistoryEntry[] {
   if (raw === null) return [];

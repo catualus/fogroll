@@ -99,7 +99,7 @@ function longest(entries: readonly Entry[]): number {
     } else if (entry.result === "win") {
       run++;
       best = Math.max(best, run);
-    } else if (entry.result === "loss" && ++lost > entry.lives) {
+    } else if (entry.result === "loss" && run > 0 && ++lost > entry.lives) {
       run = 0;
       lost = 0;
     }

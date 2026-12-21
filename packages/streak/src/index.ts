@@ -4,8 +4,9 @@
  * never leave the numbers out of step.
  *
  * Each match keeps what the player entered (kills, escapes, the hatch, or their own call) and
- * the result the win rules gave it then. Changing the rules ends a running streak, so a streak
- * is always judged by one set of rules.
+ * the result the win rules gave it then. Changing the rules or the mode ends a streak, and the
+ * log says so even when none was running: a past match fixed later (or an undo) can then never
+ * join matches from either side of the change.
  *
  * Every function returns a new state; nothing is mutated. The helper saves the state as JSON.
  */
@@ -55,7 +56,7 @@ export interface Rules {
   survivor: SurvivorRule;
   /** One short of a count rule (a 2K on a 3K rule): a loss, or a draw that counts neither way. */
   nearMiss: "loss" | "draw";
-  /** Losses a streak survives, 0 to 3. */
+  /** Losses a streak survives, 0 to 3. A loss with no streak running uses none of them. */
   lives: number;
 }
 
@@ -149,6 +150,11 @@ export interface ResetEntry {
   kind: "reset";
   at: number;
   reason: "manual" | "mode" | "rules";
+  /**
+   * What the mode and rules were before a change of either, so undoing it puts them back with the
+   * streak. Missing on a manual reset, and on changes logged before this was kept.
+   */
+  from?: { mode: Mode; rules: Rules | null };
 }
 
 export type Entry = MatchEntry | ResetEntry;
@@ -223,6 +229,8 @@ function step(acc: Carry, entry: Entry): Carry {
       return { run, lost: acc.lost, beaten, best: Math.max(acc.best, run) };
     }
     case "loss": {
+      // With no streak running there's nothing for a life to save.
+      if (acc.run === 0) return { ...EMPTY_CARRY, best: acc.best };
       const lost = acc.lost + 1;
       return lost > entry.lives ? { ...EMPTY_CARRY, best: acc.best } : { ...acc, lost };
     }
@@ -394,25 +402,44 @@ export function reset(state: StreakState, at: number): StreakState {
   return withEntry(state, { kind: "reset", at, reason: "manual" });
 }
 
-/** Takes back the last entry. Returns null when there's nothing to undo. */
+/**
+ * Takes back the last entry; a change of mode or rules goes back with the streak it ended.
+ * Returns null when there's nothing to undo, or when the last entry is a change that doesn't say
+ * what it changed from (logged by an older helper): the streak would carry on under other rules.
+ */
 export function undo(state: StreakState): { state: StreakState; undone: Entry } | null {
   const undone = state.log.at(-1);
   if (!undone) return null;
-  return { state: { ...state, log: state.log.slice(0, -1) }, undone };
+  if (undone.kind === "reset" && undone.reason !== "manual" && !undone.from) return null;
+  const from = undone.kind === "reset" ? undone.from : undefined;
+  return { state: { ...state, ...from, log: state.log.slice(0, -1) }, undone };
+}
+
+/** `next`, which differs from `before` in mode or rules, with the change logged. */
+function switched(
+  before: StreakState,
+  next: StreakState,
+  at: number,
+  reason: "mode" | "rules",
+): StreakState {
+  const last = before.log.at(-1);
+  // Nothing played yet, so there's nothing on the other side of the change.
+  if (!last && !running(before)) return next;
+  // Changed again with nothing played since: the first change already ended the streak, and
+  // remembers what to go back to.
+  if (last?.kind === "reset" && last.from) return next;
+  const from = { mode: before.mode, rules: before.rules };
+  return withEntry(next, { kind: "reset", at, reason, from });
 }
 
 /** Switches mode. A streak doesn't carry into another mode, so a running one ends. */
 export function setMode(state: StreakState, mode: Mode, at: number): StreakState {
-  if (mode === state.mode) return state;
-  const next = { ...state, mode };
-  return running(state) ? withEntry(next, { kind: "reset", at, reason: "mode" }) : next;
+  return mode === state.mode ? state : switched(state, { ...state, mode }, at, "mode");
 }
 
 /** Changes the win rules. A running streak ends, so it's judged by one set of rules. */
 export function setRules(state: StreakState, rules: Rules, at: number): StreakState {
-  if (sameRules(rules, state.rules)) return state;
-  const next = { ...state, rules };
-  return running(state) ? withEntry(next, { kind: "reset", at, reason: "rules" }) : next;
+  return sameRules(rules, state.rules) ? state : switched(state, { ...state, rules }, at, "rules");
 }
 
 export function setRole(state: StreakState, role: RoleChoice): StreakState {
@@ -514,9 +541,26 @@ function parseEntry(value: unknown, version: number): Entry | null {
   }
   if (v.kind === "reset") {
     const reason = v.reason === "mode" || v.reason === "rules" ? v.reason : "manual";
-    return { kind: "reset", at: v.at, reason };
+    const from = obj(v.from);
+    const rules = parseRules(from?.rules);
+    // Kept only when whole: rules that don't read aren't the ones to go back to.
+    if (reason === "manual" || !from || !MODES.includes(from.mode as Mode)) {
+      return { kind: "reset", at: v.at, reason };
+    }
+    if (from.rules !== null && !rules) return { kind: "reset", at: v.at, reason };
+    return { kind: "reset", at: v.at, reason, from: { mode: from.mode as Mode, rules } };
   }
   return null;
+}
+
+/** Whether `raw` is a saved streak of a version this one reads (parseState starts over if not). */
+export function readsState(raw: string): boolean {
+  try {
+    const v = obj(JSON.parse(raw));
+    return v?.version === 1 || v?.version === 2;
+  } catch {
+    return false;
+  }
 }
 
 /** Reads a saved state (this version or the one before), repairing what it can. */

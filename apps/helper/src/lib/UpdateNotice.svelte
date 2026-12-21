@@ -8,7 +8,10 @@
   let { gameRunning }: { gameRunning: boolean } = $props();
 
   let update = $state.raw<Update | null>(null);
-  let stage = $state<"offered" | "installing" | "failed">("offered");
+  let stage = $state<"offered" | "downloading" | "installing" | "failed">("offered");
+  /** True once `update` is downloaded, so trying again goes straight to installing. */
+  let downloaded = $state(false);
+  const busy = $derived(stage === "downloading" || stage === "installing");
 
   /** How often to look again: the helper can stay in the tray for days. */
   const EVERY = 6 * 60 * 60 * 1000;
@@ -16,24 +19,35 @@
   onMount(() => {
     // Dev builds have no release to compare with.
     if (import.meta.env.DEV) return;
-    const look = () => {
-      if (update) return;
+    const look = async () => {
       // Offline, or GitHub unreachable: say nothing, and look again later.
-      check()
-        .then((found) => (update = found))
-        .catch(() => {});
+      const found = await check().catch(() => null);
+      // A newer one can come out while this one waits to be installed.
+      if (!found || busy || found.version === update?.version) return;
+      update = found;
+      downloaded = false;
+      stage = "offered";
     };
-    look();
-    const timer = setInterval(look, EVERY);
+    void look();
+    const timer = setInterval(() => void look(), EVERY);
     return () => clearInterval(timer);
   });
 
   async function install() {
-    if (!update || gameRunning) return;
-    stage = "installing";
+    if (!update || gameRunning || busy) return;
     try {
-      // Checks the download against the public key in tauri.conf.json before running it.
-      await update.download();
+      if (!downloaded) {
+        stage = "downloading";
+        // Checks the download against the public key in tauri.conf.json.
+        await update.download();
+        downloaded = true;
+      }
+      // The game was started during the download: it's offered again once that closes.
+      if (gameRunning) {
+        stage = "offered";
+        return;
+      }
+      stage = "installing";
       // Installing ends the helper at once, without its usual exit: every save goes out first.
       await flushSaves();
       await prepareUpdate().catch(() => {});
@@ -50,7 +64,9 @@
 
 {#if update}
   <div class="mb-5 rounded-md border-l-4 border-accent bg-raised px-4 py-3" role="status">
-    {#if stage === "installing"}
+    {#if stage === "downloading"}
+      <p>Downloading Fogroll Helper {update.version}…</p>
+    {:else if stage === "installing"}
       <p>Installing Fogroll Helper {update.version}. The helper restarts when it's done.</p>
     {:else}
       <p>

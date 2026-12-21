@@ -5,10 +5,18 @@ import {
   HISTORY_LIMIT,
   mergeHistories,
   parseHistory,
+  readsHistory,
   remember,
   serializeHistory,
   type HistoryEntry,
 } from "../src/lib/history.ts";
+
+describe("readsHistory", () => {
+  it("knows its own version and no other, so sync leaves a newer one alone", () => {
+    expect(readsHistory(serializeHistory([]))).toBe(true);
+    for (const raw of ["", "{", "null", '{"version":2}']) expect(readsHistory(raw)).toBe(false);
+  });
+});
 
 describe("mergeHistories", () => {
   it("keeps every loadout from both, once, at its latest time, newest first", () => {

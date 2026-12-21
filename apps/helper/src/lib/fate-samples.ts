@@ -94,19 +94,19 @@ export interface Implied {
 
 /**
  * The count the fates on a scoreboard give for the result being asked: kills (sacrificed or
- * killed) for a killer, or how many escaped for a survivor's team rule. Null when any marked row
- * is still to be named, or the count can't settle it: the reader can't tell which survivor is
- * you, so with "you or the team" only no escapes, or enough of them, decide the match alone.
- * Disconnects are left out of both counts and said, since rules differ on them.
+ * killed) for a killer, or how many escaped for a survivor's team rule. Null unless all four
+ * fates show and are named (while someone still plays, the count isn't the match's), or when the
+ * count can't settle it: the reader can't tell which survivor is you, so with "you or the team"
+ * only no escapes, or enough of them, decide the match alone. Disconnects are left out of both
+ * counts and said, since rules differ on them.
  */
 export function impliedCount(
   rows: readonly FateRow[],
   ask: "call" | "escape" | "kills" | "escapes" | "either",
   minEscapes: number,
 ): Implied | null {
-  const marked = rows.filter((r) => r.marked);
-  if (marked.length === 0 || marked.some((r) => !r.read)) return null;
-  const n = (...fates: Fate[]) => marked.filter((r) => fates.includes(r.read!.fate)).length;
+  if (rows.length !== 4 || rows.some((r) => !r.marked || !r.read)) return null;
+  const n = (...fates: Fate[]) => rows.filter((r) => fates.includes(r.read!.fate)).length;
   const left = n("disconnected");
   const note = left ? `${left} disconnected, not counted.` : "";
   if (ask === "kills") {
