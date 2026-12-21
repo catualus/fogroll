@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { MAX_HOOKS, PRESETS, presetOf, type KillerRule, type Rules } from "@fogroll/streak";
+  import {
+    MAX_HOOKS,
+    PRESETS,
+    presetOf,
+    sameRules,
+    type KillerRule,
+    type Rules,
+  } from "@fogroll/streak";
   import type { Helper } from "./helper.svelte.ts";
 
   const HOOK_STEPS = [0, 4, 6, 8, 9, 10, 11, 12];
@@ -24,7 +31,9 @@
   const draft = $derived(pending ?? rules ?? PRESETS[0]!.rules);
 
   function choose(next: Rules) {
-    if (helper.summary.current > 0) pending = next;
+    // Back to the rules in force: nothing changes, so there's nothing to ask.
+    if (sameRules(next, rules)) pending = null;
+    else if (helper.summary.current > 0) pending = next;
     else {
       pending = null;
       helper.setRules(next);

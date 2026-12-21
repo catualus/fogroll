@@ -102,8 +102,9 @@ export const PRESETS: readonly Preset[] = [
   },
 ];
 
+/** Read first, so both list their parts in the same order: rules from disk and a preset may not. */
 export const sameRules = (a: Rules | null, b: Rules | null) =>
-  JSON.stringify(a) === JSON.stringify(b);
+  JSON.stringify(parseRules(a)) === JSON.stringify(parseRules(b));
 
 /** The preset these rules are, if any. */
 export const presetOf = (rules: Rules | null): Preset | null =>

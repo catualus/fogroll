@@ -378,6 +378,15 @@ describe("presets", () => {
     expect(presetOf({ ...COMMUNITY, lives: 1 })).toBeNull();
     expect(presetOf(null)).toBeNull();
   });
+
+  it("are the same rules after a restart, so picking one again keeps the streak", () => {
+    for (const { id, rules } of PRESETS) {
+      const saved = serializeState(play(setRules(initialState(), rules, 0), "WW"));
+      const again = parseState(saved);
+      expect(presetOf(again.rules)?.id).toBe(id);
+      expect(setRules(again, rules, 9)).toBe(again);
+    }
+  });
 });
 
 describe("ironman", () => {
