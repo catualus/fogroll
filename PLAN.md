@@ -341,9 +341,22 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
 - **Capture (built December 2026).** A rebindable hotkey, Ctrl+Alt+S, saves one picture of the game's window as a PNG in the helper's data folder (`scoreboards/`). It uses Windows Graphics Capture: borderless on Windows 11, with a brief yellow border on Windows 10. Nothing is sent to the game and its process is never opened. Exclusive fullscreen comes out black, and the helper says so. These pictures are the real scoreboards the layout gets measured from. Automatic detection waits until the layout is known.
 - **First real screenshots (December 2026).** Four killer screenshots at 1440p, taken mid-match with Steam's F12 (JPEG), so they show the HUD rather than the scoreboard. `scripts/try.ts` runs the matcher on boxes measured by hand. The HUD's four perks were named right in all four shots, 16 of 16, with the winner at 0.70–0.85 against 0.52 at most for the runner-up, about 55 ms each against the 148 killer perks. The claw marks over each diamond's corner didn't get in the way. A perk's tile is much brighter when the perk is active (purple from 64,12,85 to 186,45,212), but it still reads as the same colour. At 1440p each diamond is about 120 px across, centred near (2345, 1155), (2265, 1235), (2427, 1235) and (2345, 1315). The end scoreboard itself is still to come.
 - **More screenshots (December 2026).** 35 in all, still mid-match on two maps: 27 JPEGs from Steam's F12 and 8 PNGs from the helper's Ctrl+Alt+S. The capture works in game: borderless, no yellow border, never black. The HUD perks were named right in 34 of 35. The one that wasn't is a cutscene with no HUD, where the matcher still named whatever came closest, one of them at 0.71 with a 0.16 lead, as far ahead as the weakest real hits. So the score can't tell an empty slot from a real one, but the tile can. Every real perk's tile read purple or red; every empty slot read grey (chroma under 0.025). The rule to keep is that a grey tile means the slot is empty. A perk mid-flash, its tile half washed out, dropped to 0.47 but was still named right.
+- **The first real end scoreboard (December 2026).** A killer match at 1440p (Steam JPEG), the player as the Slasher against four bots. The player runs a custom icon pack, which keeps each icon's line art but redraws the tiles (starry purple and red perks, teal add-ons, a brown-red offering). Bots' rows show only empty outlines.
+  - **Layout at 1440p.** Rows are 136.6 px apart. The killer's row is the fifth, centred at y ≈ 1010; the survivors' rows are centred at y ≈ 464, 600, 737 and 873. Along a row:
+    - four perk diamonds, about 58 px across, centred at x ≈ 291, 357, 424 and 491;
+    - the offering, a hexagon centred at x ≈ 573;
+    - the power, or the survivor's item, a 57 px square at x 623–680;
+    - two add-ons, 54 px squares at x 711–764 and 771–824.
+
+    Each player's fate icon sits left of the name, at x ≈ 290, and the score at x ≈ 960. The Tab "Match details" screen during a match shows the same icons in another layout.
+  - **Read.** All seven filled slots were named right among every candidate: the four perks, the offering (Annotated Blueprint) and both add-ons (Sleeping Bag and Coroner's Coffee, both the Slasher's, picked out of all 963 add-ons). They scored 0.65–0.84 and led the next guess by 0.20–0.39.
+  - **Empty slots.** They scored 0.31–0.46 and led by 0.02–0.10, so on the scoreboard a slot counts only at a score of 0.55 or more and a lead of 0.15 or more. The grey-tile rule from the HUD doesn't carry over: the scoreboard's empty slots sit on a slate-blue panel (about 46,64,80) that reads as a colour.
+  - **Tile colours and icon packs.** The pack's tiles aren't the game's colours (its uncommon add-ons are teal, its common offering brown-red), so `TILE_COLOURS` can't be calibrated from these screenshots. More importantly, rarity read from the tile only works with the game's own icons. It must stay a tie-break that's skipped when the tile doesn't read clearly, and screenshots with the default icons are needed to calibrate it.
 - **Still to do:**
-  - measure the real layout and the real tile colours (`TILE_COLOURS` are the site's own until then);
-  - read the fate icons and the killer portrait;
+  - the layout at 1080p and other aspect ratios (1440p is measured), and a survivor's own filled row;
+  - the real tile colours, from screenshots with the default icons (`TILE_COLOURS` are the site's own until then);
+  - an empty-slot rule in the matcher itself (score and lead, as above), checked on more scoreboards;
+  - read the fate icons (escaped, sacrificed, killed) and the killer portrait;
   - recognise the scoreboard and propose the result.
 
 ### 8.9 Reading hooks from the HUD (decided December 2026, not built)
