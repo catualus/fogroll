@@ -72,16 +72,20 @@
     <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{helper.problem}</p>
   {/if}
 
+  <!-- Two columns when there's room: the loadout with the result entry under it, and the streak,
+       last matches and shrine beside both, so neither column is stretched to the other's height.
+       In one column the result entry comes last, as before. -->
   <div class="@container">
-    <div class="grid gap-4 @3xl:grid-cols-[minmax(0,1fr)_15rem]">
+    <div class="grid gap-4 @3xl:grid-cols-[minmax(0,1fr)_15rem] @3xl:grid-rows-[auto_1fr]">
       <LoadoutHero {helper} />
-      <div class="flex flex-col gap-5">
+      <div class="flex flex-col gap-5 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
         <StreakTally {helper} />
         <RecentResults {helper} onall={onhistory} />
         <ShrineCard {helper} />
       </div>
+      <div class="self-start @3xl:col-start-1 @3xl:row-start-2">
+        <ResultEntry {helper} />
+      </div>
     </div>
   </div>
-
-  <ResultEntry {helper} />
 </div>
