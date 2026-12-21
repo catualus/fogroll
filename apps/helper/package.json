@@ -14,6 +14,7 @@
   "dependencies": {
     "@fogroll/engine": "workspace:*",
     "@fogroll/remote": "workspace:*",
+    "@fogroll/scene": "workspace:*",
     "@fogroll/schema": "workspace:*",
     "@fogroll/streak": "workspace:*",
     "@fogroll/theme": "workspace:*",
@@ -27,6 +28,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@tauri-apps/cli": "2.13.1",
     "@types/node": "26.6.12",
+    "sharp": "0.35.6",
     "svelte": "5.61.1",
     "svelte-check": "4.8.1",
     "tailwindcss": "4.3.5",

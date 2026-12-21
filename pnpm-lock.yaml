@@ -35,6 +35,9 @@ importers:
       '@fogroll/remote':
         specifier: workspace:*
         version: link:../../packages/remote
+      '@fogroll/scene':
+        specifier: workspace:*
+        version: link:../../packages/scene
       '@fogroll/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -69,6 +72,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@26.6.12)
       svelte:
         specifier: 5.61.1
         version: 5.61.1
@@ -91,6 +97,46 @@ importers:
         specifier: workspace:*
         version: link:../../packages/remote
 
+  apps/setup:
+    dependencies:
+      '@fogroll/scene':
+        specifier: workspace:*
+        version: link:../../packages/scene
+      '@fogroll/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
+      '@tauri-apps/api':
+        specifier: 2.13.0
+        version: 2.13.0
+    devDependencies:
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 7.3.3
+        version: 7.3.3(svelte@5.61.1)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
+      '@tauri-apps/cli':
+        specifier: 2.13.1
+        version: 2.13.1
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      svelte:
+        specifier: 5.61.1
+        version: 5.61.1
+      svelte-check:
+        specifier: 4.8.1
+        version: 4.8.1(picomatch@4.0.7)(svelte@5.61.1)(typescript@6.0.3)
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(jiti@2.7.0)
+
   apps/web:
     dependencies:
       '@fogroll/engine':
@@ -99,6 +145,9 @@ importers:
       '@fogroll/remote':
         specifier: workspace:*
         version: link:../../packages/remote
+      '@fogroll/scene':
+        specifier: workspace:*
+        version: link:../../packages/scene
       '@fogroll/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -155,6 +204,12 @@ importers:
       '@fogroll/streak':
         specifier: workspace:*
         version: link:../streak
+
+  packages/scene:
+    devDependencies:
+      svelte:
+        specifier: 5.61.1
+        version: 5.61.1
 
   packages/schema:
     dependencies:

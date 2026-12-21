@@ -1,0 +1,18 @@
+{
+  "name": "@fogroll/scene",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fogroll's night scene, shared by the website, the desktop helper and its setup: woods grown as vector paths at the screen's own resolution, fog drifting in layers on the GPU, firelight caught in it and embers rising. Our own art, drawn in code.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./FogScene.svelte": "./src/FogScene.svelte"
+  },
+  "peerDependencies": {
+    "svelte": "^5.61.1"
+  },
+  "devDependencies": {
+    "svelte": "5.61.1"
+  }
+}

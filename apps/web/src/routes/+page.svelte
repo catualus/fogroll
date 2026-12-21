@@ -1,8 +1,12 @@
 <script lang="ts">
   import { isLoadoutLink } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
+  import { FIRELIGHT, MOONLIGHT } from "@fogroll/scene";
+  import FogScene from "@fogroll/scene/FogScene.svelte";
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import { motion } from "#lib/motion.svelte.ts";
   import CharacterGrid from "#lib/components/CharacterGrid.svelte";
   import Embers from "#lib/components/Embers.svelte";
   import Portrait from "#lib/components/Portrait.svelte";
@@ -93,6 +97,15 @@
   const shown = $derived(
     sides ? sides[side === "killer" ? "killer" : "survivor"].filter((e) => matches(e, query)) : [],
   );
+
+  // The hero's campfire burns off to the right of the headline on wide screens; on narrow ones,
+  // where the headline runs the full width, it's smaller and sits lower, clear of the text.
+  const wide = new MediaQuery("min-width: 768px");
+  const fire = $derived(
+    wide.current
+      ? { x: 0.78, y: 0.36, reach: 0.34, strength: 1 }
+      : { x: 0.8, y: 0.43, reach: 0.2, strength: 0.75 },
+  );
 </script>
 
 <svelte:head>
@@ -104,8 +117,23 @@
   />
 </svelte:head>
 
-<!-- The hero: a headline, then two doors into the fog, one lit by each side's light. -->
-<section class="relative">
+<!-- The hero: a headline over woods at night, a campfire burning in the fog between the trees,
+     then two doors into the fog, one lit by each side's light. -->
+<section class="relative isolate">
+  <div class="hero-scene absolute inset-x-0 top-0 -z-10 h-[min(100%,60rem)]">
+    <FogScene
+      class="size-full"
+      seed={11}
+      horizon={0.38}
+      lights={[
+        { ...fire, color: FIRELIGHT, kind: "flame" },
+        { x: 0.45, y: -0.1, reach: 0.75, color: MOONLIGHT, strength: 0.3 },
+      ]}
+      embers={motion.lite ? 0 : 70}
+      maxScale={motion.lite ? 1 : 2}
+      still={!motion.on}
+    />
+  </div>
   <div class="mx-auto max-w-6xl px-5 pt-14 pb-10 sm:px-8 sm:pt-20">
     <h1
       class="max-w-[14ch] font-display text-6xl leading-[0.9] font-bold tracking-tight text-ink sm:text-8xl"
@@ -269,3 +297,10 @@
     {/if}
   </div>
 </section>
+
+<style>
+  /* The scene fades in under the header and out into the page below the doors. */
+  .hero-scene {
+    mask-image: linear-gradient(to bottom, transparent, #000 5rem, #000 60%, transparent);
+  }
+</style>

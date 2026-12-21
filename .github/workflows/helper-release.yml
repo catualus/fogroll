@@ -1,7 +1,8 @@
 name: Helper release
 
 # Pushing a tag like helper-v0.2.0 builds the desktop helper's installer, signs it for the
-# updater, and publishes a GitHub release; installed helpers offer it on their next start.
+# updater, builds Fogroll Setup around it, and publishes a GitHub release; installed helpers
+# offer it on their next start.
 # Tag a commit that has passed Check, and set the version in apps/helper first (see README).
 on:
   push:
@@ -85,6 +86,15 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: out
 
+      # Fogroll Setup: our own window over the installer, which it carries inside it. Built after
+      # any code signing above, so it carries the signed installer. It builds beside the helper
+      # (apps/setup/src-tauri/.cargo/config.toml), so the Tauri crates compile once.
+      - name: Build Fogroll Setup
+        run: |
+          $env:FOGROLL_INSTALLER = (Resolve-Path "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe").Path
+          pnpm --filter @fogroll/setup build
+          Copy-Item apps/helper/src-tauri/target/release/fogroll-setup.exe "out/Fogroll-Setup_${env:VERSION}.exe"
+
       # The updater only installs files signed with the key whose public half is in
       # tauri.conf.json. This signs the final installer, after any code signing above.
       - name: Sign for the updater
@@ -100,11 +110,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $setup = "out/Fogroll-Setup_${env:VERSION}.exe"
           $installer = "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
+          $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           $notes = @"
-          Fogroll Helper $env:VERSION for Windows 10 and 11. Download **Fogroll-Helper_${env:VERSION}_x64-setup.exe** and run it; installed helpers offer this update on their next start.
+          Fogroll Helper $env:VERSION for Windows 10 and 11. Download **Fogroll-Setup_${env:VERSION}.exe** and run it. Installed helpers offer this update on their next start.
 
-          SHA-256 of the installer: ``$hash``
+          If the setup window doesn't open, use the plain installer, **Fogroll-Helper_${env:VERSION}_x64-setup.exe**. It installs the same helper.
+
+          SHA-256 of the setup: ``$setupHash``
+          SHA-256 of the plain installer: ``$hash``
           "@
-          gh release create $env:TAG $installer "$installer.sig" out/latest.json --repo $env:GITHUB_REPOSITORY --title "Fogroll Helper $env:VERSION" --notes $notes
+          gh release create $env:TAG $setup $installer "$installer.sig" out/latest.json --repo $env:GITHUB_REPOSITORY --title "Fogroll Helper $env:VERSION" --notes $notes

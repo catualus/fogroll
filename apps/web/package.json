@@ -21,6 +21,7 @@
   "dependencies": {
     "@fogroll/engine": "workspace:*",
     "@fogroll/remote": "workspace:*",
+    "@fogroll/scene": "workspace:*",
     "@fogroll/schema": "workspace:*",
     "@fogroll/theme": "workspace:*",
     "@fontsource/spectral": "5.3.1"

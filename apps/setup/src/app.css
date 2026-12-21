@@ -1,0 +1,56 @@
+@import "tailwindcss";
+/* Colours and fonts, shared with the website and the helper. */
+@import "@fogroll/theme/theme.css";
+
+@layer base {
+  /* A window, not a page: nothing scrolls and nothing is selected by a stray drag. */
+  html,
+  body,
+  #app {
+    height: 100%;
+    overflow: hidden;
+    background: #07090a;
+    user-select: none;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/*
+ * The one entrance: the window opens dark, the fire catches (in the scene), and the words rise
+ * out of the fog after it, one after another. Without motion they're simply there.
+ */
+@keyframes emerge {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(4px);
+  }
+}
+.emerge {
+  animation: emerge 700ms var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* The bar while it installs: a band of light sliding along, since the installer can't say how far along it is. */
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.sweep {
+  animation: sweep 1.3s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emerge {
+    animation: none;
+  }
+  .sweep {
+    animation-duration: 2.6s;
+  }
+}

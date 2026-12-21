@@ -13,3 +13,5 @@ apps/web/static/helper/
 apps/helper/dist/
 apps/helper/src-tauri/target/
 apps/helper/src-tauri/gen/
+apps/setup/dist/
+apps/setup/src-tauri/gen/

@@ -170,14 +170,29 @@ pnpm --filter @fogroll/helper dev     # the helper, reading the local site
 pnpm --filter @fogroll/helper build   # a release build and installer, reading fogroll.catualus.dev
 ```
 
+**Fogroll Setup** (`apps/setup`) is what most people run: a small window of our own with the night
+scene behind it, which carries the helper's installer inside and runs it silently. Build it after
+the helper, pointing it at the installer:
+
+```powershell
+$env:FOGROLL_INSTALLER = (Resolve-Path "apps/helper/src-tauri/target/release/bundle/nsis/Fogroll Helper_*_x64-setup.exe").Path
+pnpm --filter @fogroll/setup build    # apps/helper/src-tauri/target/release/fogroll-setup.exe
+pnpm --filter @fogroll/setup dev      # without the variable: the window only pretends to install
+```
+
+The icon is drawn by `node apps/helper/scripts/icon.ts`, a full drawing for large sizes and a
+bolder mark for 32 pixels and under, into `apps/helper/src-tauri/icons/`.
+
 ### Installing and updates
 
-Download `Fogroll-Helper_<version>_x64-setup.exe` from the
+Download `Fogroll-Setup_<version>.exe` from the
 [latest release](https://github.com/catualus/fogroll/releases/latest) and run it. It installs for
-your Windows user only, so it needs no administrator rights. The installer isn't code-signed yet,
-so Windows SmartScreen may say it's from an unknown publisher: choose **More info**, then **Run
-anyway**. Each release lists the installer's SHA-256 so you can check the download
-(`Get-FileHash .\Fogroll-Helper_<version>_x64-setup.exe`).
+your Windows user only, so it needs no administrator rights, and offers to start the helper when
+it's done; run it again later to update or reinstall. If its window doesn't open, the plain
+installer beside it, `Fogroll-Helper_<version>_x64-setup.exe`, installs the same helper. Neither is
+code-signed yet, so Windows SmartScreen may say they're from an unknown publisher: choose **More
+info**, then **Run anyway**. Each release lists their SHA-256 so you can check the download
+(`Get-FileHash .\Fogroll-Setup_<version>.exe`).
 
 The helper checks for a new release when it starts and offers it in its window. It never
 installs while Dead by Daylight is running, and only installs a file signed with the project's
@@ -189,8 +204,9 @@ update key.
    `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
 2. Once Check has passed on that commit, tag it and push the tag:
    `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
-3. [Helper release](.github/workflows/helper-release.yml) builds the installer, signs it for the
-   updater, writes `latest.json` and publishes the release. Installed helpers offer it on their
+3. [Helper release](.github/workflows/helper-release.yml) builds the installer, builds Fogroll
+   Setup around it, signs the installer for the updater, writes `latest.json` and publishes the
+   release. Installed helpers offer it on their
    next start. Keep this repository's releases for the helper only: the updater reads the latest
    one.
 
@@ -295,11 +311,18 @@ guidelines don't cover them; if a rights holder ever asks, set `SHOW_LICENSED_PO
 ```
 apps/
   web/      The randomizer site (SvelteKit, static)
+  helper/   The desktop helper (Tauri): the streak overlay
+  setup/    Fogroll Setup (Tauri): installs the helper
+  relay/    The phone relay
 packages/
+  scene/    The night scene behind the site's hero, the helper and the setup (WebGL 2)
   schema/   The snapshot format (Zod schema + types) shared by every part of Fogroll
   sync/     The sync job: fetch, validate, normalize, check, write
     overrides/   Hand-kept fixes (licensing, perk text)
   engine/   The seeded roll engine (no DOM, no network)
+  streak/   Streak keeping and stats, shared by the helper and the site
+  remote/   The phone relay's messages and encryption
+  theme/    The shared look: colours, fonts, tiles, the fog
 ```
 
 ## License

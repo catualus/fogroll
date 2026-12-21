@@ -21,7 +21,8 @@
     "format:check": "prettier --check .",
     "check:web": "pnpm --filter @fogroll/web check",
     "check:helper": "pnpm --filter @fogroll/helper check",
-    "check": "pnpm typecheck && pnpm check:web && pnpm check:helper && pnpm test && pnpm format:check"
+    "check:setup": "pnpm --filter @fogroll/setup check",
+    "check": "pnpm typecheck && pnpm check:web && pnpm check:helper && pnpm check:setup && pnpm test && pnpm format:check"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

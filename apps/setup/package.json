@@ -1,0 +1,29 @@
+{
+  "name": "@fogroll/setup",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fogroll Setup: installs the desktop helper from a window of our own, with the night scene behind it. Runs the helper's installer silently.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build --no-bundle",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@fogroll/scene": "workspace:*",
+    "@fogroll/theme": "workspace:*",
+    "@tauri-apps/api": "2.13.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tailwindcss/vite": "4.3.5",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "26.6.12",
+    "svelte": "5.61.1",
+    "svelte-check": "4.8.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
+  }
+}

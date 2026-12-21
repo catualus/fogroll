@@ -1,0 +1,4 @@
+# Build beside the helper, so the two share the Tauri crates they have in common instead of
+# compiling them twice.
+[build]
+target-dir = "../../helper/src-tauri/target"

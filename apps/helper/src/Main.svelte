@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { FIRELIGHT, MOONLIGHT } from "@fogroll/scene";
+  import FogScene from "@fogroll/scene/FogScene.svelte";
   import { onMount, tick } from "svelte";
   import { onOverlayReady, sendStreamView, sendView } from "./lib/bridge.ts";
   import { Helper } from "./lib/helper.svelte.ts";
@@ -81,14 +83,24 @@
   <Rail {page} {helper} {motion} onpage={go} />
 
   <div class="relative isolate min-h-0 overflow-hidden">
-    <!-- The fog the pages sit in, behind everything and never in the way of a click. -->
-    <div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-      <div
-        class="absolute inset-0 bg-[radial-gradient(60rem_26rem_at_20%_110%,rgb(120_145_155/0.1),transparent_70%),radial-gradient(50rem_30rem_at_95%_-10%,rgb(150_170_178/0.07),transparent_70%)]"
-      ></div>
-      <div class="fog-bank fog-far"></div>
-      <div class="fog-bank fog-near"></div>
-    </div>
+    <!-- The night the pages sit in: woods low behind them, a campfire off to the right. It only
+         moves while this window is in front, and holds still while the game runs, so it never
+         takes the GPU from the game. -->
+    <FogScene
+      class="absolute inset-0 -z-10 size-full"
+      seed={23}
+      horizon={0.7}
+      near="none"
+      lights={[
+        { x: 0.88, y: 0.8, reach: 0.3, color: FIRELIGHT, kind: "flame", strength: 0.85 },
+        { x: 0.3, y: -0.12, reach: 0.8, color: MOONLIGHT, strength: 0.25 },
+      ]}
+      embers={motion.lite ? 0 : 40}
+      exposure={0.85}
+      fps={30}
+      maxScale={motion.lite ? 1 : 1.5}
+      still={!motion.on || motion.idle || helper.game.running}
+    />
 
     <main bind:this={content} class="h-full overflow-y-auto [&_h1]:outline-none" tabindex="-1">
       <div class="mx-auto max-w-6xl px-8 py-7">
