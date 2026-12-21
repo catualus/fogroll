@@ -176,6 +176,30 @@ describe("syncing", () => {
     expect(slot.copy?.doc.sections.streak).toEqual({ at: 5, data: "B2" });
   });
 
+  it("never overwrites a change made here while it was syncing", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const b = device("streak", "");
+    await a.sync(slot);
+    await b.sync(slot);
+    a.data = "A2";
+    await a.sync(slot);
+
+    // A result is entered on b just after the sync read its streak.
+    let entered = false;
+    b.side.read = () => {
+      const now = b.data;
+      if (!entered) {
+        entered = true;
+        b.data = "A1 and a match";
+      }
+      return now;
+    };
+    const report = await b.sync(slot);
+    expect(b.data).toBe("A1 and a match");
+    expect(report.conflicts.map((c) => c.local)).toEqual(["A1 and a match"]);
+  });
+
   it("saves nothing when nothing changed", async () => {
     const slot = new MemorySlot();
     const a = device("streak", "A1");

@@ -74,6 +74,8 @@ export class SiteSync {
     if (fromLink) {
       window.history.replaceState(window.history.state, "", location.pathname + location.search);
     }
+    // Added before the first sync, so leaving the page during it (stop) removes it again.
+    document.addEventListener("visibilitychange", this.#wake);
     await this.#syncer.start();
     const code = fromLink ? parseSyncCode(fromLink) : null;
     if (fromLink && code !== this.code) {
@@ -81,7 +83,6 @@ export class SiteSync {
         ? await this.#syncer.join(code)
         : "That sync link is incomplete. Copy it again from your other device.";
     }
-    document.addEventListener("visibilitychange", this.#wake);
   }
 
   stop() {

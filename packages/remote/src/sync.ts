@@ -314,6 +314,7 @@ export async function syncOnce(
     const pending: Record<string, string> = {};
     const sent: SectionName[] = [];
     const conflicts: Conflict[] = [];
+    let changed = false;
 
     for (const side of sides) {
       const local = side.read();
@@ -345,6 +346,12 @@ export async function syncOnce(
         }
       }
       const kept = await digest(keep);
+      // Changed here while this was working (a result entered mid-sync): applying now would
+      // lose it, so the attempt starts over from the new local copy.
+      if (side.read() !== local) {
+        changed = true;
+        break;
+      }
       if (kept !== localDigest) {
         side.apply(keep);
         took.add(side.name);
@@ -357,6 +364,7 @@ export async function syncOnce(
       }
     }
 
+    if (changed) continue;
     const rev = remote?.rev ?? 0;
     if (sent.length === 0) return { point: { rev, base }, took: [...took], sent, conflicts };
     const saved = await store.put(rev, { version: 1, sections });
@@ -437,9 +445,13 @@ export class Syncer {
   }
 
   stop() {
+    this.#uses++;
     clearTimeout(this.#soon);
     clearInterval(this.#timer);
   }
+
+  /** Counts starts and stops, so a start still awaiting when stopped doesn't go on to sync. */
+  #uses = 0;
 
   /** Starts syncing with a new code, sending this device's data. */
   async create(): Promise<string> {
@@ -546,12 +558,14 @@ export class Syncer {
 
   async #use(saved: SyncSaved, store?: SlotStore) {
     this.stop();
+    const use = this.#uses;
     this.saved = saved;
     this.conflicts = [];
     this.#choices = {};
     this.#store = store ?? this.#open(await deriveSyncKeys(saved.code));
     await this.#options.save(JSON.stringify(saved));
     this.#options.changed();
+    if (use !== this.#uses) return;
     const every = this.#options.everyMs ?? 60_000;
     this.#timer = setInterval(() => {
       if (this.#options.awake?.() ?? true) void this.sync();

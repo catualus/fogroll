@@ -47,30 +47,48 @@ export class Fates {
     this.samples = parseSamples(await loadText("fates.json"));
   }
 
+  /** Counts reads, so one that finishes after a newer one started is dropped. */
+  #reads = 0;
+
   /** Reads saved picture `name`, or the newest; null when there's none to read. */
   async read(name?: string): Promise<Board | null> {
+    const read = ++this.#reads;
+    const current = () => read === this.#reads;
     this.problem = null;
     this.reading = true;
+    let full: ImageBitmap | null = null;
+    let part: ImageBitmap | null = null;
     try {
       const file = name ?? (await latestScoreboard());
+      if (!current()) return this.board;
       if (!file) return (this.board = null);
       const bytes = await scoreboardPicture(file);
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      full = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      // Only the left of the picture holds the title and the fates: keeping just that (at full
+      // height, which the layout scales by) saves most of the work and memory beside the game.
+      const width = Math.min(full.width, Math.ceil(full.height * KEEP_WIDTH));
+      part = await createImageBitmap(full, 0, 0, width, full.height);
+      full.close();
+      full = null;
+      if (!current()) return this.board;
+      const canvas = new OffscreenCanvas(part.width, part.height);
       const context = canvas.getContext("2d", { willReadFrequently: true })!;
-      context.drawImage(bitmap, 0, 0);
-      const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      context.drawImage(part, 0, 0);
+      const pixels = context.getImageData(0, 0, part.width, part.height);
       this.#bitmap?.close();
-      this.#bitmap = bitmap;
+      this.#bitmap = part;
+      part = null;
       this.#image = { width: pixels.width, height: pixels.height, data: pixels.data };
       this.board = { name: file, scoreboard: false, rows: [] };
       this.#reread();
       return this.board;
     } catch (error) {
-      this.problem = `Couldn't read the picture. ${String(error)}`;
+      if (current()) this.problem = `Couldn't read the picture. ${String(error)}`;
       return null;
     } finally {
-      this.reading = false;
+      full?.close();
+      part?.close();
+      if (current()) this.reading = false;
     }
   }
 
@@ -102,6 +120,12 @@ export class Fates {
     };
   }
 }
+
+/**
+ * How much of a picture's width is kept, as a share of its height: the title and the fate icons
+ * end by x = 400 of 1440 (packages/scoreboard/src/board.ts), and this leaves room to spare.
+ */
+const KEEP_WIDTH = 480 / 1440;
 
 /** The row's icon, cut out and drawn at CROP × CROP, as a data URL for an <img>. */
 function crop(bitmap: ImageBitmap, row: FateRow): string {

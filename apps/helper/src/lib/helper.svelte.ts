@@ -52,7 +52,9 @@ import {
   resetHotkeys,
   resumeHotkeys,
   setHotkey,
+  loadBackup,
   loadText,
+  setAside,
   onGame,
   onHotkey,
   openScoreboards,
@@ -96,6 +98,16 @@ interface SettingsV1 {
   phone?: PhoneSettings;
   /** Added with sync: the roll preferences last synced from the website (serializePrefs). */
   prefs?: string;
+}
+
+/** Whether saved streak text is one this helper wrote: JSON with a version it knows. */
+function readable(text: string): boolean {
+  try {
+    const value = JSON.parse(text) as { version?: unknown } | null;
+    return value?.version === 1 || value?.version === 2;
+  } catch {
+    return false;
+  }
 }
 
 function parseSavedPrefs(raw: string | null): RollPrefs {
@@ -323,6 +335,15 @@ export class Helper {
   overlayShowing = $derived(this.overlay.enabled && (!this.overlay.autoHide || this.game.running));
 
   async start() {
+    // The game is listened for first, so it starting while the rest loads isn't missed (the
+    // Rust side only says when it changes). Hotkeys wait for the streak, which they change.
+    let heard = false;
+    this.#listeners.push(
+      await onGame((status) => {
+        heard = true;
+        this.game = status;
+      }),
+    );
     const [streak, settings, game, hotkeys] = await Promise.all([
       loadText("streak.json"),
       loadText("settings.json"),
@@ -330,23 +351,50 @@ export class Helper {
       // Not just the status: this also undoes a pause a reloaded window left behind.
       resumeHotkeys(),
     ]);
-    this.streak = parseState(streak);
-    this.overlay = parseSettings(settings);
+    const overlay = parseSettings(settings);
+    // Placed before the settings are in, as they decide whether the card shows: it never
+    // shows for a moment in the wrong corner.
+    await placeOverlay(overlay.corner, overlay.scale).catch(() => {});
+    this.streak = await this.#readStreak(streak);
+    this.overlay = overlay;
     this.phoneSettings = parsePhoneSettings(settings);
     this.prefs = parseSavedPrefs(settings);
     if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
     if (!this.#stopped) void this.sync.start();
-    this.game = game;
+    if (!heard) this.game = game;
     this.hotkeys = hotkeys;
     void this.fates.load();
-    this.#listeners.push(
-      await onGame((status) => (this.game = status)),
-      await onHotkey((action) => this.#onHotkey(action)),
-    );
+    this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
     if (this.#stopped) this.stop();
-    await placeOverlay(this.overlay.corner, this.overlay.scale);
     await this.reloadData();
+    if (this.#startNote) this.announcement = this.#startNote;
   }
+
+  /**
+   * The saved streak. A file that can't be read (a crash or power cut mid-save, or a bad edit) is
+   * never saved over: it's renamed aside, and the copy from before the last save is used if
+   * that one reads.
+   */
+  async #readStreak(text: string | null): Promise<StreakState> {
+    if (text === null || readable(text)) return parseState(text);
+    const backup = await loadBackup("streak.json").catch(() => null);
+    const aside = await setAside("streak.json").then(
+      () => true,
+      () => false,
+    );
+    const kept = aside ? " The damaged file is kept beside it, renamed." : "";
+    if (backup !== null && readable(backup)) {
+      const state = parseState(backup);
+      void saveText("streak.json", serializeState(state));
+      this.#startNote = `The saved streak couldn't be read, so the copy from before its last save is back.${kept}`;
+      return state;
+    }
+    this.#startNote = `The saved streak couldn't be read, and there's no copy to go back to, so it starts again.${kept}`;
+    return parseState(null);
+  }
+
+  /** Said once starting is done, after the first roll's own announcement. */
+  #startNote: string | null = null;
 
   /** Lets go of the hotkeys while the window listens for new keys. */
   async pauseHotkeys() {
@@ -471,8 +519,23 @@ export class Helper {
   #setStreak(next: StreakState) {
     if (next === this.streak) return;
     this.streak = next;
-    void saveText("streak.json", serializeState(next));
+    this.#saveStreak(next, true);
     this.sync.soon();
+  }
+
+  /** Saves the streak; a failed save is said, and tried once more a few seconds later. */
+  #saveStreak(state: StreakState, retry: boolean) {
+    saveText("streak.json", serializeState(state)).catch((error: unknown) => {
+      // A newer streak has its own save coming.
+      if (this.streak !== state) return;
+      if (retry) {
+        setTimeout(() => {
+          if (this.streak === state) this.#saveStreak(state, false);
+        }, 5000);
+        return;
+      }
+      this.announcement = `Couldn't save the streak (${String(error)}). It's still here, and the next result saves it again.`;
+    });
   }
 
   /** Puts a synced streak in place of this PC's. */
@@ -743,7 +806,12 @@ export class Helper {
   }
 
   /** Saves a picture of the game's window, the scoreboard showing, for the reader to learn from. */
+  /** True while a picture is being saved and read: a second press meanwhile is ignored. */
+  #capturing = false;
+
   async saveScoreboard() {
+    if (this.#capturing) return;
+    this.#capturing = true;
     try {
       const saved = await saveScoreboard();
       const board = await this.fates.read(saved.path.split(/[\\/]/).pop());
@@ -752,6 +820,8 @@ export class Helper {
         : `Saved a picture of the game (${saved.width} × ${saved.height}). It isn't the end scoreboard, so there are no fates to read.`;
     } catch (error) {
       this.announcement = `Couldn't save the scoreboard. ${String(error)}`;
+    } finally {
+      this.#capturing = false;
     }
   }
 

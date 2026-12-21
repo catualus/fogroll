@@ -42,9 +42,30 @@ pub fn save_game_window(dir: &Path) -> Result<Saved, String> {
         });
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // The name carries the milliseconds, and create_new never writes into a picture already
+    // there: two presses close together make two pictures, never one garbled one.
     let path = dir.join(format!("scoreboard-{}.png", local_time()));
     write_png(&path, &frame)?;
+    prune(dir, KEEP);
     Ok(Saved { path, width: frame.width, height: frame.height })
+}
+
+/// How many pictures are kept: only the newest is read, and each is a few megabytes.
+const KEEP: usize = 30;
+
+/// Deletes all but the newest `keep` saved scoreboards in `dir`.
+fn prune(dir: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| crate::is_scoreboard_name(name))
+        .collect();
+    // The names carry the date and time, so they sort oldest first.
+    names.sort();
+    let extra = names.len().saturating_sub(keep);
+    for name in &names[..extra] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
 }
 
 #[cfg(windows)]
@@ -58,18 +79,25 @@ fn window_of_game() -> Result<(), String> {
 }
 
 fn write_png(path: &Path, frame: &Frame) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), frame.width, frame.height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
+    // Saved while the game runs: a quick save matters more than a smaller file.
+    encoder.set_compression(png::Compression::Fast);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     writer.write_image_data(&frame.rgb).map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())
 }
 
-/// The local date and time as 2026-12-21-031522, for a file name that sorts by time.
+/// The local date and time as 2026-12-21-031522-047 (to the millisecond), for a file name that
+/// sorts by time.
 #[cfg(windows)]
-fn local_time() -> String {
+pub(crate) fn local_time() -> String {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     // SAFETY: fills in a plain struct.
     let t = unsafe {
@@ -78,13 +106,13 @@ fn local_time() -> String {
         t
     };
     format!(
-        "{:04}-{:02}-{:02}-{:02}{:02}{:02}",
-        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+        "{:04}-{:02}-{:02}-{:02}{:02}{:02}-{:03}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
     )
 }
 
 #[cfg(not(windows))]
-fn local_time() -> String {
+pub(crate) fn local_time() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

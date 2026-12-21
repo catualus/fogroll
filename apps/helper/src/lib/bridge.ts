@@ -38,8 +38,22 @@ export interface GameStatus {
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
 export const loadText = (name: HelperFile) => invoke<string | null>("load_text", { name });
-export const saveText = (name: HelperFile, text: string) =>
-  invoke<void>("save_text", { name, text });
+/** The copy of a file from before its last save. */
+export const loadBackup = (name: HelperFile) => invoke<string | null>("load_backup", { name });
+/** Renames a file that can't be read out of the way, so it isn't saved over. */
+export const setAside = (name: HelperFile) => invoke<void>("set_aside", { name });
+
+/** Each file's last save: the Rust side saves on several threads, so saves are queued here. */
+const saving = new Map<HelperFile, Promise<unknown>>();
+
+/** Saves a file; a file's saves land in the order they were asked for, the last one winning. */
+export function saveText(name: HelperFile, text: string): Promise<void> {
+  const done = (saving.get(name) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => invoke<void>("save_text", { name, text }));
+  saving.set(name, done);
+  return done;
+}
 export const gameStatus = () => invoke<GameStatus>("game_status");
 
 /** A picture of the game's window, saved for the scoreboard reader to learn from. */

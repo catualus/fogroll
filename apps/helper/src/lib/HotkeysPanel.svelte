@@ -52,6 +52,11 @@
   const changeButtons: Partial<Record<HotkeyAction, HTMLButtonElement>> = {};
   let cancelButton = $state<HTMLButtonElement>();
 
+  // Leaving the page while it listens (another page in the rail) must not leave every hotkey off.
+  $effect(() => () => {
+    if (listening) void helper.resumeHotkeys();
+  });
+
   async function listen(action: HotkeyAction) {
     problem = null;
     await helper.pauseHotkeys();

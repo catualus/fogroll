@@ -8,7 +8,7 @@ mod hotkeys;
 mod overlay;
 mod stream;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
@@ -32,31 +32,83 @@ fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(name))
 }
 
-/// A saved file's text, or None if it hasn't been written yet.
-#[tauri::command]
-fn load_text(app: AppHandle, name: String) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(data_file(&app, &name)?) {
+/// A file's text, or None if it doesn't exist.
+fn read_text(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }
 }
 
-/// Saves a file in one step (written beside, then renamed over), so a crash never leaves half.
-#[tauri::command]
+/// The copy of a file kept from before its last save.
+fn backup_of(path: &Path) -> PathBuf {
+    path.with_extension("json.bak")
+}
+
+// The file commands are async so disk waits never hold up the thread that runs the hotkeys and
+// the windows. The web side (bridge.ts) sends one file's saves one after another.
+
+/// A saved file's text, or None if it hasn't been written yet.
+#[tauri::command(async)]
+fn load_text(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    read_text(&data_file(&app, &name)?)
+}
+
+/// The copy of a file from before its last save, for when the file itself can't be read.
+#[tauri::command(async)]
+fn load_backup(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    read_text(&backup_of(&data_file(&app, &name)?))
+}
+
+/// Moves a file that can't be read out of the way (renamed, never deleted), so the next save
+/// doesn't write over what might still be rescued from it.
+#[tauri::command(async)]
+fn set_aside(app: AppHandle, name: String) -> Result<(), String> {
+    let path = data_file(&app, &name)?;
+    let stem = name.trim_end_matches(".json");
+    let aside = path.with_file_name(format!("{stem}-damaged-{}.json", capture::local_time()));
+    std::fs::rename(&path, aside).map_err(|e| e.to_string())
+}
+
+/// Saves a file in one step: written beside and flushed to the disk, then renamed over, so a
+/// crash or power cut leaves the old file or the new one, never half of one. The old one is
+/// kept as a backup first.
+#[tauri::command(async)]
 fn save_text(app: AppHandle, name: String, text: String) -> Result<(), String> {
+    use std::io::Write;
     let path = data_file(&app, &name)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, text).map_err(|e| e.to_string())?;
+    let mut file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
+    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    drop(file);
+    // The game data is only a cache, downloaded again if lost.
+    if name != "data-cache.json" && path.exists() {
+        let _ = std::fs::copy(&path, backup_of(&path));
+    }
     std::fs::rename(&temp, &path).map_err(|e| e.to_string())
 }
 
-/// Where saved scoreboards go, in the app's data folder.
+/// Where saved scoreboards go: the local (not roaming) data folder, as they're large and only
+/// of use on this PC. Pictures from before are moved there the first time.
 fn scoreboards(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("scoreboards"))
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("scoreboards");
+    if !dir.exists() {
+        if let Ok(old) = app.path().app_data_dir() {
+            let old = old.join("scoreboards");
+            if old.exists() && old != dir {
+                if let Some(parent) = dir.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::rename(&old, &dir);
+            }
+        }
+    }
+    Ok(dir)
 }
 
 /// Saves one picture of the game's window as a PNG: what the scoreboard reader learns from.
@@ -69,7 +121,7 @@ async fn save_scoreboard(app: AppHandle) -> Result<capture::Saved, String> {
 }
 
 /// The newest saved scoreboard's file name, or None when there isn't one yet.
-#[tauri::command]
+#[tauri::command(async)]
 fn latest_scoreboard(app: AppHandle) -> Result<Option<String>, String> {
     let entries = match std::fs::read_dir(scoreboards(&app)?) {
         Ok(entries) => entries,
@@ -84,7 +136,7 @@ fn latest_scoreboard(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 /// A saved scoreboard's PNG bytes, by file name; only pictures this helper saved can be read.
-#[tauri::command]
+#[tauri::command(async)]
 fn scoreboard_picture(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
     if !is_scoreboard_name(&name) {
         return Err(format!("Not a saved scoreboard: {name}"));
@@ -95,7 +147,7 @@ fn scoreboard_picture(app: AppHandle, name: String) -> Result<tauri::ipc::Respon
 }
 
 /// Whether `name` is one this helper gives its pictures: scoreboard-<digits and dashes>.png.
-fn is_scoreboard_name(name: &str) -> bool {
+pub(crate) fn is_scoreboard_name(name: &str) -> bool {
     name.strip_prefix("scoreboard-")
         .and_then(|rest| rest.strip_suffix(".png"))
         .is_some_and(|stamp| !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit() || c == '-'))
@@ -228,7 +280,48 @@ fn watch_game(app: AppHandle) {
     });
 }
 
+/// Whether a helper is already running for this Windows user, in which case its window is
+/// brought forward. A second copy would draw a second overlay, find every hotkey taken, and
+/// save over the first one's streak.
+#[cfg(windows)]
+fn already_running() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let name = wide("Local\\Fogroll.Helper");
+    // SAFETY: a named mutex, held (never closed) for as long as this process runs.
+    let taken = unsafe {
+        CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        GetLastError() == ERROR_ALREADY_EXISTS
+    };
+    if taken {
+        let title = wide("Fogroll Helper");
+        // SAFETY: looks up a top-level window by its title; the handle is only shown and raised.
+        unsafe {
+            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+            if !hwnd.is_null() {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                SetForegroundWindow(hwnd);
+            }
+        }
+    }
+    taken
+}
+
+#[cfg(not(windows))]
+fn already_running() -> bool {
+    false
+}
+
 pub fn run() {
+    if already_running() {
+        return;
+    }
     let app = tauri::Builder::default()
         // Updates come from GitHub releases (see tauri.conf.json); the window offers them.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -277,6 +370,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_text,
+            load_backup,
+            set_aside,
             save_text,
             save_scoreboard,
             latest_scoreboard,
