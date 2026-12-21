@@ -138,7 +138,8 @@
         { x: 0.45, y: -0.1, reach: 0.75, color: MOONLIGHT, strength: 0.3 },
       ]}
       embers={motion.lite ? 0 : 70}
-      maxScale={motion.lite ? 1 : 2}
+      fps={30}
+      maxScale={motion.lite ? 1 : 1.5}
       still={!motion.on}
     />
   </div>

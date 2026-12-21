@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FIRELIGHT, MOONLIGHT } from "@fogroll/scene";
   import FogScene from "@fogroll/scene/FogScene.svelte";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { onOverlayReady, sendStreamView, sendView } from "./lib/bridge.ts";
   import { Helper } from "./lib/helper.svelte.ts";
   import BackgroundPanel from "./lib/BackgroundPanel.svelte";
@@ -70,6 +70,24 @@
     const text = helper.announcement;
     spoken = "";
     const timer = setTimeout(() => (spoken = text), 60);
+    return () => clearTimeout(timer);
+  });
+
+  /** The last message, shown for a few seconds on pages without a place for it. */
+  let notice = $state("");
+  $effect(() => {
+    void helper.announced;
+    const text = helper.announcement;
+    // Only a new message shows: going to another page doesn't bring the last one back.
+    const ownLine = untrack(
+      () => page === "run" || (page === "history" && helper.fixedFrom !== null),
+    );
+    if (!text || ownLine) {
+      notice = "";
+      return;
+    }
+    notice = text;
+    const timer = setTimeout(() => (notice = ""), 5000);
     return () => clearTimeout(timer);
   });
 
@@ -218,5 +236,29 @@
         </footer>
       </div>
     </main>
+
+    <!-- What the helper just said, on pages with no line of their own for it (the Run page shows
+         it under the result buttons, History under its list). Screen readers already hear it from
+         the live region above, so this copy is hidden from them. -->
+    {#if notice}
+      <p
+        class="notice pointer-events-none absolute inset-x-0 bottom-5 mx-auto w-fit max-w-[min(36rem,calc(100%-2.5rem))] rounded-lg border border-rule bg-raised px-4 py-2.5 text-ink shadow-[0_12px_32px_-12px_rgb(0_0_0/0.7)]"
+        aria-hidden="true"
+      >
+        {notice}
+      </p>
+    {/if}
   </div>
 </div>
+
+<style>
+  .notice {
+    transition:
+      opacity 200ms var(--ease-out),
+      translate 200ms var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+</style>

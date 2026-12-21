@@ -126,6 +126,11 @@ export interface StateMessage {
   stats?: RemoteStats;
   /** What came of a phone's action, for the phone that sent it. */
   reply: { id: string; text: string } | null;
+  /**
+   * The PC's clock when this was sent, so a phone whose clock is off stamps its actions in the
+   * PC's time and they aren't refused as too old. Missing from helpers older than this.
+   */
+  clock?: number;
 }
 
 /**

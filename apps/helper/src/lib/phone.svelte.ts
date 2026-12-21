@@ -139,6 +139,7 @@ export class Phone {
         history: this.#history(),
         stats: this.#stats(),
         reply: this.#reply,
+        clock: Date.now(),
       };
       fit(message);
       this.#reply = null;

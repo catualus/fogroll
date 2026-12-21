@@ -8,6 +8,8 @@
 
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 /// The game's executable on each PC store.
 const GAME_EXES: [(&str, &str); 3] = [
@@ -247,13 +249,29 @@ fn settings_files() -> Vec<PathBuf> {
         .collect()
 }
 
+/// The settings file last read, when it was last changed, and the mode found in it.
+type ReadMode = (PathBuf, SystemTime, Option<u8>);
+static LAST_READ: Mutex<Option<ReadMode>> = Mutex::new(None);
+
 /// The game's window mode from its settings file: 0 exclusive fullscreen, 1 borderless, 2
-/// windowed.
+/// windowed. It's asked every few seconds while the game runs, so the file is read again only
+/// when the game has written it since.
 pub fn fullscreen_mode() -> Option<u8> {
-    settings_files()
-        .into_iter()
-        .find_map(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| parse_fullscreen_mode(&text))
+    let (path, changed) = settings_files().into_iter().find_map(|path| {
+        let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        Some((path, changed))
+    })?;
+    let mut last = LAST_READ.lock().unwrap();
+    if let Some((was, when, mode)) = last.as_ref() {
+        if *was == path && *when == changed {
+            return *mode;
+        }
+    }
+    let mode = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| parse_fullscreen_mode(&text));
+    *last = Some((path, changed, mode));
+    mode
 }
 
 /// The last `FullscreenMode=` line wins, as in the game's own reader.

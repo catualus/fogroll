@@ -279,7 +279,14 @@
         const perk = query.get("perk");
         const side = query.get("role");
         if (linked) {
-          // A shared link opens its loadout.
+          // A shared link opens its loadout, with the side switch on its character's side, as
+          // when bringing one back from the history.
+          const own = linked.characterId
+            ? loaded.index.snapshot.characters[linked.characterId]
+            : undefined;
+          if (own && settings.role !== "any" && settings.role !== own.role) {
+            settings.setRole(own.role);
+          }
           if (apply(roll(loaded.index, rollSettings(), newSeed(), linked), new Set(), true)) {
             beginReveal();
           }
