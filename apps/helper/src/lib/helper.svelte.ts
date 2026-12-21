@@ -55,7 +55,9 @@ import {
   loadText,
   onGame,
   onHotkey,
+  openScoreboards,
   placeOverlay,
+  saveScoreboard,
   saveText,
   setOverlayVisible,
   type Corner,
@@ -735,6 +737,22 @@ export class Helper {
     void setOverlayVisible(this.overlayShowing);
   }
 
+  /** Saves a picture of the game's window, the scoreboard showing, for the reader to learn from. */
+  async saveScoreboard() {
+    try {
+      const saved = await saveScoreboard();
+      this.announcement = `Saved a picture of the scoreboard (${saved.width} × ${saved.height}).`;
+    } catch (error) {
+      this.announcement = `Couldn't save the scoreboard. ${String(error)}`;
+    }
+  }
+
+  openScoreboards() {
+    void openScoreboards().catch((error: unknown) => {
+      this.announcement = `Couldn't open the folder. ${String(error)}`;
+    });
+  }
+
   /** Does what a hotkey or a phone asked for. */
   act(action: HotkeyAction) {
     this.#onHotkey(action);
@@ -769,6 +787,9 @@ export class Helper {
         break;
       case "overlay":
         this.updateOverlay({ enabled: !this.overlay.enabled });
+        break;
+      case "scoreboard":
+        void this.saveScoreboard();
         break;
       default:
         this.enter({ count: Number(action.slice("count-".length)) });

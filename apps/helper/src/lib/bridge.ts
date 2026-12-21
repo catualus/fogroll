@@ -16,7 +16,8 @@ export type HotkeyAction =
   | "void"
   | "undo"
   | "reroll"
-  | "overlay";
+  | "overlay"
+  | "scoreboard";
 
 export interface HotkeyStatus {
   action: HotkeyAction;
@@ -39,6 +40,16 @@ export const loadText = (name: HelperFile) => invoke<string | null>("load_text",
 export const saveText = (name: HelperFile, text: string) =>
   invoke<void>("save_text", { name, text });
 export const gameStatus = () => invoke<GameStatus>("game_status");
+
+/** A picture of the game's window, saved for the scoreboard reader to learn from. */
+export interface SavedScoreboard {
+  path: string;
+  width: number;
+  height: number;
+}
+/** Rejects with a message for the player when the game can't be captured. */
+export const saveScoreboard = () => invoke<SavedScoreboard>("save_scoreboard");
+export const openScoreboards = () => invoke<void>("open_scoreboards");
 export const hotkeyStatus = () => invoke<HotkeyStatus[]>("hotkey_status");
 export const pauseHotkeys = () => invoke<void>("pause_hotkeys");
 export const resumeHotkeys = () => invoke<HotkeyStatus[]>("resume_hotkeys");

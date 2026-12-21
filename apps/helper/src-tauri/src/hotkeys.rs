@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
 /// Every action, with its default keys. The order is the order the window lists them in.
-const DEFAULTS: [(&str, &str); 15] = [
+const DEFAULTS: [(&str, &str); 16] = [
     ("win", "control+alt+KeyW"),
     ("loss", "control+alt+KeyL"),
     // Kills (killer) or survivors escaped (survivor); the win rules judge the count.
@@ -28,6 +28,8 @@ const DEFAULTS: [(&str, &str); 15] = [
     ("undo", "control+alt+KeyZ"),
     ("reroll", "control+alt+KeyR"),
     ("overlay", "control+alt+KeyO"),
+    // A picture of the game's window, for the scoreboard reader to learn from.
+    ("scoreboard", "control+alt+KeyS"),
 ];
 
 const FILE: &str = "hotkeys.json";

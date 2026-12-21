@@ -338,10 +338,11 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
 
   With the box exactly placed, perks score 100%. When it's a sixth of a slot off and only that one spot is tried, perks drop to 57%.
 - **Narrowing the candidates.** In a real scoreboard, killer and survivor rows each take only their own perks, and add-ons narrow to the killer's power or the item. That makes each slot's bank far smaller.
+- **Capture (built December 2026).** A rebindable hotkey, Ctrl+Alt+S, saves one picture of the game's window as a PNG in the helper's data folder (`scoreboards/`). It uses Windows Graphics Capture: borderless on Windows 11, with a brief yellow border on Windows 10. Nothing is sent to the game and its process is never opened. Exclusive fullscreen comes out black, and the helper says so. These pictures are the real scoreboards the layout gets measured from. Automatic detection waits until the layout is known.
 - **Still to do:**
   - measure the real layout and the real tile colours (`TILE_COLOURS` are the site's own until then);
   - read the fate icons and the killer portrait;
-  - capture the scoreboard in the helper.
+  - recognise the scoreboard and propose the result.
 
 ### 8.9 Reading hooks from the HUD (decided December 2026, not built)
 The end-of-match scoreboard shows each survivor's fate but no hook count and nothing about the

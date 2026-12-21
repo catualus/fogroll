@@ -105,6 +105,12 @@ You enter each result yourself after the match, and the helper judges it against
 | Ctrl+Alt+Z      | Undo the last result (or a streak end)                         |
 | Ctrl+Alt+R      | Roll a new loadout                                             |
 | Ctrl+Alt+O      | Show or hide the overlay                                       |
+| Ctrl+Alt+S      | Save a picture of the scoreboard (stays on your PC)            |
+
+Saving the scoreboard takes one picture of the game's window through Windows Graphics Capture,
+the way OBS and the Snipping Tool do, and saves it as a PNG in the helper's data folder
+(`scoreboards`). These pictures are how the helper will learn to read results; they're never
+uploaded. Exclusive fullscreen can't be captured, so the game needs to be borderless.
 
 These are the defaults. Each hotkey can be changed or turned off in the helper's window, and is
 kept in `hotkeys.json`. A hotkey needs Ctrl or Alt, or a function key (F1 to F24), so it never

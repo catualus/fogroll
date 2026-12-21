@@ -3,8 +3,8 @@
 //!
 //! The one rule (PLAN.md §8.1): never touch the game. The process check reads the system's list
 //! of running programs, the way Task Manager does, and never opens the game's process. Which
-//! screen the game is on comes from the list of open windows, the way Alt+Tab finds them. The
-//! display check reads the game's plain-text settings file, read-only.
+//! screen the game is on, and which window is the game's, come from the list of open windows, the
+//! way Alt+Tab finds them. The display check reads the game's plain-text settings file, read-only.
 
 use serde::Serialize;
 use std::path::PathBuf;
@@ -86,15 +86,19 @@ fn running_game() -> Option<(&'static str, u32)> {
     None
 }
 
-/// The screen holding the largest visible window the game's process owns. Only the window list
-/// is read (owner, visibility, position); nothing is sent to the game's windows.
+/// The game's main window: the largest visible one its process owns. None when the game isn't
+/// running or its window is minimised.
 #[cfg(windows)]
-fn screen_of(process: u32) -> Option<(i32, i32)> {
+pub fn window() -> Option<windows_sys::Win32::Foundation::HWND> {
+    running_game().and_then(|(_, id)| largest_window(id))
+}
+
+/// The largest visible window a process owns. Only the window list is read (owner, visibility,
+/// position); nothing is sent to the windows.
+#[cfg(windows)]
+fn largest_window(process: u32) -> Option<windows_sys::Win32::Foundation::HWND> {
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     };
@@ -128,9 +132,20 @@ fn screen_of(process: u32) -> Option<(i32, i32)> {
 
     let mut search = Search { process, best: None };
     // SAFETY: the callback only reads window facts; search outlives the call.
+    unsafe { EnumWindows(Some(visit), &mut search as *mut Search as LPARAM) };
+    search.best.map(|(_, hwnd)| hwnd)
+}
+
+/// The top-left corner of the screen holding the game's main window.
+#[cfg(windows)]
+fn screen_of(process: u32) -> Option<(i32, i32)> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+
+    let hwnd = largest_window(process)?;
+    // SAFETY: asks Windows which screen a window is on; the window itself isn't touched.
     unsafe {
-        EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
-        let (_, hwnd) = search.best?;
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
@@ -158,7 +173,9 @@ fn settings_files() -> Vec<PathBuf> {
         .collect()
 }
 
-fn fullscreen_mode() -> Option<u8> {
+/// The game's window mode from its settings file: 0 exclusive fullscreen, 1 borderless, 2
+/// windowed.
+pub fn fullscreen_mode() -> Option<u8> {
     settings_files()
         .into_iter()
         .find_map(|path| std::fs::read_to_string(path).ok())

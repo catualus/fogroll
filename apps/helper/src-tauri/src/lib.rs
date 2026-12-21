@@ -1,7 +1,8 @@
 //! Fogroll's desktop helper. The Rust side is kept small: the overlay window, global hotkeys,
-//! the game check, the OBS browser source and saving files. The streak itself is kept by the web
-//! side (packages/streak), which this hands hotkey presses to.
+//! the game check, the OBS browser source, saving files and pictures of the scoreboard. The
+//! streak itself is kept by the web side (packages/streak), which this hands hotkey presses to.
 
+mod capture;
 mod game;
 mod hotkeys;
 mod overlay;
@@ -51,6 +52,32 @@ fn save_text(app: AppHandle, name: String, text: String) -> Result<(), String> {
     let temp = path.with_extension("json.tmp");
     std::fs::write(&temp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+}
+
+/// Where saved scoreboards go, in the app's data folder.
+fn scoreboards(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("scoreboards"))
+}
+
+/// Saves one picture of the game's window as a PNG: what the scoreboard reader learns from.
+#[tauri::command]
+async fn save_scoreboard(app: AppHandle) -> Result<capture::Saved, String> {
+    let dir = scoreboards(&app)?;
+    tauri::async_runtime::spawn_blocking(move || capture::save_game_window(&dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Opens the saved scoreboards' folder in File Explorer.
+#[tauri::command]
+fn open_scoreboards(app: AppHandle) -> Result<(), String> {
+    let dir = scoreboards(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -218,6 +245,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_text,
             save_text,
+            save_scoreboard,
+            open_scoreboards,
             game_status,
             hotkey_status,
             pause_hotkeys,

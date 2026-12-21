@@ -22,6 +22,7 @@
     undo: "Undo the last result",
     reroll: "Roll a new loadout",
     overlay: "Show or hide the overlay",
+    scoreboard: "Save a picture of the scoreboard",
   };
   /** How an action is named outside the table, where the count rows lose their heading. */
   const name = (action: HotkeyAction) =>
@@ -265,6 +266,13 @@
           </tbody>
         </table>
       </div>
+      <p class="mt-3 text-sm text-quiet">
+        Pictures of the scoreboard stay on this PC. They'll teach the helper to read your results.
+        The game needs to be borderless (Fullscreen Windowed), not exclusive fullscreen.
+      </p>
+      <button type="button" class="{small} mt-2" onclick={() => helper.openScoreboards()}>
+        Open the pictures folder
+      </button>
     </section>
   </div>
 
