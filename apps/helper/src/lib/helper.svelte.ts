@@ -147,6 +147,8 @@ function parseSteam(raw: string | null): SteamSaved | null {
 
 /** How old a Steam read may get before starting the helper reads it again. */
 const STEAM_STALE = 6 * 60 * 60 * 1000;
+/** How often a running helper looks for new data and flags on the site (ms). */
+const DATA_RECHECK = 3 * 60 * 60 * 1000;
 
 function parseWelcomed(raw: string | null): boolean {
   try {
@@ -515,6 +517,12 @@ export class Helper {
     this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
     if (this.#stopped) this.stop();
     await this.reloadData();
+    // A helper left running for days still hears of new data and of a pause the site asks for.
+    // Cheap: only the small pointer file is fetched unless the data changed.
+    if (!this.#stopped) {
+      const looking = setInterval(() => void this.reloadData(), DATA_RECHECK);
+      this.#listeners.push(() => clearInterval(looking));
+    }
     // New Adepts since last time; quietly, keeping the last read if Steam doesn't answer.
     if (this.steam && Date.now() - this.steam.checkedAt > STEAM_STALE && !this.#stopped) {
       void this.readSteam(this.steam.profile);
@@ -1195,11 +1203,27 @@ export class Helper {
     void setOverlayVisible(this.overlayShowing);
   }
 
-  /** Saves a picture of the game's window, the scoreboard showing, for the reader to learn from. */
   /** True while a picture is being saved and read: a second press meanwhile is ignored. */
   #capturing = false;
 
+  /**
+   * Why pictures of the game can't be taken for now, or null when they can: the maintainer can
+   * pause them for every helper through the site (apps/web/helper-flags.json), should Behaviour
+   * or an anti-cheat object. Offline, the last word the site gave stands.
+   */
+  capturePaused = $derived.by(() => {
+    const flags = this.data?.meta.flags;
+    if (!flags || flags.capture) return null;
+    const why = flags.note ? ` ${flags.note}` : "";
+    return `Fogroll has paused saving pictures of the game for now.${why} Enter results by hand meanwhile.`;
+  });
+
+  /** Saves a picture of the game's window, the scoreboard showing, for the reader to learn from. */
   async saveScoreboard() {
+    if (this.capturePaused) {
+      this.announcement = this.capturePaused;
+      return;
+    }
     if (this.#capturing) return;
     this.#capturing = true;
     try {

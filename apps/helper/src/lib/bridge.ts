@@ -79,6 +79,12 @@ export interface SavedScoreboard {
 }
 /** Rejects with a message for the player when the game can't be captured. */
 export const saveScoreboard = () => invoke<SavedScoreboard>("save_scoreboard");
+/** What capturing can do on this PC. */
+export interface CaptureCapabilities {
+  /** False where Windows draws a yellow border around the game while a picture is taken. */
+  borderless: boolean;
+}
+export const captureCapabilities = () => invoke<CaptureCapabilities>("capture_capabilities");
 export const openScoreboards = () => invoke<void>("open_scoreboards");
 /** The newest saved scoreboard's file name, or null when none has been saved. */
 export const latestScoreboard = () => invoke<string | null>("latest_scoreboard");

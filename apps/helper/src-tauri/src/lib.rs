@@ -135,6 +135,12 @@ async fn save_scoreboard(app: AppHandle) -> Result<capture::Saved, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// What capturing can do on this PC: whether the yellow capture border can be turned off.
+#[tauri::command(async)]
+fn capture_capabilities() -> capture::Capabilities {
+    capture::capabilities()
+}
+
 /// The newest saved scoreboard's file name, or None when there isn't one yet.
 #[tauri::command(async)]
 fn latest_scoreboard(app: AppHandle) -> Result<Option<String>, String> {
@@ -461,6 +467,7 @@ pub fn run() {
             set_aside,
             save_text,
             save_scoreboard,
+            capture_capabilities,
             latest_scoreboard,
             scoreboard_picture,
             open_scoreboards,

@@ -6,7 +6,8 @@
  *   It also carries `icons`: per kind (perks, characters, items, ...), id → file in static/icons/.
  * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run.
  * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
- * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot.
+ * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot,
+ *   plus helper-flags.json: switches the maintainer can flip for every helper without a release.
  * Both carry this week's Shrine of Secrets too, when `pnpm shrine` has fetched it.
  *
  * All are gitignored: they hold Behaviour's game data and art.
@@ -36,6 +37,28 @@ async function readJson(path: string): Promise<unknown> {
     }
     throw error;
   }
+}
+
+/**
+ * helper-flags.json, checked: a mistake in it fails the build rather than reaching every helper.
+ * `capture: false` stops helpers taking pictures of the game (should Behaviour or an anti-cheat
+ * object), with `note` shown to the player as the reason; docs/maintaining.md says more.
+ */
+async function helperFlags(): Promise<{ capture: boolean; note: string | null }> {
+  const flags = (await readJson(join(APP, "helper-flags.json"))) as Record<string, unknown> | null;
+  const keys = Object.keys(flags ?? {})
+    .sort()
+    .join();
+  if (
+    keys !== "capture,note" ||
+    typeof flags?.capture !== "boolean" ||
+    !(flags.note === null || (typeof flags.note === "string" && flags.note.length <= 300))
+  ) {
+    throw new Error(
+      'apps/web/helper-flags.json must be { "capture": true or false, "note": null or a short text }.',
+    );
+  }
+  return { capture: flags.capture, note: flags.note };
 }
 
 const allowMissing = process.argv.includes("--allow-missing");
@@ -138,7 +161,10 @@ await writeFile(join(META_DIR, "data.json"), `${JSON.stringify(meta, null, 2)}\n
 // The desktop helper has no build of the site to read the hashed name from, so it asks here
 // first. Served uncached, with CORS (deploy/nginx).
 await mkdir(HELPER_DIR, { recursive: true });
-await writeFile(join(HELPER_DIR, "latest.json"), JSON.stringify(meta));
+await writeFile(
+  join(HELPER_DIR, "latest.json"),
+  JSON.stringify({ ...meta, flags: await helperFlags() }),
+);
 
 console.log(
   `Prepared ${file} (game ${manifest.gameVersion}, ${(content.length / 1024).toFixed(0)} KB)`,

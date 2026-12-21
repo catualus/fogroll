@@ -80,7 +80,8 @@ It looks at the list of running programs and open windows, the way Task Manager 
 to know when Dead by Daylight is running and in front. It reads the game's settings file to warn
 when the game is in exclusive fullscreen, where no overlay can show. Play in borderless windowed
 mode to see the card. Scoreboard pictures are taken through Windows Graphics Capture, the way OBS
-does, and never leave your PC.
+does, and never leave your PC. Only the end scoreboard is ever read from them, never anything that
+could help during a match. Should Behaviour ever object, the site can pause them in every helper.
 
 ## Sync and phone control
 

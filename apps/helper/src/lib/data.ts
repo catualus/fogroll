@@ -21,6 +21,19 @@ export interface DataMeta {
   generatedAt: string;
   /** This week's Shrine of Secrets, as of the site's last build; missing from older sites. */
   shrine?: Shrine | null;
+  /** Switches the maintainer flips for every helper (apps/web/helper-flags.json). */
+  flags?: HelperFlags;
+}
+
+export interface HelperFlags {
+  /** False while pictures of the game mustn't be taken, `note` saying why. */
+  capture: boolean;
+  note: string | null;
+}
+
+function isFlags(value: unknown): value is HelperFlags {
+  const v = value as Partial<HelperFlags> | null;
+  return typeof v?.capture === "boolean" && (v.note === null || typeof v.note === "string");
 }
 
 /** A light shape check: the site validated it when it was built. */
@@ -54,7 +67,8 @@ function isMeta(value: unknown): value is DataMeta {
     /^data\/snapshot\.[0-9a-f]+\.json$/.test(v.snapshotFile) &&
     typeof v.gameVersion === "string" &&
     typeof v.generatedAt === "string" &&
-    (v.shrine === undefined || v.shrine === null || isShrine(v.shrine))
+    (v.shrine === undefined || v.shrine === null || isShrine(v.shrine)) &&
+    (v.flags === undefined || isFlags(v.flags))
   );
 }
 

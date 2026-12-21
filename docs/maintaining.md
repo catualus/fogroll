@@ -134,6 +134,15 @@ darker, brighter and more compressed. `-- --write` saves the numbers alone to
 `packages/scoreboard/eval/metrics.json`: commit it with any change to the reader, so the diff
 shows what the change did.
 
+## Pausing scoreboard pictures
+
+Should Behaviour or an anti-cheat ever object to the helper taking pictures of the game, every
+helper can be stopped without a release: in `apps/web/helper-flags.json`, set `"capture": false`
+and `"note"` to a short reason for players (or `null`), then deploy the site. The flags ride in
+`/helper/latest.json`, which running helpers fetch at start and every 3 hours; a helper offline
+keeps the last word it had. The hotkey then shows the note instead of saving a picture, and
+entering results by hand works as ever. Set it back to `true` to undo.
+
 ## Making a release
 
 1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` and

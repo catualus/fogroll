@@ -1,10 +1,16 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { HotkeyAction } from "./bridge.ts";
+  import { captureCapabilities, type HotkeyAction } from "./bridge.ts";
   import type { Helper } from "./helper.svelte.ts";
   import { formatKeys, keysFromEvent, mayBlockAltGr } from "./keys.ts";
 
   let { helper }: { helper: Helper } = $props();
+
+  /** Whether Windows lets a picture be taken without its yellow border; null if unknown. */
+  const borderless = captureCapabilities().then(
+    (c) => c.borderless,
+    () => null,
+  );
 
   const LABELS: Record<HotkeyAction, string> = {
     win: "Win, or you escaped",
@@ -285,7 +291,16 @@
       <p class="mt-3 text-sm text-quiet">
         Pictures of the scoreboard stay on this PC. The Scoreboard page reads each survivor's fate
         from them. The game needs to be borderless (Fullscreen Windowed), not exclusive fullscreen.
+        {#await borderless then can}
+          {#if can === false}
+            On this version of Windows, a yellow border shows around the game for the moment a
+            picture is taken; Windows 11 lets the helper leave it out.
+          {/if}
+        {/await}
       </p>
+      {#if helper.capturePaused}
+        <p class="mt-2 text-sm text-stain-text">{helper.capturePaused}</p>
+      {/if}
       <button type="button" class="{small} mt-2" onclick={() => helper.openScoreboards()}>
         Open the pictures folder
       </button>

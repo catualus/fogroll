@@ -3,6 +3,10 @@
 //! The picture comes from Windows Graphics Capture, the way OBS, Discord and the Snipping Tool
 //! take one: Windows hands over what it has already drawn of the window. Nothing is sent to the
 //! game, its process is never opened, and only one frame is taken, when the player asks.
+//!
+//! What may ever be read from these pictures: the end scoreboard, after the match. Never timers,
+//! generators, hooks or anything else that could help mid-match, and never another player's
+//! position or the killer's power.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -124,17 +128,86 @@ pub fn grab(_hwnd: ()) -> Result<Frame, String> {
     Err("Saving the scoreboard needs Windows.".into())
 }
 
+/// A rectangle in screen pixels, edges as Windows gives them (right and bottom just outside).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edges {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// The part of a captured frame (`width` × `height`, showing the window's `frame` on screen) that
+/// is the window's `client` area, the game's own picture: a window in windowed mode is captured
+/// with its title bar and borders. As x, y, width and height in the frame; the whole frame when
+/// the client area doesn't fit inside it, as a window being moved or resized can give.
+pub fn client_crop(frame: Edges, client: Edges, width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let whole = (0, 0, width, height);
+    let x = client.left - frame.left;
+    let y = client.top - frame.top;
+    let w = client.right - client.left;
+    let h = client.bottom - client.top;
+    if x < 0 || y < 0 || w <= 0 || h <= 0 {
+        return whole;
+    }
+    let (x, y, w, h) = (x as u32, y as u32, w as u32, h as u32);
+    if x + w > width || y + h > height {
+        return whole;
+    }
+    (x, y, w, h)
+}
+
+/// Where the window is drawn on screen (without its invisible resize margin, as the capture
+/// shows it) and where its client area is, both in real pixels.
+#[cfg(windows)]
+fn window_edges(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<(Edges, Edges)> {
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    use windows_sys::Win32::UI::HiDpi::{
+        SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+    // SAFETY: reads two rectangles of a window by its handle into locals. The thread is made
+    // aware of display scaling for the moment, so both are in real pixels as the capture is.
+    unsafe {
+        let before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut frame: RECT = std::mem::zeroed();
+        let framed = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut frame as *mut RECT).cast(),
+            std::mem::size_of::<RECT>() as u32,
+        ) == 0;
+        let mut client: RECT = std::mem::zeroed();
+        let mut origin = POINT { x: 0, y: 0 };
+        let found = GetClientRect(hwnd, &mut client) != 0 && ClientToScreen(hwnd, &mut origin) != 0;
+        if !before.is_null() {
+            SetThreadDpiAwarenessContext(before);
+        }
+        if !framed || !found {
+            return None;
+        }
+        let edges = |r: RECT| Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let client = Edges {
+            left: origin.x,
+            top: origin.y,
+            right: origin.x + client.right,
+            bottom: origin.y + client.bottom,
+        };
+        Some((edges(frame), client))
+    }
+}
+
 /// One frame of a window, through Windows Graphics Capture. Waits up to two seconds for it.
 #[cfg(windows)]
 pub fn grab(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Frame, String> {
     use std::time::{Duration, Instant};
     use windows::core::{factory, Interface};
-    use windows::Graphics::Capture::{
-        Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureItem,
-    };
+    use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem};
     use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
     use windows::Graphics::DirectX::DirectXPixelFormat;
-    use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Direct3D11::{
         ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
@@ -178,13 +251,7 @@ pub fn grab(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Frame, String>
         .map_err(fail("Couldn't start capturing"))?;
         let session = pool.CreateCaptureSession(&item).map_err(fail("Couldn't start capturing"))?;
 
-        // Windows 11 lets a program capture without the yellow border, once it asks; Windows 10
-        // can't, and keeps the border for the moment the capture takes.
-        let borderless = GraphicsCaptureAccess::RequestAccessAsync(
-            windows::Graphics::Capture::GraphicsCaptureAccessKind::Borderless,
-        )
-        .and_then(|op| op.join());
-        if matches!(borderless, Ok(AppCapabilityAccessStatus::Allowed)) {
+        if border_can_go() {
             let _ = session.SetIsBorderRequired(false);
         }
         let _ = session.SetIsCursorCaptureEnabled(false);
@@ -217,6 +284,11 @@ pub fn grab(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Frame, String>
             return Err("The window has no size. Is the game minimised?".into());
         }
         let _ = frame.Close();
+        // Only the game's own picture: in windowed mode, not the title bar and borders.
+        let (left, top, width, height) = match window_edges(hwnd) {
+            Some((frame, client)) => client_crop(frame, client, width, height),
+            None => (0, 0, width, height),
+        };
 
         // Copied to a texture the processor can read, then out row by row.
         desc.Usage = D3D11_USAGE_STAGING;
@@ -234,16 +306,47 @@ pub fn grab(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Frame, String>
             .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
             .map_err(fail("Couldn't read the picture"))?;
         let pitch = mapped.RowPitch as usize;
-        let bytes = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * height as usize);
+        let rows = (top + height) as usize;
+        let bytes = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * rows);
         let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-        for row in bytes.chunks_exact(pitch).take(height as usize) {
-            for [b, g, r, _] in row[..width as usize * 4].as_chunks::<4>().0 {
+        let (from, to) = (left as usize * 4, (left + width) as usize * 4);
+        for row in bytes.chunks_exact(pitch).skip(top as usize).take(height as usize) {
+            for [b, g, r, _] in row[from..to].as_chunks::<4>().0 {
                 rgb.extend_from_slice(&[*r, *g, *b]);
             }
         }
         context.Unmap(&staging, 0);
         Ok(Frame { width, height, rgb })
     }
+}
+
+/// What capturing can do on this PC, for the settings to explain.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    /// False where Windows draws a yellow border around the game for the moment a picture is
+    /// taken (Windows 10: only Windows 11 lets a program turn it off).
+    pub borderless: bool,
+}
+
+pub fn capabilities() -> Capabilities {
+    Capabilities { borderless: border_can_go() }
+}
+
+/// Whether Windows lets the helper capture without the yellow border. Windows 11 allows it once
+/// asked, with no prompt; Windows 10 hasn't the call at all.
+#[cfg(windows)]
+fn border_can_go() -> bool {
+    use windows::Graphics::Capture::{GraphicsCaptureAccess, GraphicsCaptureAccessKind};
+    use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
+    let asked = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless)
+        .and_then(|op| op.join());
+    matches!(asked, Ok(AppCapabilityAccessStatus::Allowed))
+}
+
+#[cfg(not(windows))]
+fn border_can_go() -> bool {
+    false
 }
 
 /// A Direct3D 11 device: the graphics card's, or Windows' own software one if there's none.
@@ -296,7 +399,7 @@ mod tests {
         RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage,
         HWND_BOTTOM, LWA_ALPHA, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
         SW_SHOWNOACTIVATE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT, WS_POPUP,
+        WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
     unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -315,16 +418,16 @@ mod tests {
         }
     }
 
-    /// Captures a window this test makes: a plain green one that can't be seen (all but fully
+    const GREEN: [u8; 3] = [10, 200, 48];
+
+    /// A plain green window of `style`, 320 × 200 outside, that can't be seen (all but fully
     /// transparent, and behind every other window), clicked, focused or found on the taskbar.
-    /// Windows doesn't draw a window off every screen, so it sits on one. Needs a desktop
-    /// session, so it runs only when asked: `cargo test -- --ignored capture`.
-    #[test]
-    #[ignore]
-    fn captures_a_window() {
+    /// Windows doesn't draw a window off every screen, so it sits on one.
+    fn test_window(style: u32) -> HWND {
         let name: Vec<u16> = "FogrollCaptureTest\0".encode_utf16().collect();
-        // SAFETY: makes, shows and later destroys a window of this test's own.
-        let hwnd = unsafe {
+        // SAFETY: makes and shows a window of this test's own; the caller destroys it. A second
+        // test registering the class again is refused, and the first registration serves.
+        unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
             let class = WNDCLASSW {
                 lpfnWndProc: Some(proc),
@@ -338,7 +441,7 @@ mod tests {
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
                 name.as_ptr(),
                 name.as_ptr(),
-                WS_POPUP,
+                style,
                 0,
                 0,
                 320,
@@ -362,7 +465,11 @@ mod tests {
             );
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             hwnd
-        };
+        }
+    }
+
+    /// Captures `hwnd`, answering its messages meanwhile, then destroys it.
+    fn capture(hwnd: HWND) -> Frame {
         pump();
         let handle = hwnd as usize;
         let grabbing = std::thread::spawn(move || grab(handle as HWND));
@@ -370,16 +477,29 @@ mod tests {
             pump();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let frame = grabbing.join().unwrap().expect("the capture failed");
-        // SAFETY: the window made above.
+        let frame = grabbing.join().unwrap();
+        // SAFETY: a window this test made.
         unsafe { DestroyWindow(hwnd) };
+        frame.expect("the capture failed")
+    }
 
+    fn pixel(frame: &Frame, x: u32, y: u32) -> &[u8] {
+        let at = ((y * frame.width + x) * 3) as usize;
+        &frame.rgb[at..at + 3]
+    }
+
+    // These need a desktop session, so they run only when asked:
+    // `cargo test -- --ignored captures`.
+
+    #[test]
+    #[ignore]
+    fn captures_a_window() {
+        let frame = capture(test_window(WS_POPUP));
         // In real pixels: a test isn't told about display scaling, so 320 × 200 may come out
         // larger, but always that shape.
         assert!(frame.width >= 320, "{} wide", frame.width);
         assert_eq!(frame.width * 200, frame.height * 320, "{}×{}", frame.width, frame.height);
-        let middle = ((frame.height / 2 * frame.width + frame.width / 2) * 3) as usize;
-        assert_eq!(&frame.rgb[middle..middle + 3], &[10, 200, 48]);
+        assert_eq!(pixel(&frame, frame.width / 2, frame.height / 2), GREEN);
         assert!(!frame.is_blank());
 
         let dir = std::env::temp_dir().join("fogroll-capture-test");
@@ -388,5 +508,51 @@ mod tests {
         write_png(&path, &frame).unwrap();
         assert!(std::fs::metadata(&path).unwrap().len() > 0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A window with a title bar and borders, as the game in windowed mode: only its client area,
+    /// all green to the corners, is kept. Checked 2 pixels in: Windows stretches this test's
+    /// window for display scaling (the game it doesn't), which blends the outermost pixels.
+    #[test]
+    #[ignore]
+    fn captures_only_the_client_area() {
+        let frame = capture(test_window(WS_OVERLAPPEDWINDOW));
+        let (right, bottom) = (frame.width - 3, frame.height - 3);
+        for (x, y) in [(2, 2), (right, 2), (2, bottom), (right, bottom)] {
+            assert_eq!(pixel(&frame, x, y), GREEN, "at {x}, {y} of {}×{}", frame.width, frame.height);
+        }
+    }
+}
+
+#[cfg(test)]
+mod crop_tests {
+    use super::{client_crop, Edges};
+
+    fn edges(left: i32, top: i32, right: i32, bottom: i32) -> Edges {
+        Edges { left, top, right, bottom }
+    }
+
+    #[test]
+    fn keeps_a_borderless_window_whole() {
+        let screen = edges(0, 0, 2560, 1440);
+        assert_eq!(client_crop(screen, screen, 2560, 1440), (0, 0, 2560, 1440));
+    }
+
+    #[test]
+    fn cuts_off_the_title_bar_and_borders() {
+        // A 1920 × 1080 game in a window at 100, 50: a 1-pixel border, a 31-pixel title bar.
+        let frame = edges(100, 50, 2022, 1162);
+        let client = edges(101, 81, 2021, 1161);
+        assert_eq!(client_crop(frame, client, 1922, 1112), (1, 31, 1920, 1080));
+    }
+
+    #[test]
+    fn keeps_the_whole_frame_when_the_client_area_doesnt_fit() {
+        let frame = edges(0, 0, 800, 600);
+        // Moved between the two reads, or not inside at all.
+        assert_eq!(client_crop(frame, edges(10, 40, 810, 640), 800, 600), (0, 0, 800, 600));
+        assert_eq!(client_crop(frame, edges(-5, 0, 795, 600), 800, 600), (0, 0, 800, 600));
+        // A minimised window's empty client area.
+        assert_eq!(client_crop(frame, edges(30, 30, 30, 30), 800, 600), (0, 0, 800, 600));
     }
 }
