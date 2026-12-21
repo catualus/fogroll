@@ -1,6 +1,6 @@
 [package]
 name = "fogroll-helper"
-version = "0.2.4"
+version = "0.2.5"
 description = "Fogroll's desktop helper: a streak overlay over Dead by Daylight that never touches the game."
 license = "MIT"
 edition = "2021"
