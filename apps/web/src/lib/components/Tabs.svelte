@@ -56,7 +56,7 @@
       role="tab"
       id="{prefix}-tab-{tab.id}"
       aria-selected={active}
-      aria-controls="{prefix}-panel-{tab.id}"
+      aria-controls={active ? `${prefix}-panel-${tab.id}` : undefined}
       tabindex={active ? 0 : -1}
       class={[
         "shrink-0 border-b-2 px-3 pt-1 pb-2 font-display text-lg transition-colors",

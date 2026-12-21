@@ -276,6 +276,7 @@
         const query = new URLSearchParams(location.search);
         const linked = decodeLoadout(query);
         const chosen = query.get("character");
+        const perk = query.get("perk");
         const side = query.get("role");
         if (linked) {
           // A shared link opens its loadout.
@@ -285,6 +286,9 @@
         } else if (chosen && loaded.index.snapshot.characters[chosen]) {
           // From the roster: this character, the rest rolled.
           pickCharacter(chosen);
+        } else if (perk && loaded.index.snapshot.perks[perk]) {
+          // From the perk browser: this perk locked, the rest rolled.
+          pickPerk(perk);
         } else {
           // From the landing page's two doors.
           if (side === "survivor" || side === "killer") settings.setRole(side);
@@ -482,6 +486,18 @@
     rerolled = null;
     const result = roll(index, rollSettings(), newSeed(), { characterId });
     if (apply(result, new Set([characterId]))) beginReveal();
+  }
+
+  /** Rolls a loadout around one perk, locked in the first slot, for its side. */
+  function pickPerk(perkId: string) {
+    if (!index) return;
+    const perk = index.snapshot.perks[perkId];
+    if (!perk) return;
+    if (settings.role !== perk.role) settings.setRole(perk.role);
+    pinned = new Set<Slot>([0]);
+    rerolled = null;
+    const result = roll(index, rollSettings(), newSeed(), { perkIds: [perkId] });
+    if (apply(result, new Set([perkId]))) beginReveal();
   }
 
   function valueIn(l: Loadout, slot: Slot): string | null {

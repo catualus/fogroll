@@ -2,6 +2,8 @@
   import { openShrine, perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
   import { onMount, tick } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
   import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
@@ -84,16 +86,40 @@
     void sync.start();
     const params = new URLSearchParams(location.search);
     if (params.get("side") === "killer") side = "killer";
+    query = params.get("q") ?? "";
+    const shownParam = params.get("show");
+    if (showOptions.some((o) => o.value === shownParam)) show = shownParam as PerkShow;
+    // Checked against the side's categories once the perks are in.
+    category = params.get("category") ?? "";
+    urlReady = true;
     const open = openShrine(shrine, Date.now());
     if (open) inShrine = new Set(open.perks.map((p) => p.id));
     siteData().then(
       (loaded) => {
         data = loaded;
+        if (category && !categories.includes(category)) category = "";
         showLinkedPerk();
       },
       () => (failed = true),
     );
     return () => sync.stop();
+  });
+
+  /** Set once the address has been read, so it isn't written over with the defaults first. */
+  let urlReady = $state(false);
+
+  // The side, search and filters stay in the address, so a filtered list can be shared or
+  // bookmarked, and Back after "Roll a loadout with it" comes back to the same list.
+  $effect(() => {
+    if (!urlReady) return;
+    const params = new URLSearchParams();
+    if (side === "killer") params.set("side", "killer");
+    if (query.trim()) params.set("q", query.trim());
+    if (show !== "all") params.set("show", show);
+    if (category) params.set("category", category);
+    const search = params.size ? `?${params}` : "";
+    if (search === location.search) return;
+    replaceState(`${location.pathname}${search}${location.hash}`, page.state);
   });
 
   /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */
@@ -117,12 +143,25 @@
     element?.querySelector<HTMLElement>("[data-ban]")?.focus({ preventScroll: true });
   }
 
-  function toggleBan(entry: PerkEntry) {
+  async function toggleBan(entry: PerkEntry) {
     const banned = !settings.banned.has(entry.perk.id);
+    // Unbanning while only banned perks show takes this card away: focus moves on to the next
+    // one (or the one before) rather than falling back to the top of the page.
+    const at = shown.indexOf(entry);
     settings.setBanned([entry.perk.id], banned);
     announcement = banned
       ? `${entry.perk.name} banned. It won’t be rolled.`
       : `${entry.perk.name} can be rolled again.`;
+    if (!banned && show === "banned") {
+      await tick();
+      const next = shown[Math.min(at, shown.length - 1)];
+      const target = next
+        ? document
+            .getElementById(perkAnchor(next.perk.id))
+            ?.querySelector<HTMLElement>("[data-ban]")
+        : document.getElementById("perks-tab-" + side);
+      target?.focus();
+    }
   }
 
   function clearBans() {
@@ -365,6 +404,14 @@
               <div class="perk-text mt-3 text-sm leading-relaxed text-quiet">
                 {@html entry.perk.descriptionHtml}
               </div>
+              {#if !entry.disabled}
+                <a
+                  href="/roll/?perk={encodeURIComponent(entry.perk.id)}"
+                  class="mt-3 inline-block font-display text-base text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+                >
+                  Roll a loadout with it<span class="sr-only">{`: ${entry.perk.name}`}</span>
+                </a>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -395,8 +442,13 @@
       box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent);
     }
   }
+  /* Calm motion, from the site's switch or the system's setting: the glow stays, still. */
+  :global(:root[data-motion="off"]) .linked {
+    animation: none;
+    border-color: var(--accent);
+  }
   @media (prefers-reduced-motion: reduce) {
-    .linked {
+    :global(:root:not([data-motion="on"])) .linked {
       animation: none;
       border-color: var(--accent);
     }

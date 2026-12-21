@@ -199,6 +199,16 @@
  * Calm motion (the theme covers the fog, lights and reveal): the slot spin stops, and the
  * decorative extras go away.
  */
+.veil {
+  :root[data-motion="off"] & {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      transition: none;
+    }
+  }
+}
 .slam,
 .reel {
   :root[data-motion="off"] & {

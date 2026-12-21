@@ -1,6 +1,7 @@
 <script lang="ts">
   import "../app.css";
   import { page } from "$app/state";
+  import { PRELOAD_FONTS } from "@fogroll/theme/fonts.ts";
   import Atmosphere from "#lib/components/Atmosphere.svelte";
   import Logo from "#lib/components/Logo.svelte";
   import MotionToggle from "#lib/components/MotionToggle.svelte";
@@ -29,6 +30,16 @@
   ];
   const link = "underline decoration-rule underline-offset-2 transition-colors hover:text-ink";
 </script>
+
+<!-- The fonts of the first screen start loading with the page, not once the CSS asks for them,
+     so headings don't swap face after they've drawn. Same-origin fonts still need crossorigin. -->
+<svelte:head>
+  {#each PRELOAD_FONTS as href (href)}
+    <link rel="preload" as="font" type="font/woff2" {href} crossorigin="anonymous" />
+  {/each}
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+</svelte:head>
 
 <a
   href="#main"

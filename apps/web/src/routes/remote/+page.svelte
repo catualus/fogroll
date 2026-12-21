@@ -22,6 +22,25 @@
    */
   const STORE = "fogroll.phone";
 
+  /** The pairing code kept on this phone; null when there's none or storage is blocked. */
+  function stored(): string | null {
+    try {
+      return localStorage.getItem(STORE);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keeps (or with null, forgets) the pairing code; does nothing where storage is blocked. */
+  function store(secret: string | null) {
+    try {
+      if (secret) localStorage.setItem(STORE, secret);
+      else localStorage.removeItem(STORE);
+    } catch {
+      // Blocked storage: pairing lasts as long as this tab.
+    }
+  }
+
   let paired = $state<boolean | null>(null);
   let status = $state<LinkStatus>("connecting");
   let peers = $state.raw<Peers>({ helper: false, phones: 0 });
@@ -35,11 +54,12 @@
   onMount(() => {
     const fromLink = location.hash.slice(1);
     if (isSecret(fromLink)) {
-      localStorage.setItem(STORE, fromLink);
+      store(fromLink);
       // Off the address bar, so it isn't shared or bookmarked by accident.
       history.replaceState(null, "", location.pathname);
     }
-    const secret = localStorage.getItem(STORE);
+    // With storage blocked (some private modes), the link's code still works until the tab closes.
+    const secret = isSecret(fromLink) ? fromLink : stored();
     paired = isSecret(secret);
     if (!isSecret(secret)) return;
     let closed = false;
@@ -100,7 +120,7 @@
   function unpair() {
     link?.close();
     link = null;
-    localStorage.removeItem(STORE);
+    store(null);
     paired = false;
     latest = null;
   }
@@ -292,7 +312,8 @@
                     CHIP[result],
                   ]}
                 >
-                  {LETTER[result]}
+                  <span aria-hidden="true">{LETTER[result]}</span>
+                  <span class="sr-only">{WORD[result]}</span>
                 </li>
               {/each}
             </ul>

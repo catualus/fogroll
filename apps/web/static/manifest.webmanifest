@@ -1,0 +1,14 @@
+{
+  "name": "Fogroll",
+  "short_name": "Fogroll",
+  "description": "An unofficial, fan-made Dead by Daylight loadout randomizer.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0e1316",
+  "theme_color": "#0e1316",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/apple-touch-icon.png", "sizes": "256x256", "type": "image/png" }
+  ]
+}

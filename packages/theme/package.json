@@ -6,7 +6,8 @@
   "license": "MIT",
   "exports": {
     "./theme.css": "./theme.css",
-    "./SlotMenu.svelte": "./SlotMenu.svelte"
+    "./SlotMenu.svelte": "./SlotMenu.svelte",
+    "./fonts.ts": "./fonts.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "5.3.1",
