@@ -123,6 +123,17 @@ bolder mark for 32 pixels and under, into `apps/helper/src-tauri/icons/`.
 To try phone control locally, run `pnpm --filter @fogroll/relay dev` beside the site's preview,
 which passes `/relay` to it.
 
+## Measuring the scoreboard reader
+
+`pnpm --filter @fogroll/scoreboard eval` runs the scoreboard detector and the fate reader over
+labelled screenshots kept on the maintainer's PC, in `.cache/scoreboard-eval/labels.json` (never
+committed; the script's header describes the format). It prints how many end scoreboards were
+found, what else was taken for one, and how many fates were read right, learning fates only from
+other matches. `-- --variants` also tries each picture at other resolutions, with black bars,
+darker, brighter and more compressed. `-- --write` saves the numbers alone to
+`packages/scoreboard/eval/metrics.json`: commit it with any change to the reader, so the diff
+shows what the change did.
+
 ## Making a release
 
 1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` and
