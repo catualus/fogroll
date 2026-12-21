@@ -2,7 +2,7 @@
  * Whether a slot holds an icon at all. The matcher always names whatever comes closest, even in
  * a slot left empty, so its answer counts only when it's strong and well clear of the next.
  *
- * Measured on the first real scoreboard (1440p, PLAN.md §8.8): icons scored 0.65–0.84 and led the
+ * Measured on the first real scoreboard (1440p): icons scored 0.65–0.84 and led the
  * next guess by 0.20–0.39; empty slots scored 0.31–0.46 and led by 0.02–0.10. The tile's colour
  * can't decide it: icon packs redraw the tiles, and the scoreboard's empty slots sit on a blue
  * panel that reads as a colour.

@@ -1,7 +1,7 @@
 //! Whether Dead by Daylight is running, and whether it's in a window mode the overlay can show
 //! over.
 //!
-//! The one rule (PLAN.md §8.1): never touch the game. The process check reads the system's list
+//! The one rule: never touch the game. The process check reads the system's list
 //! of running programs, the way Task Manager does, and never opens the game's process. Which
 //! screen the game is on, and which window is the game's, come from the list of open windows, the
 //! way Alt+Tab finds them. The display check reads the game's plain-text settings file, read-only.
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 const GAME_EXES: [(&str, &str); 3] = [
     ("DeadByDaylight-Win64-Shipping.exe", "steam"),
     ("DeadByDaylight-EGS-Shipping.exe", "epic"),
-    // From a single public report; not yet confirmed (PLAN.md §10, still open).
+    // From a single public report; not yet confirmed.
     ("DeadByDaylight-WinGDK-Shipping.exe", "microsoft"),
 ];
 

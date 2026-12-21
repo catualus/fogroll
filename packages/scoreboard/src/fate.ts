@@ -1,7 +1,7 @@
 /**
  * What happened to each player, read from the white icon left of their name on the end
  * scoreboard: a runner in a doorway (escaped), a skull with a spike (sacrificed), a plain skull
- * (killed). PLAN.md §8.8 has the layout.
+ * (killed).
  *
  * The game's fate art isn't anywhere we can ship it from, so the reader learns it: each fate is
  * known by one or more samples cut from the player's own scoreboards, which they name once and
@@ -43,7 +43,7 @@ export interface ReadFateOptions {
 export const GRID = 24;
 
 /**
- * Defaults, set from the real scoreboards (PLAN.md §8.8). The score has to sit above how alike
+ * Defaults, set from the real scoreboards. The score has to sit above how alike
  * two different fates are, not just above no icon at all: until a fate is learned, nothing else
  * stops it being read as a learned one that looks like it. The two skulls match each other at up
  * to 0.72; a fate matched its own samples at 0.82 or more, even 6 px off and at 1080p.

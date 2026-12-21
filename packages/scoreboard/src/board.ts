@@ -1,6 +1,6 @@
 /**
  * Where things sit on the end scoreboard, and whether a picture shows one at all. Measured at
- * 2560 × 1440 (PLAN.md §8.8) and scaled by the picture's height, which assumes the game scales
+ * 2560 × 1440 and scaled by the picture's height, which assumes the game scales
  * its menus with the height; other sizes and aspect ratios are still to be checked.
  */
 import { fateSample, readFate, type Fate, type FateRead, type FateSample } from "./fate.ts";

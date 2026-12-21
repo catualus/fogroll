@@ -4,6 +4,10 @@ node_modules/
 generated/
 .cache/
 
+# Working notes, kept on the maintainer's PC only.
+PLAN.md
+.claude/
+
 *.log
 .DS_Store
 Thumbs.db

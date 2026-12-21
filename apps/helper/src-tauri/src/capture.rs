@@ -1,4 +1,4 @@
-//! Pictures of the game's window, for the scoreboard reader (PLAN.md §8.8).
+//! Pictures of the game's window, for the scoreboard reader.
 //!
 //! The picture comes from Windows Graphics Capture, the way OBS, Discord and the Snipping Tool
 //! take one: Windows hands over what it has already drawn of the window. Nothing is sent to the

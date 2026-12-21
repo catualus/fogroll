@@ -15,7 +15,7 @@ export type Rarity = "common" | "uncommon" | "rare" | "veryrare" | "visceral";
  * Each rarity's tile colour, as sRGB 0–255, in the game's colours since patch 8.7.0: common
  * brown, uncommon green, rare blue, very rare purple, visceral pink (before it, uncommon was
  * yellow and rare green). Common, uncommon and very rare are measured from a 1440p scoreboard
- * with the default icons (PLAN.md §8.8); rare and visceral are estimates until one shows them.
+ * with the default icons; rare and visceral are estimates until one shows them.
  * Icon packs draw their own tiles, so pass measured ones to `rarityOf` when they're known.
  */
 export const TILE_COLOURS: Readonly<Record<Rarity, readonly [number, number, number]>> = {
