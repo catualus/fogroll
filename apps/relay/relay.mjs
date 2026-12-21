@@ -240,7 +240,7 @@ export function createRelay(options = {}) {
   function publish(req, res, name, to) {
     if (to !== "helper" && to !== "phones") return reply(res, 400, "to must be helper or phones");
     const declared = Number(req.headers["content-length"] ?? 0);
-    if (declared > limits.body) return reply(res, 413, "too large", { Connection: "close" });
+    if (declared > limits.body) return refuseLarge(req, res);
 
     /** @type {Buffer[]} */
     const chunks = [];
@@ -250,8 +250,7 @@ export function createRelay(options = {}) {
       size += chunk.length;
       if (size > limits.body && !refused) {
         refused = true;
-        reply(res, 413, "too large", { Connection: "close" });
-        req.destroy();
+        refuseLarge(req, res);
       } else if (!refused) chunks.push(chunk);
     });
     req.on("end", () => {
@@ -331,6 +330,18 @@ function addressOf(req) {
 }
 
 /**
+ * Refuses a body that's too large. The rest of it is read and thrown away: closing with some of
+ * it unread resets the connection, and the sender can lose the answer. nginx's size limit and
+ * the server's `requestTimeout` bound how much that is.
+ * @param {import("node:http").IncomingMessage} req
+ * @param {import("node:http").ServerResponse} res
+ */
+function refuseLarge(req, res) {
+  req.resume();
+  reply(res, 413, "too large");
+}
+
+/**
  * A request's body as text, at most `limit` bytes; null (with 413 sent) when larger.
  * @param {import("node:http").IncomingMessage} req
  * @param {import("node:http").ServerResponse} res
@@ -340,7 +351,7 @@ function addressOf(req) {
 function readBody(req, res, limit) {
   return new Promise((resolve, reject) => {
     if (Number(req.headers["content-length"] ?? 0) > limit) {
-      reply(res, 413, "too large", { Connection: "close" });
+      refuseLarge(req, res);
       return resolve(null);
     }
     /** @type {Buffer[]} */
@@ -349,8 +360,7 @@ function readBody(req, res, limit) {
     req.on("data", (/** @type {Buffer} */ chunk) => {
       size += chunk.length;
       if (size > limit) {
-        if (!res.headersSent) reply(res, 413, "too large", { Connection: "close" });
-        req.destroy();
+        if (!res.headersSent) refuseLarge(req, res);
         resolve(null);
       } else chunks.push(chunk);
     });
