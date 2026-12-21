@@ -5,6 +5,12 @@
 /* Only the helper's own parts are below: its two windows, and the overlay's card. */
 
 @layer base {
+  /* A visually hidden input (sr-only: position absolute) stays inside the label drawn for it, so
+     focusing it never sends the page scrolling somewhere else. */
+  label:has(> input.sr-only) {
+    position: relative;
+  }
+
   /* The overlay window is transparent: only its card is drawn. */
   html.overlay,
   html.overlay body {

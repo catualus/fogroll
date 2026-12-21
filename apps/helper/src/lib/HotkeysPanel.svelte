@@ -137,6 +137,15 @@
 <!-- Capture phase, so the key never reaches the focused button. Leaving the window cancels. -->
 <svelte:window onkeydowncapture={onKeydown} onblur={() => void stopListening()} />
 
+<!-- The same column widths in each table, so keys and buttons line up from one list to the next. -->
+{#snippet columns()}
+  <colgroup>
+    <col />
+    <col class="w-48" />
+    <col class="w-44" />
+  </colgroup>
+{/snippet}
+
 {#snippet row(action: HotkeyAction, keys: string | null, registered: boolean)}
   <tr class="border-t border-rule/60 align-middle">
     <td class="py-2.5 pr-3 pl-4 font-display text-lg font-medium">
@@ -160,7 +169,7 @@
         <span class="font-display text-base text-quiet">Off</span>
       {/if}
     </td>
-    <td class="py-2 pr-3 pl-2 text-right whitespace-nowrap">
+    <td class="py-2 pr-3 pl-4 text-left whitespace-nowrap">
       {#if listening === action}
         <button
           bind:this={cancelButton}
@@ -234,26 +243,27 @@
           class="w-full [&_tbody:first-child_tr:first-child]:border-t-0"
           aria-labelledby="hotkeys-results"
         >
+          {@render columns()}
           <!-- The count keys sit in their own row group, under a heading for the group. -->
           <tbody>
             {#each results as hotkey (hotkey.action)}
               {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
             {/each}
           </tbody>
-          <tbody>
-            <tr class="border-t border-rule/60 bg-sunk/40">
-              <th
-                scope="rowgroup"
-                colspan="3"
-                class="px-4 pt-3 pb-1.5 text-left font-display text-base font-medium text-quiet"
-              >
-                Kills, or survivors who escaped
-              </th>
-            </tr>
-            {#each counts as hotkey (hotkey.action)}
-              {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
-            {/each}
-          </tbody>
+          {#if counts.length > 0}<tbody>
+              <tr class="border-t border-rule/60 bg-sunk/40">
+                <th
+                  scope="rowgroup"
+                  colspan="3"
+                  class="px-4 pt-3 pb-1.5 text-left font-display text-base font-medium text-quiet"
+                >
+                  Kills, or survivors who escaped
+                </th>
+              </tr>
+              {#each counts as hotkey (hotkey.action)}
+                {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+              {/each}
+            </tbody>{/if}
         </table>
       </div>
     </section>
@@ -264,6 +274,7 @@
           class="w-full [&_tbody:first-child_tr:first-child]:border-t-0"
           aria-labelledby="hotkeys-others"
         >
+          {@render columns()}
           <tbody>
             {#each others as hotkey (hotkey.action)}
               {@render row(hotkey.action, hotkey.keys, hotkey.registered)}

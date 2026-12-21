@@ -84,12 +84,32 @@
   }
 </script>
 
+<!-- No browser menu ("Save image as", "Inspect") on right-click: this is an app, not a page.
+     Text fields keep theirs, for copy and paste. -->
+<svelte:window
+  oncontextmenu={(event) => {
+    const target = event.target;
+    const editable =
+      target instanceof HTMLElement &&
+      (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
+    if (!editable && !window.getSelection()?.toString()) event.preventDefault();
+  }}
+/>
+
 <p class="sr-only" aria-live="polite">{spoken}</p>
 
 <div class="grid h-full grid-cols-[auto_minmax(0,1fr)]">
   <Rail {page} {helper} {motion} onpage={go} />
 
-  <div class="relative isolate min-h-0 overflow-hidden">
+  <!-- Clipped, never scrolled: only the page inside scrolls. Should anything still scroll this
+       box (a focused element out of view), it goes straight back. -->
+  <div
+    class="relative isolate min-h-0 overflow-hidden"
+    onscroll={(event) => {
+      event.currentTarget.scrollTop = 0;
+      event.currentTarget.scrollLeft = 0;
+    }}
+  >
     <!-- The night the pages sit in: woods low behind them, a campfire off to the right. It only
          moves while this window is in front, and holds still while the game runs, so it never
          takes the GPU from the game. -->
@@ -109,7 +129,15 @@
       still={!motion.on || motion.idle || helper.game.running}
     />
 
-    <main bind:this={content} class="h-full overflow-y-auto [&_h1]:outline-none" tabindex="-1">
+    <!-- relative: the hidden inputs inside (sr-only is position: absolute) must place themselves
+         in this scrolling box. Placed against the clipped box around it, a focused one sat out
+         of view, and the browser scrolled that clipped box to show it, pushing the whole page
+         half out of the window. -->
+    <main
+      bind:this={content}
+      class="relative h-full overflow-y-auto [&_h1]:outline-none"
+      tabindex="-1"
+    >
       <div class="mx-auto max-w-6xl px-8 py-7">
         {#if startError}
           <p class="mb-5 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
