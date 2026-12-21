@@ -157,15 +157,17 @@ undo.
 
 ## Making a release
 
-1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` and
-   `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
+1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` (and its
+   `Cargo.lock`) and `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
 2. Once Check has passed on that commit, tag it and push the tag:
    `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
-3. The Helper release workflow checks and tests the helper, builds the installer, builds Fogroll
-   Setup around it, signs the installer for the updater, writes `latest.json` and makes a
-   **draft** release. Nobody sees a draft: the updater and the site's download button read the
-   latest published release.
-4. Download the draft's `Fogroll-Setup`, install it over your own helper and try it: the tray,
+3. The Helper release workflow checks and tests the helper, builds the installer, and builds Fogroll
+   Setup around it.
+4. It then waits for your approval, if the `release` environment asks for one (below). Approve it
+   on the run's page: a second job signs the installer for the updater, writes `latest.json` and
+   makes a **draft** release. Nobody sees a draft: the updater and the site's download button read
+   the latest published release.
+5. Download the draft's `Fogroll-Setup`, install it over your own helper and try it: the tray,
    Start with Windows, the window's place, a result, and an update from the version before.
    Then publish it: `gh release edit helper-v0.2.0 --draft=false --latest`. Installed helpers
    offer it within six hours. Keep this repository's releases for the helper only: the updater
@@ -178,9 +180,19 @@ pnpm --filter @fogroll/helper exec tauri signer generate -w "$env:USERPROFILE\.t
 ```
 
 Its public half (`fogroll-helper.key.pub`) goes in `plugins.updater.pubkey` in `tauri.conf.json`.
-The private half and its password go in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the
-file's contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Back both up somewhere safe: a lost key
-means installed helpers can't be updated, and everyone would have to reinstall by hand.
+The private half and its password are the secrets `TAURI_SIGNING_PRIVATE_KEY` (the file's contents)
+and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Back both up somewhere safe: a lost key means installed
+helpers can't be updated, and everyone would have to reinstall by hand.
+
+Whoever has that key can run anything on every PC with the helper, so guard it on GitHub, under
+the repository's Settings:
+
+- **Environments, New environment, `release`**: tick Required reviewers and add yourself, and under
+  Deployment branches and tags allow only the tag pattern `helper-v*`. Add both secrets there, then
+  delete them from Secrets and variables, Actions: a repository secret can be read by any workflow
+  on any branch.
+- **Rules, Rulesets**: one for the branch `main` that blocks force pushes and deletion, and one for
+  the tags `helper-v*` that blocks updates and deletion, so a released version can't be replaced.
 
 **Code signing** through [SignPath Foundation](https://signpath.org/) (free for open-source
 projects) is wired into the workflow but off. Once the project is approved, set the repository

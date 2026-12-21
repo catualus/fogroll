@@ -1,9 +1,15 @@
 name: Helper release
 
-# Pushing a tag like helper-v0.2.0 checks and tests the helper, builds its installer, signs it
-# for the updater, builds Fogroll Setup around it, and makes a draft GitHub release. Nobody gets
-# it until the draft is tried and published by hand; installed helpers then offer it.
-# Tag a commit that has passed Check, and set the version in apps/helper first (see README).
+# Pushing a tag like helper-v0.2.0 checks and tests the helper, builds its installer and Fogroll
+# Setup around it, signs the installer for the updater, and makes a draft GitHub release. Nobody
+# gets it until the draft is tried and published by hand; installed helpers then offer it.
+# Tag a commit that has passed Check, and set the version first (docs/maintaining.md).
+#
+#   build ── sign
+#
+# Every installed helper runs what the updater's key signs, so only sign can read that key, in the
+# "release" environment, which can ask for approval first. build runs hundreds of packages' code
+# and gets neither the key nor a token that can write; sign runs none but the Tauri CLI.
 on:
   push:
     tags: ["helper-v*"]
@@ -16,12 +22,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build, sign and publish
+  build:
+    name: Check and build
+    if: github.repository == 'catualus/fogroll'
     runs-on: windows-latest
     timeout-minutes: 45
-    permissions:
-      contents: write # to create the release
     defaults:
       run:
         shell: pwsh
@@ -34,8 +39,8 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      # No caches here, on purpose: a cache is written by other workflows' runs, and this job
-      # holds the updater's signing key. It builds from scratch, as slow as that is.
+      # No caches here, on purpose: a cache is written by other workflows' runs, and what this job
+      # builds gets signed. It builds from scratch, as slow as that is.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -71,6 +76,8 @@ jobs:
 
       # Windows code signing through SignPath Foundation. Off until the project is approved and
       # the repository variable SIGNPATH_ORGANIZATION_ID and secret SIGNPATH_API_TOKEN are set.
+      # Here, because Fogroll Setup is built around the signed installer. The token can only ask
+      # SignPath for a signature: keep requests there on manual approval.
       - name: Upload the installer for signing
         id: unsigned
         if: vars.SIGNPATH_ORGANIZATION_ID != ''
@@ -101,35 +108,79 @@ jobs:
           pnpm --filter @fogroll/setup build
           Copy-Item apps/helper/src-tauri/target/release/fogroll-setup.exe "out/Fogroll-Setup_${env:VERSION}.exe"
 
+      - name: Show what was built
+        run: Get-FileHash out/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      # Can be downloaded from the run's page and tried before approving the signature.
+      - name: Hand the installers on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers
+          path: out/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  sign:
+    name: Sign and make the draft release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # to create the release
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Read the version from the tag
+        run: |
+          [[ $TAG =~ ^helper-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "::error::Not a helper release tag: $TAG"; exit 1; }
+          echo "VERSION=${BASH_REMATCH[1]}" >>"$GITHUB_ENV"
+
+      # For the Tauri CLI, at the version and hash in the lockfile. No package's scripts run.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @fogroll/helper
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers
+          path: out
+
       # The updater only installs files signed with the key whose public half is in
-      # tauri.conf.json. This signs the final installer, after any code signing above.
+      # tauri.conf.json. Started with node: `pnpm exec` may install, and run scripts, first.
       - name: Sign for the updater
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm --filter @fogroll/helper exec tauri signer sign --app-version $env:VERSION "$PWD/out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
+        run: node apps/helper/node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$VERSION" "out/Fogroll-Helper_${VERSION}_x64-setup.exe" >/dev/null
 
       - name: Write latest.json
-        run: node apps/helper/scripts/release-manifest.ts "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe" $env:TAG $env:GITHUB_REPOSITORY out/latest.json
+        run: node apps/helper/scripts/release-manifest.ts "out/Fogroll-Helper_${VERSION}_x64-setup.exe" "$TAG" "$GITHUB_REPOSITORY" out/latest.json
 
-      - name: Publish the release
+      # A draft: installed helpers (and the site's download button) only see the latest published
+      # release, so nobody gets it until it's been tried and published by hand:
+      #   gh release edit <tag> --draft=false --latest
+      - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $setup = "out/Fogroll-Setup_${env:VERSION}.exe"
-          $installer = "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
-          $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          $notes = @"
-          Fogroll Helper $env:VERSION for Windows 10 and 11. Download **Fogroll-Setup_${env:VERSION}.exe** and run it. Installed helpers offer this update on their next start.
+          setup="out/Fogroll-Setup_${VERSION}.exe"
+          installer="out/Fogroll-Helper_${VERSION}_x64-setup.exe"
+          cat >notes.md <<EOF
+          Fogroll Helper $VERSION for Windows 10 and 11. Download **$(basename "$setup")** and run it. Installed helpers offer this update on their next start.
 
-          If the setup window doesn't open, use the plain installer, **Fogroll-Helper_${env:VERSION}_x64-setup.exe**. It installs the same helper.
+          If the setup window doesn't open, use the plain installer, **$(basename "$installer")**. It installs the same helper.
 
-          SHA-256 of the setup: ``$setupHash``
-          SHA-256 of the plain installer: ``$hash``
-          "@
-          # A draft: installed helpers (and the site's download button) only see the latest
-          # published release, so nobody gets it until it's been tried and published by hand:
-          #   gh release edit <tag> --draft=false --latest
-          gh release create $env:TAG $setup $installer "$installer.sig" out/latest.json --draft --repo $env:GITHUB_REPOSITORY --title "Fogroll Helper $env:VERSION" --notes $notes
-          "Draft release $env:TAG created. Try it, then publish it with: gh release edit $env:TAG --draft=false --latest" >> $env:GITHUB_STEP_SUMMARY
+          SHA-256 of the setup: \`$(sha256sum "$setup" | cut -d' ' -f1)\`
+          SHA-256 of the plain installer: \`$(sha256sum "$installer" | cut -d' ' -f1)\`
+          EOF
+          gh release create "$TAG" "$setup" "$installer" "$installer.sig" out/latest.json --draft --verify-tag --repo "$GITHUB_REPOSITORY" --title "Fogroll Helper $VERSION" --notes-file notes.md
+          echo "Draft release $TAG created. Try it, then publish it with: gh release edit $TAG --draft=false --latest" >>"$GITHUB_STEP_SUMMARY"
