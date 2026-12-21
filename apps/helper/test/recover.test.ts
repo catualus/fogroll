@@ -19,7 +19,7 @@ vi.mock("../src/lib/bridge.ts", () => ({
   },
 }));
 
-const { readChecked, versioned, withRetries } = await import("../src/lib/recover.ts");
+const { dayName, readChecked, versioned, withRetries } = await import("../src/lib/recover.ts");
 
 const options = { valid: versioned(1), what: "settings", otherwise: "so the defaults are back" };
 
@@ -54,6 +54,20 @@ describe("reading a saved file that might be damaged", () => {
     expect(checked.note).toMatch(/no copy to go back to, so the defaults are back/);
     expect(disk.aside).toEqual(["settings.json"]);
     expect(disk.saved).toEqual([]);
+  });
+
+  it("goes back to the newest older copy that reads, and says it's older", async () => {
+    disk.backups.set("streak.json", "not json");
+    const good = JSON.stringify({ version: 1 });
+    const older = async () => [
+      { day: "2026-12-21", text: "{" },
+      { day: "2026-12-20", text: good },
+      { day: "2026-12-19", text: '{"version":1,"older":true}' },
+    ];
+    const checked = await readChecked("streak.json", "{", { ...options, older });
+    expect(checked).toMatchObject({ text: good, older: true });
+    expect(checked.note).toContain(`start of ${dayName("2026-12-20")}`);
+    expect(disk.saved).toEqual([["streak.json", good]]);
   });
 
   it("knows only the versions it was told", () => {

@@ -41,18 +41,37 @@ pub struct HotkeyStatus {
     keys: Option<String>,
     /// False when another program already holds these keys.
     registered: bool,
+    /// The keys also type a character on one of the player's keyboard layouts, so they only
+    /// work while the game is in front.
+    typing: bool,
 }
 
 struct Binding {
     action: &'static str,
     keys: Option<Shortcut>,
-    registered: bool,
+    /// See HotkeyStatus.
+    typing: bool,
+    /// Whether Windows gives the helper these keys now.
+    claimed: bool,
+    /// Another program had them when they were last asked for.
+    taken: bool,
+}
+
+impl Binding {
+    fn release(&mut self, app: &AppHandle) {
+        if let (Some(keys), true) = (self.keys, self.claimed) {
+            let _ = app.global_shortcut().unregister(keys);
+        }
+        self.claimed = false;
+    }
 }
 
 pub struct Hotkeys {
     bindings: Vec<Binding>,
     /// True while the window is listening for a new key, so pressing it doesn't also act.
     paused: bool,
+    /// The game is in front.
+    playing: bool,
 }
 
 fn default_keys(action: &str) -> Option<Shortcut> {
@@ -133,15 +152,121 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join(FILE))
 }
 
+/// Telling hotkeys from typing. Windows makes AltGr out of Ctrl+Alt, so on many keyboards a
+/// Ctrl+Alt hotkey also types a character: AltGr+L is ł in Polish, AltGr+1 is 1 in Lithuanian.
+#[cfg(windows)]
+mod typing {
+    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, GetKeyboardLayoutList, ToUnicodeEx, HKL, VK_CONTROL, VK_MENU, VK_OEM_1,
+        VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS,
+        VK_OEM_PERIOD, VK_OEM_PLUS, VK_RMENU, VK_SHIFT, VK_SPACE,
+    };
+
+    /// The key Windows is asked for, as the shortcut library maps it; None for keys that never
+    /// type a character with Ctrl+Alt.
+    fn virtual_key(code: Code) -> Option<u16> {
+        Some(match code {
+            Code::Space => VK_SPACE,
+            Code::Equal => VK_OEM_PLUS,
+            Code::Comma => VK_OEM_COMMA,
+            Code::Minus => VK_OEM_MINUS,
+            Code::Period => VK_OEM_PERIOD,
+            Code::Semicolon => VK_OEM_1,
+            Code::Slash => VK_OEM_2,
+            Code::Backquote => VK_OEM_3,
+            Code::BracketLeft => VK_OEM_4,
+            Code::Backslash => VK_OEM_5,
+            Code::BracketRight => VK_OEM_6,
+            Code::Quote => VK_OEM_7,
+            _ => {
+                let name = code.to_string();
+                let key = name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit"))?;
+                match key.as_bytes() {
+                    &[c] if c.is_ascii_uppercase() || c.is_ascii_digit() => c.into(),
+                    _ => return None,
+                }
+            }
+        })
+    }
+
+    fn layouts() -> Vec<HKL> {
+        // SAFETY: asks how many layouts there are, then fills a list of that size.
+        unsafe {
+            let count = GetKeyboardLayoutList(0, std::ptr::null_mut()).max(0);
+            let mut list = vec![std::ptr::null_mut(); count as usize];
+            let filled = GetKeyboardLayoutList(count, list.as_mut_ptr()).max(0);
+            list.truncate(filled as usize);
+            list
+        }
+    }
+
+    /// Whether these keys type a character on any keyboard layout the player has installed: each
+    /// program can be on its own, and they can switch at any time.
+    pub fn types_character(keys: &Shortcut) -> bool {
+        if !keys.mods.contains(Modifiers::CONTROL | Modifiers::ALT) {
+            return false;
+        }
+        let Some(key) = virtual_key(keys.key) else { return false };
+        let mut held = [0u8; 256];
+        held[usize::from(VK_CONTROL)] = 0x80;
+        held[usize::from(VK_MENU)] = 0x80;
+        if keys.mods.contains(Modifiers::SHIFT) {
+            held[usize::from(VK_SHIFT)] = 0x80;
+        }
+        /// Leaves the keyboard's own state (a half-typed accent) as it is.
+        const LOOK_ONLY: u32 = 1 << 2;
+        layouts().into_iter().any(|layout| {
+            let mut text = [0u16; 8];
+            // SAFETY: reads the key state, and writes at most the buffer's length.
+            let count = unsafe {
+                ToUnicodeEx(
+                    key.into(),
+                    0,
+                    held.as_ptr(),
+                    text.as_mut_ptr(),
+                    text.len() as i32,
+                    LOOK_ONLY,
+                    layout,
+                )
+            };
+            // Below zero: an accent waiting for its letter, which is typing too.
+            count < 0 || text[..count as usize].iter().any(|&c| c >= 0x20)
+        })
+    }
+
+    /// Whether the right Alt key, which is AltGr, is down now.
+    pub fn alt_gr_down() -> bool {
+        // SAFETY: asks about one key.
+        unsafe { GetAsyncKeyState(VK_RMENU.into()) < 0 }
+    }
+}
+
+#[cfg(not(windows))]
+mod typing {
+    pub fn types_character(_keys: &tauri_plugin_global_shortcut::Shortcut) -> bool {
+        false
+    }
+    pub fn alt_gr_down() -> bool {
+        false
+    }
+}
+
 impl Hotkeys {
-    /// The saved choices, not yet registered.
-    pub fn load(app: &AppHandle) -> Self {
+    /// The saved choices, not yet registered. `playing`: the game is in front.
+    pub fn load(app: &AppHandle, playing: bool) -> Self {
         let text = file(app).ok().and_then(|path| std::fs::read_to_string(path).ok());
         let bindings = parse_saved(text.as_deref())
             .into_iter()
-            .map(|(action, keys)| Binding { action, keys, registered: false })
+            .map(|(action, keys)| Binding {
+                action,
+                keys,
+                typing: false,
+                claimed: false,
+                taken: false,
+            })
             .collect();
-        Hotkeys { bindings, paused: false }
+        Hotkeys { bindings, paused: false, playing }
     }
 
     pub fn statuses(&self) -> Vec<HotkeyStatus> {
@@ -150,30 +275,63 @@ impl Hotkeys {
             .map(|b| HotkeyStatus {
                 action: b.action,
                 keys: b.keys.map(|k| k.into_string()),
-                registered: b.registered,
+                registered: b.keys.is_some() && !b.taken,
+                typing: b.typing,
             })
             .collect()
     }
 
-    /// The action these keys are set to, if any.
+    /// The action these keys are set to, if any. None when they were typing a character.
     pub fn action_for(&self, pressed: &Shortcut) -> Option<&'static str> {
+        self.action_with(pressed, typing::alt_gr_down())
+    }
+
+    fn action_with(&self, pressed: &Shortcut, alt_gr: bool) -> Option<&'static str> {
         if self.paused {
             return None;
         }
         self.bindings
             .iter()
-            .find(|b| b.registered && b.keys.as_ref() == Some(pressed))
+            .find(|b| b.claimed && b.keys.as_ref() == Some(pressed))
+            .filter(|b| !(b.typing && alt_gr))
             .map(|b| b.action)
     }
 
     /// Takes every key back from Windows, then claims the current ones. A key another program
-    /// holds isn't fatal: the window lists it, and the buttons still work.
+    /// holds isn't fatal: the window lists it, and the buttons still work. Keys that also type a
+    /// character are only kept while the game is in front, so they still type everywhere else;
+    /// they're claimed for a moment here, to tell whether another program has them.
     pub fn register(&mut self, app: &AppHandle) {
         let shortcuts = app.global_shortcut();
         let _ = shortcuts.unregister_all();
         self.paused = false;
         for b in &mut self.bindings {
-            b.registered = b.keys.is_some_and(|k| shortcuts.register(k).is_ok());
+            b.typing = b.keys.is_some_and(|k| typing::types_character(&k));
+            b.claimed = b.keys.is_some_and(|k| shortcuts.register(k).is_ok());
+            b.taken = b.keys.is_some() && !b.claimed;
+            if b.claimed && b.typing && !self.playing {
+                b.release(app);
+            }
+        }
+    }
+
+    /// The game came to the front, or left it: claims the keys that also type a character, or
+    /// gives them back.
+    pub fn set_playing(&mut self, app: &AppHandle, playing: bool) {
+        if self.playing == playing {
+            return;
+        }
+        self.playing = playing;
+        if self.paused {
+            return;
+        }
+        for b in self.bindings.iter_mut().filter(|b| b.typing) {
+            if !playing {
+                b.release(app);
+            } else if let (Some(keys), false) = (b.keys, b.claimed) {
+                b.claimed = app.global_shortcut().register(keys).is_ok();
+                b.taken = !b.claimed;
+            }
         }
     }
 
@@ -181,7 +339,7 @@ impl Hotkeys {
         let _ = app.global_shortcut().unregister_all();
         self.paused = true;
         for b in &mut self.bindings {
-            b.registered = false;
+            b.claimed = false;
         }
     }
 
@@ -206,7 +364,7 @@ impl Hotkeys {
             .ok_or_else(|| format!("Not a hotkey action: {action}"))?;
         let old = std::mem::replace(&mut self.bindings[index].keys, keys);
         self.register(app);
-        if keys.is_some() && !self.bindings[index].registered {
+        if self.bindings[index].taken {
             self.bindings[index].keys = old;
             self.register(app);
             return Err("Another program already uses those keys. Pick different ones.".into());
@@ -248,6 +406,45 @@ mod tests {
             let k = default_keys(action).unwrap_or_else(|| panic!("{action} didn't parse"));
             assert!(check(&k).is_ok(), "{action}");
             assert_eq!(k.into_string(), text, "{action} isn't written the library's way");
+        }
+    }
+
+    #[test]
+    fn a_typed_character_is_not_a_hotkey() {
+        let bound = |typing, claimed| Hotkeys {
+            bindings: vec![Binding {
+                action: "loss",
+                keys: Some(keys("control+alt+KeyL")),
+                typing,
+                claimed,
+                taken: false,
+            }],
+            paused: false,
+            playing: true,
+        };
+        let pressed = keys("control+alt+KeyL");
+        assert_eq!(bound(true, true).action_with(&pressed, false), Some("loss"));
+        assert_eq!(bound(true, true).action_with(&pressed, true), None);
+        // On a layout where these keys type nothing, either Alt will do.
+        assert_eq!(bound(false, true).action_with(&pressed, true), Some("loss"));
+        assert_eq!(bound(true, false).action_with(&pressed, false), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keys_that_never_type_are_told_apart_on_any_layout() {
+        for text in ["control+alt+Numpad1", "control+alt+F5", "control+shift+KeyL", "alt+Digit1"] {
+            assert!(!typing::types_character(&keys(text)), "{text}");
+        }
+    }
+
+    /// Lists the default keys that type a character on this PC's own keyboard layouts.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "the answer depends on this PC's keyboard layouts"]
+    fn shows_which_defaults_type_here() {
+        for (action, text) in DEFAULTS {
+            println!("{action} {text}: {}", typing::types_character(&keys(text)));
         }
     }
 

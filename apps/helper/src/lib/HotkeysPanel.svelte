@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { captureCapabilities, type HotkeyAction } from "./bridge.ts";
   import type { Helper } from "./helper.svelte.ts";
-  import { formatKeys, keysFromEvent, mayBlockAltGr } from "./keys.ts";
+  import { formatKeys, keysFromEvent } from "./keys.ts";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -51,7 +51,11 @@
   const counts = $derived(helper.hotkeys.filter((h) => isCount(h.action)));
   const others = $derived(helper.hotkeys.filter((h) => !isResult(h.action) && !isCount(h.action)));
 
-  const altGr = $derived(helper.hotkeys.some((h) => h.keys && mayBlockAltGr(h.keys)));
+  /** Keys that also type a character on the player's keyboard, so they wait for the game. */
+  const typing = $derived(
+    helper.hotkeys.filter((h) => h.typing).map((h) => formatKeys(h.keys ?? "")),
+  );
+  const list = new Intl.ListFormat("en", { type: "conjunction" });
   const anyTaken = $derived(helper.hotkeys.some((h) => h.keys && !h.registered));
 
   /** Each row's Change button, so focus can go back to it after listening. */
@@ -330,11 +334,12 @@
       </button>
     {/if}
   </div>
-  {#if altGr}
-    <p class="mt-3 text-sm text-quiet">
-      On keyboards with an AltGr key (German, Polish, French and others), Ctrl+Alt with a letter,
-      number or symbol can stop you typing a character, such as {"{"} or ł, while the helper runs. If
-      that happens, change those hotkeys: Ctrl+Alt with a numpad key, or a function key, is safe.
+  {#if typing.length > 0}
+    <p class="mt-3 max-w-[75ch] text-sm text-quiet">
+      On your keyboard, {list.format(typing)} also {typing.length === 1 ? "types" : "type"} a character
+      with AltGr. So {typing.length === 1 ? "it works" : "they work"} only while the game is in front,
+      and only with the left Alt key. To use {typing.length === 1 ? "it" : "them"} anywhere, pick a function
+      key, or Ctrl+Alt with a numpad key.
     </p>
   {/if}
 </div>

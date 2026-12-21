@@ -22,13 +22,14 @@
     stats(helper.streak, {
       mode: mode === "all" ? undefined : mode,
       roleOf: (id) => helper.data?.index.snapshot.characters[id]?.role ?? null,
+      older: helper.older,
     }),
   );
   const listed = $derived(showAll ? s.characters : s.characters.slice(0, FEW));
 
   const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
   const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-  const since = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
+  const since = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
   const rate = (t: Tally) => {
     const r = winRate(t);
     return r === null ? "–" : percent.format(r);
@@ -192,7 +193,7 @@
     <p class="text-sm text-quiet">
       Win rate leaves out draws and voids.
       {#if s.from !== null}Counting from {since.format(s.from)}{s.trimmed
-          ? ", the oldest match Fogroll still keeps (it keeps the last 500)"
+          ? ", the oldest match kept on this PC"
           : ""}.{/if}
       {#if mode !== "all" && s.unrecorded > 0}
         {s.unrecorded}

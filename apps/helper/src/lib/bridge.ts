@@ -4,7 +4,7 @@ import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { OverlayView } from "./view.ts";
 
 export type HelperFile =
-  "streak.json" | "settings.json" | "data-cache.json" | "sync.json" | "fates.json";
+  "streak.json" | "history.json" | "settings.json" | "data-cache.json" | "sync.json" | "fates.json";
 
 export type HotkeyAction =
   | "win"
@@ -26,6 +26,11 @@ export interface HotkeyStatus {
   keys: string | null;
   /** False when another program already holds these keys. */
   registered: boolean;
+  /**
+   * The keys also type a character on one of the player's keyboard layouts (Windows makes AltGr
+   * out of Ctrl+Alt), so they only work while the game is in front.
+   */
+  typing: boolean;
 }
 
 export interface GameStatus {
@@ -42,6 +47,13 @@ export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export const loadText = (name: HelperFile) => invoke<string | null>("load_text", { name });
 /** The copy of a file from before its last save. */
 export const loadBackup = (name: HelperFile) => invoke<string | null>("load_backup", { name });
+/** The streak as it was before the first save of `day` ("2026-12-22"). */
+export interface DailyCopy {
+  day: string;
+  text: string;
+}
+/** The streak's daily copies, newest first; the last two weeks of days it changed. */
+export const streakCopies = () => invoke<DailyCopy[]>("streak_copies");
 /** Renames a file that can't be read out of the way, so it isn't saved over. */
 export const setAside = (name: HelperFile) => invoke<void>("set_aside", { name });
 

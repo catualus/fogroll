@@ -49,6 +49,7 @@ import {
   toggleHatch,
   undo,
   voidMatch,
+  type Entry,
   type MatchDetails,
   type MatchEntry,
   type Mode,
@@ -56,6 +57,13 @@ import {
   type Rules,
   type StreakState,
 } from "@fogroll/streak";
+import {
+  droppedEntries,
+  olderThan,
+  parseHistory,
+  serializeHistory,
+  withHistory,
+} from "@fogroll/streak/history";
 import {
   gameStatus,
   hotkeyStatus,
@@ -75,6 +83,7 @@ import {
   setOverlayVisible,
   setWatching,
   steamAchievements,
+  streakCopies,
   watchedPicture,
   watchStatus,
   type Corner,
@@ -85,7 +94,7 @@ import {
   type WatchStatus,
 } from "./bridge.ts";
 import { isSecret, type RemotePad } from "@fogroll/remote";
-import { readChecked, versioned, withRetries } from "./recover.ts";
+import { dayName, readChecked, versioned, withRetries } from "./recover.ts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   asTicked,
@@ -354,7 +363,14 @@ export class Helper {
    */
   hooks = $state(0);
 
-  summary = $derived(summarize(this.streak));
+  /** Every match the streak's log has let go of on this PC, oldest first. */
+  #history = $state.raw<readonly Entry[]>([]);
+  /** The saved history was read, so saving over it loses nothing. */
+  #historyRead = false;
+  /** Those from before what the log holds now: for the counts and the match list. */
+  older = $derived(olderThan(this.streak, this.#history));
+
+  summary = $derived(summarize(this.streak, this.older));
   recent = $derived(recentMatches(this.streak, 10));
 
   shown = $derived.by((): ShownLoadout | null => this.#lookUp(this.streak.loadout));
@@ -574,6 +590,7 @@ export class Helper {
     );
     // A file that can't be read at all (not damaged: the disk or a lock said no) is tried a few
     // times, then starting stops with nothing saved: a save would write over the real streak.
+    const history = this.#readHistory();
     const [streak, savedSettings, game, hotkeys] = await Promise.all([
       withRetries(() => loadText("streak.json")),
       withRetries(() => loadText("settings.json")),
@@ -593,6 +610,7 @@ export class Helper {
     // shows for a moment in the wrong corner.
     await placeOverlay(overlay.corner, overlay.scale).catch(() => {});
     this.streak = await this.#readStreak(streak);
+    await history;
     // From here on, what's in memory came from the saved files, so saving it is safe.
     this.loaded = true;
     this.overlay = overlay;
@@ -646,12 +664,36 @@ export class Helper {
       valid: readsState,
       what: "streak",
       otherwise: "so it starts again",
+      older: streakCopies,
     });
-    // With neither the file nor its backup readable, sync mustn't send the empty streak over
-    // the good copy other devices hold: it treats this one as new, and asks.
-    if (checked.note && checked.text === null) this.streakLost = true;
+    // With neither the file nor its backup readable, sync mustn't send the empty or older streak
+    // over the good copy other devices hold: it treats this one as new, and asks.
+    if (checked.older || (checked.note && checked.text === null)) this.streakLost = true;
     this.tell(checked.note);
     return parseState(checked.text);
+  }
+
+  /**
+   * The matches the streak's log no longer holds (packages/streak/src/history.ts). Only stats and
+   * the match list use them, so a file that can't be read holds nothing up; it's just not saved.
+   */
+  async #readHistory() {
+    try {
+      const checked = await readChecked(
+        "history.json",
+        await withRetries(() => loadText("history.json")),
+        {
+          valid: versioned(1),
+          what: "list of older matches",
+          otherwise: "so the stats count from the matches the streak still holds",
+        },
+      );
+      this.tell(checked.note);
+      this.#history = parseHistory(checked.text);
+      this.#historyRead = true;
+    } catch (error) {
+      this.tell(`Your older matches couldn't be read (${String(error)}), so the stats miss them.`);
+    }
   }
 
   /**
@@ -826,6 +868,7 @@ export class Helper {
 
   #setStreak(next: StreakState) {
     if (next === this.streak) return;
+    this.#keepOlder(droppedEntries(this.streak, next));
     this.streak = next;
     // Any other change makes an earlier fix's "before" out of date.
     this.fixedFrom = null;
@@ -841,6 +884,16 @@ export class Helper {
   }
 
   #streakDue = false;
+
+  /** Saves the matches the streak's log let go of; each save holds all of them, so none is retried. */
+  #keepOlder(entries: readonly Entry[]) {
+    if (entries.length === 0 || !this.loaded) return;
+    this.#history = withHistory(this.#history, entries);
+    if (!this.#historyRead) return;
+    saveText("history.json", serializeHistory(this.#history)).catch((error: unknown) => {
+      this.announcement = `Couldn't save your older matches (${String(error)}). The next result saves them again.`;
+    });
+  }
 
   /** Saves the streak; a failed save is said, and tried once more a few seconds later. */
   #saveStreak(state: StreakState, retry: boolean) {
@@ -1235,12 +1288,21 @@ export class Helper {
         : `That match now counts as a ${RESULT_WORD[result].toLowerCase()}. Streak ${this.summary.current}.`;
   }
 
-  /** Takes back the last fix, if nothing was entered since. */
+  /** Puts back the streak a daily copy holds; undoFix takes that back too. */
+  restoreStreak(copy: StreakState, day: string) {
+    const before = this.streak;
+    this.#setStreak(copy);
+    this.fixedFrom = before;
+    this.#lastResult = null;
+    this.announcement = `The streak from the start of ${dayName(day)} is back. Streak ${this.summary.current}.`;
+  }
+
+  /** Takes back the last fix, or going back to a daily copy, if nothing was entered since. */
   undoFix() {
     const before = this.fixedFrom;
     if (!before) return;
     this.#setStreak(before);
-    this.announcement = `Fix taken back. Streak ${this.summary.current}.`;
+    this.announcement = `Taken back. Streak ${this.summary.current}.`;
   }
 
   undo() {

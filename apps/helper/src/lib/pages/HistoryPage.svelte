@@ -1,7 +1,8 @@
 <script lang="ts">
   import { decodeLoadout } from "@fogroll/engine";
-  import { recentMatches, type MatchEntry, type Result } from "@fogroll/streak";
+  import { LOG_LIMIT, recentMatches, type MatchEntry, type Result } from "@fogroll/streak";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
+  import DailyCopies from "../DailyCopies.svelte";
   import { iconUrl } from "../data.ts";
   import { detailLabel, type Helper } from "../helper.svelte.ts";
   import StatsPanel from "../StatsPanel.svelte";
@@ -9,7 +10,18 @@
 
   let { helper }: { helper: Helper } = $props();
 
-  const matches = $derived(recentMatches(helper.streak, 500));
+  /** How many matches show at first, and how many more each time. */
+  const PAGE = LOG_LIMIT;
+  let most = $state(PAGE);
+  /** Every match kept, newest first: the streak's own, then older ones. */
+  const all = $derived([
+    ...recentMatches(helper.streak, LOG_LIMIT),
+    ...helper.older.filter((entry) => entry.kind === "match").toReversed(),
+  ]);
+  const matches = $derived(all.slice(0, most));
+  const hidden = $derived(all.length - matches.length);
+  /** Older matches are already folded into the streak's numbers, so they can't be changed. */
+  const fixable = (match: MatchEntry) => match.at >= (helper.streak.log[0]?.at ?? 0);
   const STRIPE: Record<Result, string> = {
     win: "bg-win",
     loss: "bg-stain",
@@ -28,13 +40,16 @@
     day: "numeric",
     month: "long",
   });
+  const datedDay = new Intl.DateTimeFormat(undefined, { dateStyle: "full" });
+  const thisYear = new Date().getFullYear();
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
   /** Matches grouped by the day they were played, newest day first. */
   const days = $derived.by(() => {
     const groups: { label: string; items: typeof matches }[] = [];
     for (const match of matches) {
-      const label = day.format(match.at);
+      const named = new Date(match.at).getFullYear() === thisYear ? day : datedDay;
+      const label = named.format(match.at);
       const last = groups.at(-1);
       if (last?.label === label) last.items.push(match);
       else groups.push({ label, items: [match] });
@@ -81,6 +96,7 @@
     <div class="space-y-8">
       <StatsPanel {helper} />
       <SteamPanel {helper} />
+      <DailyCopies {helper} />
     </div>
 
     <div class="space-y-8">
@@ -89,7 +105,8 @@
         {#if matches.length > 0}
           <p class="mt-1 text-sm text-quiet">
             Entered one wrong? Use Fix, or right-click it, to count it as another result or take it
-            out. The streak and stats are counted again.
+            out. The streak and stats are counted again.{#if helper.older.length > 0}
+              {" "}Only the newest {LOG_LIMIT} can be fixed.{/if}
           </p>
         {/if}
         {#if helper.fixedFrom}
@@ -100,7 +117,7 @@
               class="rounded-md border border-rule px-2 py-0.5 font-display text-sm text-quiet transition-colors hover:border-quiet hover:text-ink"
               onclick={() => helper.undoFix()}
             >
-              Undo<span class="sr-only"> the fix</span>
+              Undo<span class="sr-only"> that change</span>
             </button>
           </p>
         {/if}
@@ -122,7 +139,7 @@
                 <li
                   class="relative flex items-center gap-3 border-t border-rule/60 py-2 pr-2 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
                   oncontextmenu={(event) => {
-                    if (window.getSelection()?.toString()) return;
+                    if (window.getSelection()?.toString() || !fixable(match)) return;
                     event.preventDefault();
                     openFix(match, event.clientX, event.clientY);
                   }}
@@ -162,24 +179,35 @@
                   >
                     {time.format(match.at)}
                   </time>
-                  <button
-                    type="button"
-                    class="rounded-md px-2 py-1 font-display text-base text-quiet transition-colors hover:bg-lifted hover:text-ink"
-                    aria-haspopup="menu"
-                    onclick={(event) => {
-                      const r = event.currentTarget.getBoundingClientRect();
-                      openFix(match, r.left, r.bottom + 4);
-                    }}
-                  >
-                    Fix<span class="sr-only">
-                      {` ${WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
-                    </span>
-                  </button>
+                  {#if fixable(match)}
+                    <button
+                      type="button"
+                      class="rounded-md px-2 py-1 font-display text-base text-quiet transition-colors hover:bg-lifted hover:text-ink"
+                      aria-haspopup="menu"
+                      onclick={(event) => {
+                        const r = event.currentTarget.getBoundingClientRect();
+                        openFix(match, r.left, r.bottom + 4);
+                      }}
+                    >
+                      Fix<span class="sr-only">
+                        {` ${WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
+                      </span>
+                    </button>
+                  {/if}
                 </li>
               {/each}
             </ol>
           </section>
         {/each}
+        {#if hidden > 0}
+          <button
+            type="button"
+            class="rounded-md border border-rule px-4 py-1.5 font-display text-lg transition-[background-color,transform] duration-150 ease-out hover:bg-lifted active:scale-[0.97]"
+            onclick={() => (most += PAGE)}
+          >
+            Show {Math.min(hidden, PAGE)} older {hidden === 1 ? "match" : "matches"}
+          </button>
+        {/if}
       {/if}
     </div>
   </div>

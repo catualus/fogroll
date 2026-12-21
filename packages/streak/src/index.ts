@@ -253,11 +253,16 @@ export interface Summary {
   voids: number;
 }
 
-/** The current and best streak, and the result counts in the log. */
-export function summarize(state: StreakState): Summary {
+/**
+ * The current and best streak, and the result counts: those in the log, and in the `older`
+ * entries dropped from it, where they were kept (history.ts).
+ */
+export function summarize(state: StreakState, older: readonly Entry[] = []): Summary {
   const end = state.log.reduce(step, state.carry);
   const counts = { win: 0, loss: 0, draw: 0, void: 0 };
-  for (const entry of state.log) if (entry.kind === "match") counts[entry.result]++;
+  for (const entries of [older, state.log]) {
+    for (const entry of entries) if (entry.kind === "match") counts[entry.result]++;
+  }
   return {
     current: end.run,
     best: end.best,
@@ -522,7 +527,8 @@ function parseDetails(value: unknown): MatchDetails {
 
 const RESULTS: readonly Result[] = ["win", "loss", "draw", "void"];
 
-function parseEntry(value: unknown, version: number): Entry | null {
+/** One log entry, as a saved state of `version` holds it; null when it doesn't read. */
+export function parseEntry(value: unknown, version: number): Entry | null {
   const v = obj(value);
   if (!v || typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
   if (v.kind === "match") {

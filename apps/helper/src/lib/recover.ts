@@ -13,6 +13,8 @@ export interface Checked {
   text: string | null;
   /** What happened, for the player; null when the file read fine (or wasn't there). */
   note: string | null;
+  /** The text is an `older` copy: some of what was saved since is missing. */
+  older?: true;
 }
 
 export interface CheckOptions {
@@ -22,6 +24,18 @@ export interface CheckOptions {
   what: string;
   /** What happens without it, for the note: "so the defaults are back". */
   otherwise: string;
+  /** Copies kept for longer, newest first, for when the one from before the last save fails too. */
+  older?: () => Promise<readonly { day: string; text: string }[]>;
+}
+
+/** "2026-12-22", as the Rust side names a daily copy, as people write a day. */
+export function dayName(day: string): string {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date(year, month - 1, date));
 }
 
 export async function readChecked(
@@ -42,6 +56,16 @@ export async function readChecked(
     return {
       text: backup,
       note: `The saved ${options.what} couldn't be read, so the copy from before its last save is back.${kept}`,
+    };
+  }
+  const older = await options.older?.().catch(() => []);
+  const copy = older?.find((c) => options.valid(c.text));
+  if (copy) {
+    void saveText(name, copy.text).catch(() => {});
+    return {
+      text: copy.text,
+      note: `The saved ${options.what} couldn't be read, so the copy from the start of ${dayName(copy.day)} is back.${kept}`,
+      older: true,
     };
   }
   return {

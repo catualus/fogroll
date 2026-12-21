@@ -42,10 +42,6 @@ const MODIFIER_CODES = new Set([
   "MetaRight",
 ]);
 
-/** Keys that type a character, which AltGr layouts may also use with Ctrl+Alt. */
-const CHARACTER_KEY =
-  /^(Key[A-Z]|Digit\d|Intl\w+)$|^(Backquote|Minus|Equal|Bracket\w+|Backslash|Semicolon|Quote|Comma|Period|Slash)$/;
-
 export function keyLabel(code: string): string {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
@@ -90,13 +86,4 @@ export function keysFromEvent(event: KeyPress): string | null {
     event.metaKey && "super",
   ].filter(Boolean);
   return [...mods, event.code].join("+");
-}
-
-/**
- * Whether these keys may stop someone typing a character: on keyboards with an AltGr key,
- * Windows treats Ctrl+Alt as AltGr, so Ctrl+Alt+Q can be "@" on a German layout.
- */
-export function mayBlockAltGr(keys: string): boolean {
-  const { mods, code } = split(keys);
-  return mods.has("control") && mods.has("alt") && CHARACTER_KEY.test(code);
 }

@@ -2,18 +2,12 @@
  * Stats from the streak log: totals, each side, and each character played. Worked out from the
  * log on demand, like the streak itself, so undo and the hatch toggle are reflected at once.
  *
- * The log keeps the last LOG_LIMIT entries; older matches are folded into the streak numbers
- * and can't be counted here, which `trimmed` says.
+ * The log keeps the last LOG_LIMIT entries. Older matches are counted when they're handed in from
+ * the history (history.ts); `trimmed` says there were some.
  */
 import type { Role } from "@fogroll/schema";
-import {
-  characterOf,
-  LOG_LIMIT,
-  type Entry,
-  type MatchEntry,
-  type Mode,
-  type StreakState,
-} from "./index.ts";
+import { isTrimmed } from "./history.ts";
+import { characterOf, type Entry, type MatchEntry, type Mode, type StreakState } from "./index.ts";
 
 export interface Tally {
   /** Every match, voids included. */
@@ -45,7 +39,7 @@ export interface Stats {
   best: number;
   /** When the first of these matches was played. */
   from: number | null;
-  /** Older matches were dropped from the log and aren't counted. */
+  /** Older matches were dropped from the log: only those handed in from the history count. */
   trimmed: boolean;
   /** With a mode chosen: matches recorded before modes were, so left out. */
   unrecorded: number;
@@ -56,6 +50,8 @@ export interface StatsOptions {
   mode?: Mode;
   /** A character's side, for matches entered as your own call with no side. */
   roleOf?: (id: string) => Role | null;
+  /** The entries dropped from the log, from the history (olderThan). */
+  older?: readonly Entry[];
 }
 
 /** Wins out of decided matches (draws and voids count neither way), 0 to 1. */
@@ -118,7 +114,8 @@ export function stats(state: StreakState, options: StatsOptions = {}): Stats {
   let unrecorded = 0;
   let from: number | null = null;
 
-  for (const entry of state.log) {
+  const older = options.older ?? [];
+  for (const entry of [...older, ...state.log]) {
     if (entry.kind === "reset") {
       counted.push(entry);
       continue;
@@ -164,8 +161,6 @@ export function stats(state: StreakState, options: StatsOptions = {}): Stats {
     .sort((a, b) => b.matches - a.matches || b.last - a.last);
 
   const carry = state.carry;
-  const trimmed =
-    state.log.length >= LOG_LIMIT || carry.best > 0 || carry.run > 0 || carry.lost > 0;
 
   return {
     all,
@@ -175,7 +170,7 @@ export function stats(state: StreakState, options: StatsOptions = {}): Stats {
     // Without a mode, the best streak also counts what was trimmed away.
     best: options.mode ? longest(counted) : Math.max(carry.best, longest(counted)),
     from,
-    trimmed,
+    trimmed: isTrimmed(state),
     unrecorded,
   };
 }

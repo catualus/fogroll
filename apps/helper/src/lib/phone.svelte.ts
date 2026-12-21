@@ -166,7 +166,10 @@ export class Phone {
   #stats(): RemoteStats {
     const helper = this.#helper;
     const characters = helper.data?.index.snapshot.characters;
-    const s = stats(helper.streak, { roleOf: (id) => characters?.[id]?.role ?? null });
+    const s = stats(helper.streak, {
+      roleOf: (id) => characters?.[id]?.role ?? null,
+      older: helper.older,
+    });
     const remote = (c: CharacterStats): RemoteCharacter => ({
       name: characters?.[c.id]?.name ?? "Unknown",
       side: c.side,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatKeys, keysFromEvent, mayBlockAltGr, type KeyPress } from "../src/lib/keys.ts";
+import { formatKeys, keysFromEvent, type KeyPress } from "../src/lib/keys.ts";
 
 const press = (code: string, mods: Partial<KeyPress> = {}): KeyPress => ({
   code,
@@ -30,14 +30,5 @@ describe("hotkey names", () => {
   it("waits while only modifiers are down", () => {
     expect(keysFromEvent(press("ControlLeft", { ctrlKey: true }))).toBeNull();
     expect(keysFromEvent(press("AltRight", { ctrlKey: true, altKey: true }))).toBeNull();
-  });
-
-  it("flags Ctrl+Alt keys that type characters on AltGr keyboards", () => {
-    expect(mayBlockAltGr("control+alt+KeyQ")).toBe(true);
-    expect(mayBlockAltGr("control+alt+Digit7")).toBe(true);
-    expect(mayBlockAltGr("control+alt+BracketRight")).toBe(true);
-    expect(mayBlockAltGr("control+alt+Numpad1")).toBe(false);
-    expect(mayBlockAltGr("control+alt+F5")).toBe(false);
-    expect(mayBlockAltGr("shift+control+KeyQ")).toBe(false);
   });
 });

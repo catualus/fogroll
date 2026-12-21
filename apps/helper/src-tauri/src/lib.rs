@@ -21,7 +21,14 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 /// The files the web side may read and write, all in the app's data folder.
-const FILES: [&str; 5] = ["streak.json", "settings.json", "data-cache.json", "sync.json", "fates.json"];
+const FILES: [&str; 6] = [
+    "streak.json",
+    "history.json",
+    "settings.json",
+    "data-cache.json",
+    "sync.json",
+    "fates.json",
+];
 
 struct Shared {
     hotkeys: Mutex<hotkeys::Hotkeys>,
@@ -109,7 +116,72 @@ fn save_text(app: AppHandle, name: String, text: String) -> Result<(), String> {
         if name != "data-cache.json" && path.exists() {
             let _ = std::fs::copy(&path, backup_of(&path));
         }
+        if name == "streak.json" {
+            keep_daily(&path, &capture::local_time());
+        }
     })
+}
+
+/// How many days of streak copies are kept.
+const DAILY: usize = 14;
+
+/// Keeps the streak as it was before the first save of the day, in the "backups" folder beside
+/// it, dropping all but the newest few. `now` is a local_time. Best effort: a result is never
+/// lost over a copy that couldn't be made.
+fn keep_daily(streak: &Path, now: &str) {
+    let (Some(folder), Some(day)) = (streak.parent(), now.get(..10)) else { return };
+    let dir = folder.join("backups");
+    let copy = dir.join(format!("streak-{day}.json"));
+    if !streak.exists() || copy.exists() || std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    // Under another name until it's whole, as a copy cut short would stand for the whole day.
+    let half = dir.join("streak.tmp");
+    if std::fs::copy(streak, &half).and_then(|_| std::fs::rename(&half, &copy)).is_err() {
+        return;
+    }
+    for day in daily_copies(&dir).iter().skip(DAILY) {
+        let _ = std::fs::remove_file(dir.join(format!("streak-{day}.json")));
+    }
+}
+
+/// The days there's a copy of the streak from, newest first.
+fn daily_copies(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut days: Vec<String> = entries
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            let day = name.strip_prefix("streak-")?.strip_suffix(".json")?;
+            let dated = day.len() == 10
+                && day.bytes().enumerate().all(|(i, c)| match i {
+                    4 | 7 => c == b'-',
+                    _ => c.is_ascii_digit(),
+                });
+            dated.then(|| day.to_string())
+        })
+        .collect();
+    days.sort_unstable_by(|a, b| b.cmp(a));
+    days
+}
+
+#[derive(serde::Serialize)]
+struct DailyCopy {
+    /// The day it was made, as 2026-12-22; it holds the streak from before that day's first save.
+    day: String,
+    text: String,
+}
+
+/// The kept daily copies of the streak, newest first.
+#[tauri::command(async)]
+fn streak_copies(app: AppHandle) -> Result<Vec<DailyCopy>, String> {
+    let dir = data_file(&app, "streak.json")?.with_file_name("backups");
+    Ok(daily_copies(&dir)
+        .into_iter()
+        .filter_map(|day| {
+            let text = read_text(&dir.join(format!("streak-{day}.json"))).ok()??;
+            Some(DailyCopy { day, text })
+        })
+        .collect())
 }
 
 /// Where saved scoreboards go: the local (not roaming) data folder, as they're large and only
@@ -370,6 +442,13 @@ fn watch_game(app: AppHandle) {
             *last = now.clone();
             (changed, moved)
         };
+        // On the main thread, as every other change of the keys is, so none waits on another.
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let shared = handle.state::<Shared>();
+            let playing = shared.game.lock().unwrap().in_front;
+            shared.hotkeys.lock().unwrap().set_playing(&handle, playing);
+        });
         if moved {
             let placement = *shared.placement.lock().unwrap();
             let _ = overlay::place(&app, placement, &now);
@@ -488,7 +567,8 @@ pub fn run() {
         )
         .setup(move |app| {
             let handle = app.handle().clone();
-            let mut keys = hotkeys::Hotkeys::load(&handle);
+            let game = game::status();
+            let mut keys = hotkeys::Hotkeys::load(&handle, game.in_front);
             keys.register(&handle);
             let desktop = desktop::load(&handle);
             desktop::check_run_key(&desktop);
@@ -496,7 +576,7 @@ pub fn run() {
             app.manage(desktop::DesktopState(Mutex::new(desktop)));
             app.manage(Shared {
                 hotkeys: Mutex::new(keys),
-                game: Mutex::new(game::status()),
+                game: Mutex::new(game),
                 placement: Mutex::new(overlay::Placement::default()),
                 stream: stream::Stream::start(&handle),
             });
@@ -544,6 +624,7 @@ pub fn run() {
             load_backup,
             set_aside,
             save_text,
+            streak_copies,
             save_scoreboard,
             capture_capabilities,
             set_watching,
@@ -605,7 +686,32 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_scoreboard_name;
+    use super::{daily_copies, is_scoreboard_name, keep_daily};
+
+    #[test]
+    fn keeps_the_first_streak_of_each_day_for_two_weeks() {
+        let folder = std::env::temp_dir().join(format!("fogroll-daily-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (streak, copies) = (folder.join("streak.json"), folder.join("backups"));
+        // Nothing saved yet, nothing to copy.
+        keep_daily(&streak, "2026-11-30-200000-000");
+        assert!(daily_copies(&copies).is_empty());
+        for day in 1..=16 {
+            for save in ["first", "second"] {
+                std::fs::write(&streak, format!("{day} {save}")).unwrap();
+                keep_daily(&streak, &format!("2026-12-{day:02}-200000-000"));
+            }
+        }
+        // Files of other names are neither listed nor dropped.
+        std::fs::write(copies.join("streak-mine.json"), "").unwrap();
+        let days = daily_copies(&copies);
+        assert_eq!(days.len(), 14);
+        assert_eq!((days[0].as_str(), days[13].as_str()), ("2026-12-16", "2026-12-03"));
+        let newest = std::fs::read_to_string(copies.join("streak-2026-12-16.json")).unwrap();
+        assert_eq!(newest, "16 first");
+        assert!(copies.join("streak-mine.json").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn reads_only_its_own_pictures() {

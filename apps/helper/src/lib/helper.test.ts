@@ -2,7 +2,15 @@
  * The helper itself, with the Rust side stood in for: scoreboards drawn by the scoreboard
  * package's tests are "seen" by the watcher, and what's saved lands in `rust.files`.
  */
-import { PRESETS } from "@fogroll/streak";
+import {
+  initialState,
+  LOG_LIMIT,
+  PRESETS,
+  record,
+  serializeState,
+  setRules,
+} from "@fogroll/streak";
+import { parseHistory } from "@fogroll/streak/history";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { board, FOUR, ICONS } from "../../../../packages/scoreboard/test/boards.ts";
 import type { SeenScoreboard, WatchStatus } from "./bridge.ts";
@@ -11,6 +19,8 @@ type Picture = ReturnType<typeof board>;
 
 const rust = vi.hoisted(() => ({
   files: {} as Record<string, string | null>,
+  /** A file that can't be read, though it's there. */
+  locked: null as string | null,
   picture: null as { data: ArrayLike<number> } | null,
   seen: (_: unknown) => {},
   watch: (_: unknown) => {},
@@ -20,8 +30,12 @@ vi.mock("./bridge.ts", () => {
   const nothing = async () => {};
   const listen = async () => () => {};
   return {
-    loadText: async (name: string) => rust.files[name] ?? null,
+    loadText: async (name: string) => {
+      if (name === rust.locked) throw new Error("in use");
+      return rust.files[name] ?? null;
+    },
     loadBackup: async () => null,
+    streakCopies: async () => [],
     setAside: nothing,
     saveText: async (name: string, text: string) => {
       rust.files[name] = text;
@@ -99,6 +113,7 @@ function anotherMatch(picture: Picture): Picture {
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 22, 20, 0) });
   rust.files = {};
+  rust.locked = null;
   vi.stubGlobal(
     "ImageData",
     class {
@@ -189,6 +204,65 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     expect(helper.offer).toEqual({ kind: "rules" });
     helper.setRules(COMMUNITY);
     expect(helper.offer).toEqual({ kind: "unnamed", likely: false });
+  });
+});
+
+describe("matches past the streak log's limit", () => {
+  const saved = (name: string) => rust.files[name] ?? null;
+  /** A saved streak of `count` wins, a minute apart. */
+  function wins(count: number) {
+    let state = setRules(initialState(), COMMUNITY, 0);
+    for (let i = 1; i <= count; i++) state = record(state, { side: "killer", kills: 4 }, i)!;
+    return state;
+  }
+
+  it("are saved on their own, and still counted after a restart", async () => {
+    rust.files["streak.json"] = serializeState(wins(LOG_LIMIT));
+    const helper = await started();
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      helper.enter({ count: 0 });
+    }
+    await vi.advanceTimersByTimeAsync(5);
+    expect(helper.streak.log).toHaveLength(LOG_LIMIT);
+    expect(helper.summary).toMatchObject({ wins: LOG_LIMIT, losses: 3 });
+    expect(parseHistory(saved("history.json")).map((e) => e.at)).toEqual([1, 2, 3]);
+
+    const again = await started();
+    expect(again.older).toHaveLength(3);
+    expect(again.summary).toMatchObject({ wins: LOG_LIMIT, losses: 3 });
+  });
+
+  it("are never saved over when they couldn't be read", async () => {
+    rust.files["streak.json"] = serializeState(wins(LOG_LIMIT));
+    rust.files["history.json"] = "locked";
+    rust.locked = "history.json";
+    const helper = new Helper();
+    const starting = helper.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    await starting;
+    helper.setRole("killer");
+    expect(helper.announcement).toContain("older matches couldn't be read");
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    helper.enter({ count: 4 });
+    await vi.advanceTimersByTimeAsync(5);
+    // This session still counts it.
+    expect(helper.summary.wins).toBe(LOG_LIMIT + 1);
+    expect(saved("history.json")).toBe("locked");
+  });
+});
+
+describe("going back to a daily copy", () => {
+  it("puts that streak back, and can be undone", async () => {
+    const helper = await started();
+    const copy = helper.streak;
+    helper.enter({ count: 4 });
+    helper.restoreStreak(copy, "2026-12-22");
+    expect(helper.summary.current).toBe(0);
+    expect(helper.announcement).toMatch(/^The streak from the start of .+ is back\. Streak 0\.$/);
+    helper.undoFix();
+    expect(helper.summary.current).toBe(1);
+    expect(helper.fixedFrom).toBeNull();
   });
 });
 
