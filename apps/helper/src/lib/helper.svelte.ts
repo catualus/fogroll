@@ -181,6 +181,9 @@ function seenName(now = new Date()): string {
   return `seen-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
 }
 
+/** How long the overlay says what the scoreboard watcher saw (ms). */
+const SEEN_NOTICE = 10_000;
+
 /** How old a Steam read may get before starting the helper reads it again. */
 const STEAM_STALE = 6 * 60 * 60 * 1000;
 /** How often a running helper looks for new data and flags on the site (ms). */
@@ -497,15 +500,18 @@ export class Helper {
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   #notices = 0;
 
-  /** Shows `text` on the overlay for a few seconds: what a hotkey did, read without alt-tab. */
-  #flash(text: string) {
+  /**
+   * Shows `text` on the overlay for a few seconds (`ms`): what a hotkey did, read without
+   * alt-tab.
+   */
+  #flash(text: string, ms = 3000) {
     if (!text) return;
     clearTimeout(this.#noticeTimer);
     const id = ++this.#notices;
     this.notice = { text, id };
     this.#noticeTimer = setTimeout(() => {
       if (this.notice?.id === id) this.notice = null;
-    }, 3000);
+    }, ms);
   }
 
   async start() {
@@ -1306,7 +1312,16 @@ export class Helper {
       if (!board?.scoreboard) return;
       const offer = this.implied ? ` That's ${this.implied.label}: enter it on the Run page.` : "";
       this.announcement = `Scoreboard seen. ${describeFates(board.rows)}${offer}`;
-      this.#flash(this.implied ? `Scoreboard: ${this.implied.label}?` : "Scoreboard seen");
+      // Long enough to notice on the scoreboard, and saying what's left to do: it never counts.
+      const unnamed = board.rows.some((row) => row.marked && !row.read);
+      this.#flash(
+        this.implied
+          ? `Scoreboard: ${this.implied.label}? Enter it in the helper`
+          : unnamed
+            ? "Scoreboard seen: name its fates in the helper"
+            : "Scoreboard seen",
+        SEEN_NOTICE,
+      );
     } catch {
       // Gone before it was asked for (a newer one came, or watching was turned off): nothing to say.
     }
