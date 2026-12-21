@@ -61,6 +61,11 @@
     void helper.overlayShowing;
     helper.syncOverlayWindow();
   });
+  $effect(() => {
+    void helper.watching;
+    void helper.watch.keep;
+    helper.syncWatcher();
+  });
 
   // The live region empties, then takes the new text a moment later: a screen reader only
   // speaks a change, so this is what makes a repeated message ("Nothing to undo.") read again.

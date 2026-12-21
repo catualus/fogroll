@@ -2,10 +2,17 @@
   import type { Fate } from "@fogroll/scoreboard";
   import { onMount } from "svelte";
   import { counts, FATE_HINT, FATE_WORD, FATES, type ShownRow } from "../fates.svelte.ts";
+  import { captureCapabilities } from "../bridge.ts";
   import type { Helper } from "../helper.svelte.ts";
   import { formatKeys } from "../keys.ts";
 
   let { helper }: { helper: Helper } = $props();
+
+  /** Whether Windows lets the game be watched without its yellow border; null if unknown. */
+  const borderless = captureCapabilities().then(
+    (c) => c.borderless,
+    () => null,
+  );
 
   const fates = $derived(helper.fates);
   const board = $derived(fates.board);
@@ -119,7 +126,10 @@
           Save one while the scoreboard is showing.
         </p>
       {:else}
-        <p class="text-sm text-quiet">Saved {savedAt(board.name)}. Survivors from top to bottom.</p>
+        <p class="text-sm text-quiet">
+          {board.name.startsWith("seen-") ? "Seen" : "Saved"}
+          {savedAt(board.name)}. Survivors from top to bottom.
+        </p>
         <ol class="overflow-hidden rounded-xl border border-rule bg-raised/60">
           {#each board.rows as row (row.row)}
             {@const asking = row.marked && (!row.read || correcting.includes(row.row))}
@@ -174,33 +184,88 @@
       {/if}
     </section>
 
-    <section aria-labelledby="learned" class="space-y-3">
-      <h2 id="learned" class="font-display text-2xl font-semibold">Fates learned</h2>
-      <p class="text-sm text-quiet">
-        Kept on this PC as numbers, not pictures. Forget one if it's being read wrong.
-      </p>
-      <ul class="overflow-hidden rounded-xl border border-rule bg-raised/60">
-        {#each FATES as fate (fate)}
-          <li class="flex items-center gap-3 border-t border-rule/60 px-4 py-3 first:border-t-0">
-            <span class="min-w-0 flex-1">
-              <span class="block font-display text-lg font-medium">{FATE_WORD[fate]}</span>
-              <span class="block text-sm text-quiet">
-                {FATE_HINT[fate].charAt(0).toUpperCase() + FATE_HINT[fate].slice(1)}.
-                {learned[fate] === 0
-                  ? "Not seen yet."
-                  : learned[fate] === 1
-                    ? "Learned from 1 icon."
-                    : `Learned from ${learned[fate]} icons.`}
+    <div class="space-y-8">
+      <section aria-labelledby="watching" class="space-y-3">
+        <h2 id="watching" class="font-display text-2xl font-semibold">Watch for it</h2>
+        {#await borderless then can}
+          {#if can === false}
+            <p class="text-sm text-quiet">
+              Needs Windows 11. On this version, Windows would draw a yellow border around the game
+              the whole time the helper watches it.
+            </p>
+          {/if}
+          <div class="space-y-2 rounded-xl border border-rule bg-raised/60 px-4 py-3">
+            <label class="flex cursor-pointer items-baseline gap-2.5">
+              <input
+                type="checkbox"
+                class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                checked={helper.watch.on}
+                disabled={can === false}
+                aria-describedby="watch-hint"
+                onchange={(event) => helper.setWatch({ on: event.currentTarget.checked })}
+              />
+              <span>
+                <span class="font-display text-base">Look for the scoreboard by itself</span>
+                <span id="watch-hint" class="block text-sm text-quiet">
+                  While the game is open, the helper checks for the end scoreboard about once a
+                  second and offers its result on the Run page. It never enters one for you. It
+                  reads only the scoreboard's title, fates and scores, never the match itself.
+                </span>
               </span>
-            </span>
-            {#if learned[fate] > 0}
-              <button type="button" class={small} disabled={busy} onclick={() => forget(fate)}>
-                Forget
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </section>
+            </label>
+            <label class="flex cursor-pointer items-baseline gap-2.5">
+              <input
+                type="checkbox"
+                class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                checked={helper.watch.keep}
+                disabled={can === false || !helper.watch.on}
+                aria-describedby="keep-hint"
+                onchange={(event) => helper.setWatch({ keep: event.currentTarget.checked })}
+              />
+              <span>
+                <span class="font-display text-base">Keep a picture of each one</span>
+                <span id="keep-hint" class="block text-sm text-quiet">
+                  Off, nothing it sees is saved. On, the left of each scoreboard goes in the
+                  pictures folder's "seen" folder with every player's name blacked out. The newest
+                  10 stay.
+                </span>
+              </span>
+            </label>
+          </div>
+        {/await}
+        {#if helper.capturePaused}
+          <p class="text-sm text-stain-text">{helper.capturePaused}</p>
+        {/if}
+      </section>
+
+      <section aria-labelledby="learned" class="space-y-3">
+        <h2 id="learned" class="font-display text-2xl font-semibold">Fates learned</h2>
+        <p class="text-sm text-quiet">
+          Kept on this PC as numbers, not pictures. Forget one if it's being read wrong.
+        </p>
+        <ul class="overflow-hidden rounded-xl border border-rule bg-raised/60">
+          {#each FATES as fate (fate)}
+            <li class="flex items-center gap-3 border-t border-rule/60 px-4 py-3 first:border-t-0">
+              <span class="min-w-0 flex-1">
+                <span class="block font-display text-lg font-medium">{FATE_WORD[fate]}</span>
+                <span class="block text-sm text-quiet">
+                  {FATE_HINT[fate].charAt(0).toUpperCase() + FATE_HINT[fate].slice(1)}.
+                  {learned[fate] === 0
+                    ? "Not seen yet."
+                    : learned[fate] === 1
+                      ? "Learned from 1 icon."
+                      : `Learned from ${learned[fate]} icons.`}
+                </span>
+              </span>
+              {#if learned[fate] > 0}
+                <button type="button" class={small} disabled={busy} onclick={() => forget(fate)}>
+                  Forget
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    </div>
   </div>
 </div>

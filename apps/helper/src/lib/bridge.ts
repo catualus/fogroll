@@ -91,6 +91,25 @@ export const latestScoreboard = () => invoke<string | null>("latest_scoreboard")
 /** A saved scoreboard's PNG, by file name. */
 export const scoreboardPicture = (name: string) =>
   invoke<ArrayBuffer>("scoreboard_picture", { name });
+/**
+ * Turns the scoreboard watcher on or off; `keep` saves each scoreboard it sees, names hidden, in
+ * the scoreboards folder's "seen" folder.
+ */
+export const setWatching = (on: boolean, keep: boolean) =>
+  invoke<void>("set_watching", { on, keep });
+/** A scoreboard the watcher saw: its picture waits, by id, for watchedPicture. */
+export interface SeenScoreboard {
+  id: number;
+  /** The left of the game's picture, from its top left corner, at the game's full height. */
+  width: number;
+  height: number;
+  /** Which of the four survivors have a fate, top to bottom. */
+  marked: [boolean, boolean, boolean, boolean];
+}
+/** The picture of scoreboard `id`, RGBA; given once, and never saved. */
+export const watchedPicture = (id: number) => invoke<ArrayBuffer>("watched_picture", { id });
+export const onScoreboard = (handler: (seen: SeenScoreboard) => void): Promise<UnlistenFn> =>
+  listen<SeenScoreboard>("scoreboard", (event) => handler(event.payload));
 export const hotkeyStatus = () => invoke<HotkeyStatus[]>("hotkey_status");
 export const pauseHotkeys = () => invoke<void>("pause_hotkeys");
 export const resumeHotkeys = () => invoke<HotkeyStatus[]>("resume_hotkeys");

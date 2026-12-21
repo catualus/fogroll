@@ -1,0 +1,88 @@
+{
+  "about": "Written by packages/scoreboard/scripts/fixtures.ts. marked: which survivors have a fate, or null when it isn't the end scoreboard.",
+  "cases": [
+    {
+      "file": "four-fates.png",
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "three-fates.png",
+      "marked": [
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    {
+      "file": "no-fates.png",
+      "marked": null
+    },
+    {
+      "file": "no-title.png",
+      "marked": null
+    },
+    {
+      "file": "dark-title.png",
+      "marked": null
+    },
+    {
+      "file": "short-title.png",
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "red-around.png",
+      "marked": null
+    },
+    {
+      "file": "three-scores.png",
+      "marked": null
+    },
+    {
+      "file": "four-scores.png",
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "dimmed.png",
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "pillarbox.png",
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "letterbox.png",
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ]
+}

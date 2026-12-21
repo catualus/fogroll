@@ -4,6 +4,8 @@ pnpm-lock.yaml
 # Written by pnpm sync; deploys compare it byte for byte with a fresh build.
 data/lock.json
 packages/sync/test/fixtures/
+# Written by pnpm --filter @fogroll/scoreboard fixtures; the Rust check reads it too.
+packages/scoreboard/fixtures/
 PLAN.md
 apps/web/.svelte-kit/
 apps/web/build/

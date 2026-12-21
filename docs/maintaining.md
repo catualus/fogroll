@@ -134,14 +134,23 @@ darker, brighter, more compressed and with a shorter title, as in another game l
 `-- --write` saves the numbers alone to `packages/scoreboard/eval/metrics.json`: commit it with
 any change to the reader, so the diff shows what the change did.
 
+The helper's watcher checks for the scoreboard in Rust (`apps/helper/src-tauri/src/scoreboard.rs`),
+step for step as `packages/scoreboard/src/board.ts` does. Both are held to the same answers on
+boards drawn by `packages/scoreboard/test/boards.ts`: `pnpm --filter @fogroll/scoreboard fixtures`
+writes them as PNGs with `expected.json` to `packages/scoreboard/fixtures/`. After changing either
+check or the drawings, run it, then `cargo test` in `apps/helper/src-tauri`, and commit the
+fixtures; the package's tests fail while they're out of date. The watcher's desktop test draws a
+fixture in a hidden window and captures it: `cargo test -- --ignored captures`.
+
 ## Pausing scoreboard pictures
 
 Should Behaviour or an anti-cheat ever object to the helper taking pictures of the game, every
 helper can be stopped without a release: in `apps/web/helper-flags.json`, set `"capture": false`
 and `"note"` to a short reason for players (or `null`), then deploy the site. The flags ride in
 `/helper/latest.json`, which running helpers fetch at start and every 3 hours; a helper offline
-keeps the last word it had. The hotkey then shows the note instead of saving a picture, and
-entering results by hand works as ever. Set it back to `true` to undo.
+keeps the last word it had. The hotkey then shows the note instead of saving a picture, the
+scoreboard watcher stops, and entering results by hand works as ever. Set it back to `true` to
+undo.
 
 ## Making a release
 

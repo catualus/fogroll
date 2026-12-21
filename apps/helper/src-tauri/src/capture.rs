@@ -57,6 +57,23 @@ pub fn save_game_window(dir: &Path) -> Result<Saved, String> {
 /// How many pictures are kept: only the newest is read, and each is a few megabytes.
 const KEEP: usize = 30;
 
+/// How many of the watcher's pictures are kept, when the player asks for them.
+const KEEP_SEEN: usize = 10;
+
+/// Saves the left of a scoreboard the watcher saw (RGBA, laid out at scale `k`) into `dir`, every
+/// player's name blacked out first, keeping the newest few. Only when the player turns on
+/// keeping them; otherwise the watcher's pictures are never written anywhere.
+pub fn keep_seen(dir: &Path, width: u32, height: u32, rgba: &[u8], k: f64) -> Result<(), String> {
+    let mut hidden = rgba.to_vec();
+    crate::scoreboard::hide_names(&mut hidden, width, height, k);
+    let rgb = hidden.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("scoreboard-{}.png", local_time()));
+    write_png(&path, &Frame { width, height, rgb })?;
+    prune(dir, KEEP_SEEN);
+    Ok(())
+}
+
 /// Deletes all but the newest `keep` saved scoreboards in `dir`.
 fn prune(dir: &Path, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -160,7 +177,9 @@ pub fn client_crop(frame: Edges, client: Edges, width: u32, height: u32) -> (u32
 /// Where the window is drawn on screen (without its invisible resize margin, as the capture
 /// shows it) and where its client area is, both in real pixels.
 #[cfg(windows)]
-fn window_edges(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<(Edges, Edges)> {
+pub(crate) fn window_edges(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Option<(Edges, Edges)> {
     use windows_sys::Win32::Foundation::{POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
@@ -218,7 +237,6 @@ pub fn grab(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Frame, String>
         CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
     };
     use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
     /// What went wrong, for the player, with Windows' own words after it.
     fn fail(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -228,8 +246,7 @@ pub fn grab(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Frame, String>
     // SAFETY: plain COM and Direct3D calls on objects made here; the window is only named, by
     // its handle, for Windows to capture. Every object is released when it goes out of scope.
     unsafe {
-        // Already set up on this thread is fine too.
-        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+        runtime();
         let (device, context) = d3d_device().map_err(fail("No Direct3D device"))?;
         let dxgi: IDXGIDevice = device.cast().map_err(fail("No DXGI device"))?;
         let inspectable =
@@ -333,25 +350,48 @@ pub fn capabilities() -> Capabilities {
     Capabilities { borderless: border_can_go() }
 }
 
-/// Whether Windows lets the helper capture without the yellow border. Windows 11 allows it once
-/// asked, with no prompt; Windows 10 hasn't the call at all.
+/// Sets up the Windows Runtime on this thread, before any capture call, and keeps it up for the
+/// whole helper. Without that, once the last thread using it ends, Windows takes it down and
+/// unloads the capture's libraries while their own work is still queued, which crashes.
 #[cfg(windows)]
-fn border_can_go() -> bool {
+pub(crate) fn runtime() {
+    use std::sync::Once;
+    use windows::Win32::System::Com::CoIncrementMTAUsage;
+    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+    static KEPT: Once = Once::new();
+    // SAFETY: plain calls with no pointers; the usage is never given back, on purpose.
+    KEPT.call_once(|| {
+        let _ = unsafe { CoIncrementMTAUsage() };
+    });
+    // Already set up on this thread is fine.
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+}
+
+/// Whether Windows lets the helper capture without the yellow border. Windows 11 allows it once
+/// asked, with no prompt; Windows 10 hasn't the call at all. Asked once: the answer holds while
+/// the helper runs.
+#[cfg(windows)]
+pub(crate) fn border_can_go() -> bool {
+    use std::sync::OnceLock;
     use windows::Graphics::Capture::{GraphicsCaptureAccess, GraphicsCaptureAccessKind};
     use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
-    let asked = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless)
-        .and_then(|op| op.join());
-    matches!(asked, Ok(AppCapabilityAccessStatus::Allowed))
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    *ANSWER.get_or_init(|| {
+        runtime();
+        let kind = GraphicsCaptureAccessKind::Borderless;
+        let asked = GraphicsCaptureAccess::RequestAccessAsync(kind).and_then(|op| op.join());
+        matches!(asked, Ok(AppCapabilityAccessStatus::Allowed))
+    })
 }
 
 #[cfg(not(windows))]
-fn border_can_go() -> bool {
+pub(crate) fn border_can_go() -> bool {
     false
 }
 
 /// A Direct3D 11 device: the graphics card's, or Windows' own software one if there's none.
 #[cfg(windows)]
-unsafe fn d3d_device() -> windows::core::Result<(
+pub(crate) unsafe fn d3d_device() -> windows::core::Result<(
     windows::Win32::Graphics::Direct3D11::ID3D11Device,
     windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
 )> {

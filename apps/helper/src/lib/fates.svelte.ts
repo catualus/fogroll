@@ -114,6 +114,35 @@ export class Fates {
     }
   }
 
+  /**
+   * Reads a scoreboard the watcher saw: `rgba`, the left of the game's picture from its top
+   * left corner, at the game's full height. Kept in memory only, like the rows read from it.
+   */
+  async readPixels(
+    name: string,
+    width: number,
+    height: number,
+    rgba: Uint8Array,
+  ): Promise<Board | null> {
+    const read = ++this.#reads;
+    this.problem = null;
+    if (rgba.length !== width * height * 4) return null;
+    const data = new Uint8ClampedArray(rgba);
+    const bitmap = await createImageBitmap(new ImageData(data, width, height));
+    if (read !== this.#reads) {
+      bitmap.close();
+      return this.board;
+    }
+    this.#bitmap?.close();
+    this.#bitmap = bitmap;
+    this.#image = { width, height, data };
+    // The game's picture starts at the strip's corner; its width doesn't change the layout.
+    this.#area = { x: 0, y: 0, w: Math.round((height * 16) / 9), h: height };
+    this.board = { name, scoreboard: false, rows: [] };
+    this.#reread();
+    return this.board;
+  }
+
   /** Names survivor `row`'s icon on the last picture as `fate`, and reads the rows again. */
   async name(row: number, fate: Fate) {
     const shown = this.board?.rows.find((r) => r.row === row);

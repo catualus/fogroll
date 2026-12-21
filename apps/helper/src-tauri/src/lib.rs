@@ -7,8 +7,12 @@ mod desktop;
 mod game;
 mod hotkeys;
 mod overlay;
+mod scoreboard;
+#[cfg(windows)]
+mod session;
 mod steam;
 mod stream;
+mod watcher;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
@@ -139,6 +143,24 @@ async fn save_scoreboard(app: AppHandle) -> Result<capture::Saved, String> {
 #[tauri::command(async)]
 fn capture_capabilities() -> capture::Capabilities {
     capture::capabilities()
+}
+
+/// Turns the scoreboard watcher on or off (watcher.rs): the window asks for it when the player's
+/// setting is on and the site hasn't paused captures. `keep`: save each scoreboard seen, names
+/// hidden, in the scoreboards folder's "seen" folder.
+#[tauri::command]
+fn set_watching(on: bool, keep: bool) {
+    watcher::WATCH.set(on, keep);
+}
+
+/// The picture of the scoreboard the watcher last saw, `id` from its "scoreboard" event: the
+/// left of the game's picture, RGBA. Handed over once, and never saved.
+#[tauri::command]
+fn watched_picture(id: u32) -> Result<tauri::ipc::Response, String> {
+    watcher::WATCH
+        .take(id)
+        .map(tauri::ipc::Response::new)
+        .ok_or_else(|| "That scoreboard's picture is gone.".into())
 }
 
 /// The newest saved scoreboard's file name, or None when there isn't one yet.
@@ -458,6 +480,18 @@ pub fn run() {
                 }
             }
             desktop::tray(&handle)?;
+            let (tell, kept) = (handle.clone(), handle.clone());
+            watcher::start(
+                &watcher::WATCH,
+                move |seen| {
+                    let _ = tell.emit_to("main", "scoreboard", seen);
+                },
+                move |width, height, rgba, k| {
+                    if let Ok(dir) = scoreboards(&kept) {
+                        let _ = capture::keep_seen(&dir.join("seen"), width, height, rgba, k);
+                    }
+                },
+            );
             watch_game(handle);
             Ok(())
         })
@@ -468,6 +502,8 @@ pub fn run() {
             save_text,
             save_scoreboard,
             capture_capabilities,
+            set_watching,
+            watched_picture,
             latest_scoreboard,
             scoreboard_picture,
             open_scoreboards,

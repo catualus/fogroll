@@ -65,16 +65,20 @@ import {
   loadText,
   onGame,
   onHotkey,
+  onScoreboard,
   openScoreboards,
   placeOverlay,
   saveScoreboard,
   saveText,
   setOverlayVisible,
+  setWatching,
   steamAchievements,
+  watchedPicture,
   type Corner,
   type GameStatus,
   type HotkeyAction,
   type HotkeyStatus,
+  type SeenScoreboard,
 } from "./bridge.ts";
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import { readChecked, versioned, withRetries } from "./recover.ts";
@@ -113,6 +117,28 @@ interface SettingsV1 {
   welcomed?: boolean;
   /** Added with Steam achievements; missing until a profile is read. */
   steam?: SteamSaved;
+  /** Added with the scoreboard watcher; missing (off) until it's turned on. */
+  watch?: WatchSettings;
+}
+
+/** The scoreboard watcher (watcher.rs): off unless the player turns it on. */
+export interface WatchSettings {
+  /** Looks for the end scoreboard by itself, and offers the result it shows. */
+  on: boolean;
+  /** Keeps a picture of each scoreboard seen, names hidden: the newest 10. */
+  keep: boolean;
+}
+
+const WATCH_OFF: WatchSettings = { on: false, keep: false };
+
+function parseWatch(raw: string | null): WatchSettings {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<SettingsV1> | null;
+    const w = v?.version === 1 ? v.watch : undefined;
+    return { on: w?.on === true, keep: w?.keep === true };
+  } catch {
+    return WATCH_OFF;
+  }
 }
 
 /** The Steam profile whose achievements were read (steam-profile.ts), and what they said. */
@@ -143,6 +169,16 @@ function parseSteam(raw: string | null): SteamSaved | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A name for a scoreboard the watcher saw: never a file, but it carries the time as a saved
+ * picture's name does, which says whether its result is still to enter (boardTime).
+ */
+function seenName(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  return `seen-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
 }
 
 /** How old a Steam read may get before starting the helper reads it again. */
@@ -245,6 +281,8 @@ export class Helper {
   streak = $state.raw<StreakState>(initialState());
   overlay = $state.raw<OverlaySettings>(DEFAULT_OVERLAY);
   phoneSettings = $state.raw<PhoneSettings>({ enabled: false, secret: null });
+  /** The scoreboard watcher's settings: off until the player turns it on. */
+  watch = $state.raw<WatchSettings>(WATCH_OFF);
   /** The connection to paired phones, through the relay. */
   phone = new Phone(this);
   /**
@@ -507,6 +545,7 @@ export class Helper {
     this.phoneSettings = parsePhoneSettings(settings);
     this.prefs = parseSavedPrefs(settings);
     this.steam = parseSteam(settings);
+    this.watch = parseWatch(settings);
     // Someone updating with results already entered knows their way around.
     this.welcomed = parseWelcomed(settings) || this.streak.log.length > 0;
     if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
@@ -515,6 +554,7 @@ export class Helper {
     this.hotkeys = hotkeys;
     void this.fates.load().then((note) => this.tell(note));
     this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
+    this.#listeners.push(await onScoreboard((seen) => void this.#onSeen(seen)));
     if (this.#stopped) this.stop();
     await this.reloadData();
     // A helper left running for days still hears of new data and of a pause the site asks for.
@@ -798,6 +838,7 @@ export class Helper {
       prefs: serializePrefs(this.prefs),
       ...(this.welcomed ? { welcomed: true } : {}),
       ...(this.steam ? { steam: this.steam } : {}),
+      ...(this.watch.on || this.watch.keep ? { watch: this.watch } : {}),
     } satisfies SettingsV1);
     this.#settingsSaved = this.#settingsSaved
       .catch(() => {})
@@ -1237,6 +1278,37 @@ export class Helper {
       this.announcement = `Couldn't save the scoreboard. ${String(error)}`;
     } finally {
       this.#capturing = false;
+    }
+  }
+
+  /**
+   * Whether the scoreboard watcher runs: the player turned it on and the site hasn't paused
+   * captures. Main.svelte tells the Rust side (syncWatcher).
+   */
+  watching = $derived(this.loaded && this.watch.on && !this.capturePaused);
+
+  /** Tells the watcher whether to run and keep pictures, to match the settings. */
+  syncWatcher() {
+    void setWatching(this.watching, this.watching && this.watch.keep);
+  }
+
+  setWatch(patch: Partial<WatchSettings>) {
+    this.watch = { ...this.watch, ...patch };
+    this.#saveSettings();
+  }
+
+  /** A scoreboard the watcher saw: read its fates and offer its result, never entering it. */
+  async #onSeen(seen: SeenScoreboard) {
+    if (!this.watching) return;
+    try {
+      const rgba = new Uint8Array(await watchedPicture(seen.id));
+      const board = await this.fates.readPixels(seenName(), seen.width, seen.height, rgba);
+      if (!board?.scoreboard) return;
+      const offer = this.implied ? ` That's ${this.implied.label}: enter it on the Run page.` : "";
+      this.announcement = `Scoreboard seen. ${describeFates(board.rows)}${offer}`;
+      this.#flash(this.implied ? `Scoreboard: ${this.implied.label}?` : "Scoreboard seen");
+    } catch {
+      // Gone before it was asked for (a newer one came, or watching was turned off): nothing to say.
     }
   }
 
