@@ -1,0 +1,152 @@
+# Maintaining Fogroll
+
+How the game data is kept current, how the site deploys, and how the helper is built and
+released. The server itself is covered in [deploy/README.md](../deploy/README.md).
+
+## The game data
+
+`pnpm sync` fetches game data from [dbd.tricky.lol](https://dbd.tricky.lol/api/), validates it,
+turns it into Fogroll's own format and writes three files to `generated/`:
+
+| File            | What it is                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `snapshot.json` | Every character, perk, item, power, add-on, offering, map and DLC, in the format defined in [`packages/schema`](../packages/schema/src/index.ts) |
+| `manifest.json` | Game version, generation time and counts, for the app to show cheaply                                                                            |
+| `report.md`     | What changed since the last snapshot, plus errors and warnings to look at                                                                        |
+
+It is polite to the API: it asks for the version list first and stops there if nothing changed,
+sends one request at a time, and backs off when rate limited.
+
+It **fails closed**. If upstream data looks broken (a missing field, a character without three
+perks, a killer without a power, a collection that shrank by more than 5%), it writes the report
+but keeps the previous snapshot.
+
+| Command             | Use                                                              |
+| ------------------- | ---------------------------------------------------------------- |
+| `pnpm sync`         | Normal run; does nothing if upstream and overrides are unchanged |
+| `pnpm sync --force` | Rebuild even if nothing changed                                  |
+| `pnpm sync:offline` | Rebuild from the responses cached in `.cache/raw/` (no network)  |
+
+`generated/` and `.cache/` hold Behaviour's game data and are never committed. What is committed
+is `data/lock.json`, which `pnpm sync` also writes: the game version, counts, and a hash of the
+snapshot's content. It names the data without containing any, so a change to it is what a
+reviewer sees, and a deploy can check it shipped exactly that data.
+
+The website copies `generated/snapshot.json` into its build with a content hash in its name, and
+writes `helper/latest.json`, which tells installed helpers which file is current.
+
+## Icons
+
+`pnpm icons` (after `pnpm sync`) fetches perk, item, add-on, offering and power icons and
+character portraits from [deadbydaylight.wiki.gg](https://deadbydaylight.wiki.gg/) and converts
+them to small WebP files in `generated/icons/`, named by content hash.
+
+The wiki's `robots.txt` disallows its API to scripts, so the job reads seven ordinary article
+pages (Perks, Survivors, Killers, Items, Add-ons, Offerings, Powers) to learn the file names, then
+downloads one image at a time, and only files that are new or changed since the last run. Some
+add-ons share a name across killers (Mirror Shards, Begrimed Chains); for those the match also
+needs the power's name, so one killer never shows another's art. `pnpm icons:offline` rebuilds
+from the cached originals in `.cache/icons/`.
+
+Licensed characters (Michael Myers, Ghost Face, Leon, ...) get their portraits too, with a credit
+to their owners in the footer. They belong to other companies, so Behaviour's fan-content
+guidelines don't cover them. If a rights holder ever asks, set `SHOW_LICENSED_PORTRAITS` to
+`false` in `apps/web/scripts/prepare-data.ts` and they go back to a generic silhouette.
+
+## When a new chapter ships
+
+The daily sync opens a PR titled like "Data 10.4.0: +2 characters, +6 perks, 3 icons missing".
+Its description is the sync report, with a checklist; the warnings say what needs a hand. To fix
+something, check out the `sync/data` branch, change the overrides, run `pnpm sync`, and push the
+new `data/lock.json`. Merging deploys. All fixes go in
+[`packages/sync/overrides/`](../packages/sync/overrides):
+
+- **`licensing.json`**: add each new DLC to `licensedDlc` (third-party IP) or `originalDlc`
+  (Behaviour's own). Until then its characters are treated as licensed.
+- **`text.json`**: fill in perk numbers that upstream doesn't provide (shown as "?" until then).
+  Check them in-game or on the wiki; never guess.
+- **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
+  couldn't match, find the file on the wiki and add its exact file name under its id, in the
+  section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Missing
+  perk icons and portraits fail the run; the others are only listed.
+
+Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm sync`.
+
+## Automation
+
+| Workflow                                                  | When                                                                  | What it does                                                                                                                                                                                     |
+| --------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Check](../.github/workflows/check.yml)                   | Every push and PR                                                     | `pnpm check`, with no game data                                                                                                                                                                  |
+| [Helper (Rust)](../.github/workflows/helper-rust.yml)     | Pushes and PRs that change the helper's Rust code                     | Clippy and the Rust tests, on Windows                                                                                                                                                            |
+| [Data sync](../.github/workflows/sync.yml)                | Daily, 05:23 UTC                                                      | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                 |
+| [Deploy](../.github/workflows/deploy.yml)                 | Every push to `main`, and Tuesdays 15:20 and 18:30 UTC for the shrine | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons and the shrine, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
+| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag                                                     | Builds and publishes the helper's installers (below)                                                                                                                                             |
+
+The shrine API doesn't allow browsers to ask it directly, so the deploy fetches the Shrine of
+Secrets and bakes it into the site, and runs again each Tuesday after the shrine changes at
+15:00 UTC.
+
+## Share links
+
+The roller's address always holds the current loadout as readable ids, for example
+`?c=268435473&p=Play_With_Your_Food.Monstrous_Shrine.K31P02.K36P02&a=Addon_Kanobo_ChippedSaihai.Addon_Kanobo_WoodenOniMask&o=SmokingSplinter`.
+Survivor links add `i`, the item, or `i=none`. A challenge adds `x`, such as `x=themed.tracking` or
+`x=fewer.2`, and an empty perk slot stays empty (`p=A.B..`). Opening a link rolls with every slot
+locked to it, so anything the game has since removed is rolled fresh and the page says so. Links
+name ids, not a seed, so they keep working when the game data changes.
+
+## Building the helper
+
+The helper (`apps/helper`) is a Tauri app. Its settings and streak are kept in
+`%APPDATA%\dev.catualus.fogroll.helper`, and scoreboard pictures in
+`%LOCALAPPDATA%\dev.catualus.fogroll.helper\scoreboards`.
+
+```sh
+pnpm --filter @fogroll/web build && pnpm --filter @fogroll/web preview   # local data at :4173
+pnpm --filter @fogroll/helper dev     # the helper, reading the local site
+pnpm --filter @fogroll/helper build   # a release build and installer, reading fogroll.catualus.dev
+```
+
+**Fogroll Setup** (`apps/setup`) is what most people run: a small window with the night scene
+behind it, which carries the helper's installer inside and runs it silently. Build it after the
+helper, pointing it at the installer:
+
+```powershell
+$env:FOGROLL_INSTALLER = (Resolve-Path "apps/helper/src-tauri/target/release/bundle/nsis/Fogroll Helper_*_x64-setup.exe").Path
+pnpm --filter @fogroll/setup build    # apps/helper/src-tauri/target/release/fogroll-setup.exe
+pnpm --filter @fogroll/setup dev      # without the variable: the window only pretends to install
+```
+
+The icon is drawn by `node apps/helper/scripts/icon.ts`, a full drawing for large sizes and a
+bolder mark for 32 pixels and under, into `apps/helper/src-tauri/icons/`.
+
+To try phone control locally, run `pnpm --filter @fogroll/relay dev` beside the site's preview,
+which passes `/relay` to it.
+
+## Making a release
+
+1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` and
+   `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
+2. Once Check has passed on that commit, tag it and push the tag:
+   `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
+3. The Helper release workflow builds the installer, builds Fogroll Setup around it, signs the
+   installer for the updater, writes `latest.json` and publishes the release. Installed helpers
+   offer it on their next start. Keep this repository's releases for the helper only: the updater
+   reads the latest one.
+
+**The update key.** Updates are signed with a key made once:
+
+```powershell
+pnpm --filter @fogroll/helper exec tauri signer generate -w "$env:USERPROFILE\.tauri\fogroll-helper.key"
+```
+
+Its public half (`fogroll-helper.key.pub`) goes in `plugins.updater.pubkey` in `tauri.conf.json`.
+The private half and its password go in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the
+file's contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Back both up somewhere safe: a lost key
+means installed helpers can't be updated, and everyone would have to reinstall by hand.
+
+**Code signing** through [SignPath Foundation](https://signpath.org/) (free for open-source
+projects) is wired into the workflow but off. Once the project is approved, set the repository
+variable `SIGNPATH_ORGANIZATION_ID` and secret `SIGNPATH_API_TOKEN`, and name the SignPath project
+`fogroll` with a signing policy `release-signing`; the next release is then signed before the
+update signature is made.
