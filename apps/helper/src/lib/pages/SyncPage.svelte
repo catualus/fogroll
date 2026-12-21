@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { parseState, summarize, type StreakState } from "@fogroll/streak";
+  import { parseState, recentMatches, summarize, type StreakState } from "@fogroll/streak";
   import { tick } from "svelte";
   import type { Helper } from "../helper.svelte.ts";
 
@@ -52,8 +52,16 @@
       current: s.current,
       best: s.best,
       last: last ? ago(last) : null,
+      // The last few results, oldest first, so two copies with the same totals can be told apart.
+      recent: recentMatches(state, 5)
+        .reverse()
+        .map((m) => LETTER[m.result])
+        .join(" "),
+      mode: MODE_NAME[state.mode],
     };
   }
+  const LETTER = { win: "W", loss: "L", draw: "D", void: "V" } as const;
+  const MODE_NAME = { classic: "Classic", randomizer: "Randomizer", ironman: "Ironman" } as const;
 
   const conflict = $derived(sync.conflicts.find((c) => c.name === "streak") ?? null);
   const sides = $derived(
@@ -64,6 +72,13 @@
           saved: ago(conflict.remote.at),
         }
       : null,
+  );
+  /** True when both copies hold the same results, and differ only in settings. */
+  const sameResults = $derived(
+    sides !== null &&
+      sides.here.matches === sides.there.matches &&
+      sides.here.recent === sides.there.recent &&
+      sides.here.best === sides.there.best,
   );
 
   async function start() {
@@ -145,6 +160,12 @@
         Your streak changed on this PC and on another device since they last synced. Choose one; the
         other is replaced everywhere.
       </p>
+      {#if sameResults}
+        <p class="mt-2 text-sm text-quiet">
+          Both hold the same results. They differ only in settings, such as the mode, win rules or
+          the loadout being played, so either is safe to keep.
+        </p>
+      {/if}
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         {#each [{ key: "local", title: "This PC", side: sides.here, note: null }, { key: "remote", title: "Synced copy", side: sides.there, note: `Saved ${sides.saved}` }] as const as option (option.key)}
           <div class="flex flex-col rounded-md border border-rule bg-sunk/60 p-4">
@@ -158,6 +179,10 @@
               <dd class="tabular-nums">{option.side.best}</dd>
               <dt class="text-quiet">Last match</dt>
               <dd>{option.side.last ?? "None yet"}</dd>
+              <dt class="text-quiet">Last results</dt>
+              <dd class="font-display tracking-wide">{option.side.recent || "None yet"}</dd>
+              <dt class="text-quiet">Mode</dt>
+              <dd>{option.side.mode}</dd>
             </dl>
             <p class="mt-2 mb-3 min-h-4 text-xs text-quiet">{option.note ?? ""}</p>
             <button

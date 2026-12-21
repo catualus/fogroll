@@ -192,7 +192,15 @@
         Gates opened on last result
       </button>
     {/if}
-    <button type="button" class={quiet} onclick={() => helper.voidMatch()}>Void last</button>
+    <!-- Records this match as one that doesn't count; it doesn't change the last result. -->
+    <button
+      type="button"
+      class={quiet}
+      title="A disconnect or crash: counts as neither a win nor a loss"
+      onclick={() => helper.voidMatch()}
+    >
+      Void this match<span class="sr-only">: it counts as neither a win nor a loss</span>
+    </button>
     <button type="button" class={quiet} onclick={() => helper.undo()}>Undo</button>
     <button
       type="button"

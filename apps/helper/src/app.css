@@ -4,6 +4,9 @@
 
 /* Only the helper's own parts are below: its two windows, and the overlay's card. */
 
+/* A window too short for the rail at full size (it needs about 760px): the rail tightens up. */
+@custom-variant short (@media (max-height: 760px));
+
 @layer base {
   /* A visually hidden input (sr-only: position absolute) stays inside the label drawn for it, so
      focusing it never sends the page scrolling somewhere else. */

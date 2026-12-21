@@ -9,13 +9,22 @@
   let update = $state.raw<Update | null>(null);
   let stage = $state<"offered" | "installing" | "failed">("offered");
 
+  /** How often to look again: the helper can stay in the tray for days. */
+  const EVERY = 6 * 60 * 60 * 1000;
+
   onMount(() => {
     // Dev builds have no release to compare with.
     if (import.meta.env.DEV) return;
-    // Offline, or GitHub unreachable: say nothing, and look again next start.
-    check()
-      .then((found) => (update = found))
-      .catch(() => {});
+    const look = () => {
+      if (update) return;
+      // Offline, or GitHub unreachable: say nothing, and look again later.
+      check()
+        .then((found) => (update = found))
+        .catch(() => {});
+    };
+    look();
+    const timer = setInterval(look, EVERY);
+    return () => clearInterval(timer);
   });
 
   async function install() {

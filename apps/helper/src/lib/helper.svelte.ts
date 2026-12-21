@@ -871,12 +871,28 @@ export class Helper {
           : "Pick win rules first to enter kills or escapes; until then, press Win or Loss.";
       return;
     }
+    if (this.#tooSoon()) return;
     const next = record(this.streak, details, Date.now());
     if (!next) return;
     this.#afterResult(next);
   }
 
+  /** When the last result was entered; cleared by Undo, so a quick correction still goes in. */
+  #enteredAt = 0;
+
+  /**
+   * True for a second result within a moment of the first: a double click, or a hotkey held or
+   * pressed twice. No two matches end that close together.
+   */
+  #tooSoon(): boolean {
+    const now = Date.now();
+    if (now - this.#enteredAt < 1500) return true;
+    this.#enteredAt = now;
+    return false;
+  }
+
   voidMatch() {
+    if (this.#tooSoon()) return;
     this.#afterResult(voidMatch(this.streak, this.side, Date.now()));
   }
 
@@ -1007,6 +1023,7 @@ export class Helper {
       this.announcement = "Nothing to undo.";
       return;
     }
+    this.#enteredAt = 0;
     let next = result.state;
     // In modes that roll after each result, taking one back brings back the loadout it was
     // played with.

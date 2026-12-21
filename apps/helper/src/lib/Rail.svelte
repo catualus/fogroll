@@ -74,8 +74,10 @@
 <!--
   The app's spine, as in other game companions: one page per job, the game's state at its foot.
 -->
-<div class="flex h-full w-[76px] flex-col items-center border-r border-rule bg-sunk py-3">
-  <svg viewBox="0 0 32 32" class="size-9" aria-hidden="true">
+<div
+  class="flex h-full w-[76px] flex-col items-center overflow-x-hidden overflow-y-auto border-r border-rule bg-sunk py-3 [scrollbar-width:none] short:py-2"
+>
+  <svg viewBox="0 0 32 32" class="size-9 shrink-0 short:size-7" aria-hidden="true">
     <path
       d="M16 3.5 28.5 16 16 28.5 3.5 16Z"
       fill="var(--tile)"
@@ -95,8 +97,8 @@
     />
   </svg>
 
-  <nav aria-label="Helper" class="mt-5 w-full">
-    <ul class="flex flex-col gap-1">
+  <nav aria-label="Helper" class="mt-5 w-full short:mt-3">
+    <ul class="flex flex-col gap-1 short:gap-0.5">
       {#each PAGES as item (item.id)}
         {@const current = page === item.id}
         <li class="relative px-2">
@@ -108,14 +110,14 @@
             type="button"
             aria-current={current ? "page" : undefined}
             class={[
-              "flex w-full flex-col items-center gap-1 rounded-md py-2 font-display text-[0.8rem] leading-none font-medium tracking-wide transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96]",
+              "flex w-full flex-col items-center gap-1 rounded-md py-2 short:py-1.5 font-display text-[0.8rem] leading-none font-medium tracking-wide transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96]",
               current ? "bg-lifted text-ink" : "text-quiet hover:bg-raised hover:text-ink",
             ]}
             onclick={() => onpage(item.id)}
           >
             <svg
               viewBox="0 0 24 24"
-              class={["size-6", current && "text-accent"]}
+              class={["size-6 short:size-5", current && "text-accent"]}
               fill="none"
               stroke="currentColor"
               stroke-width="1.7"
@@ -132,17 +134,17 @@
     </ul>
   </nav>
 
-  <div class="mt-auto flex w-full flex-col items-center gap-3 px-2">
+  <div class="mt-auto flex w-full flex-col items-center gap-3 px-2 pt-3 short:gap-2">
     <button
       type="button"
       aria-pressed={motion.on}
       title={motion.on ? "Fog and animation are on" : "Fog and animation are off"}
-      class="flex w-full flex-col items-center gap-1 rounded-md py-2 font-display text-[0.8rem] leading-none font-medium tracking-wide text-quiet transition-[color,background-color] duration-150 ease-out hover:bg-raised hover:text-ink"
+      class="flex w-full flex-col items-center gap-1 rounded-md py-2 short:py-1.5 font-display text-[0.8rem] leading-none font-medium tracking-wide text-quiet transition-[color,background-color] duration-150 ease-out hover:bg-raised hover:text-ink"
       onclick={() => motion.toggle()}
     >
       <svg
         viewBox="0 0 24 24"
-        class="size-6"
+        class="size-6 short:size-5"
         fill="none"
         stroke="currentColor"
         stroke-width="1.7"
