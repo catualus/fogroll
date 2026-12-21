@@ -11,8 +11,9 @@ describe("rarityOf", () => {
   });
 
   it("goes by hue, so a darker or lighter tile reads the same", () => {
+    // Common's brown is dark to begin with; much darker than half, it's grey and reads nothing.
     for (const rarity of rarities) {
-      for (const light of [0.35, 0.6, 1.2]) {
+      for (const light of [0.5, 0.75, 1.5]) {
         const c = TILE_COLOURS[rarity].map((v) => Math.min(255, Math.round(v * light)));
         expect(rarityOf(c as [number, number, number])?.rarity).toBe(rarity);
       }
@@ -26,8 +27,15 @@ describe("rarityOf", () => {
 
   it("is sure of a rarity's own colour and less so between two", () => {
     expect(rarityOf(TILE_COLOURS.rare)!.sure).toBeGreaterThan(0.9);
-    const between = TILE_COLOURS.common.map((v, i) => (v + TILE_COLOURS.uncommon[i]!) / 2);
+    // Blue and purple sit next to each other, so halfway is a toss-up.
+    const between = TILE_COLOURS.rare.map((v, i) => (v + TILE_COLOURS.veryrare[i]!) / 2);
     expect(rarityOf(between as [number, number, number])!.sure).toBeLessThan(0.5);
+  });
+
+  it("reads the game's tiles since patch 8.7.0, measured with the default icons", () => {
+    expect(rarityOf([82, 46, 36])?.rarity).toBe("common");
+    expect(rarityOf([43, 114, 42])?.rarity).toBe("uncommon");
+    expect(rarityOf([116, 44, 138])?.rarity).toBe("veryrare");
   });
 
   it("takes measured colours in place of the defaults", () => {

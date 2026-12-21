@@ -12,14 +12,17 @@ import type { Match } from "./match.ts";
 export type Rarity = "common" | "uncommon" | "rare" | "veryrare" | "visceral";
 
 /**
- * Each rarity's tile colour, as sRGB 0–255. These are the site's own tile colours, a starting
- * point until they're measured from real scoreboards; pass measured ones to `rarityOf`.
+ * Each rarity's tile colour, as sRGB 0–255, in the game's colours since patch 8.7.0: common
+ * brown, uncommon green, rare blue, very rare purple, visceral pink (before it, uncommon was
+ * yellow and rare green). Common, uncommon and very rare are measured from a 1440p scoreboard
+ * with the default icons (PLAN.md §8.8); rare and visceral are estimates until one shows them.
+ * Icon packs draw their own tiles, so pass measured ones to `rarityOf` when they're known.
  */
 export const TILE_COLOURS: Readonly<Record<Rarity, readonly [number, number, number]>> = {
-  common: [138, 90, 46],
-  uncommon: [184, 154, 36],
-  rare: [47, 138, 60],
-  veryrare: [125, 63, 184],
+  common: [82, 46, 36],
+  uncommon: [43, 114, 42],
+  rare: [40, 90, 170],
+  veryrare: [116, 44, 138],
   visceral: [194, 31, 79],
 };
 
