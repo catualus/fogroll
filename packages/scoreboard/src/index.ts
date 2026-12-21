@@ -9,3 +9,4 @@ export {
   type Template,
 } from "./match.ts";
 export { byRarity, rarityOf, TILE_COLOURS, type Rarity, type RarityRead } from "./rarity.ts";
+export { filled, FILLED, type FilledOptions } from "./slot.ts";

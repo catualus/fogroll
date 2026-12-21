@@ -4,7 +4,7 @@
  * saved (kept in .cache/, never committed).
  *
  *   node packages/scoreboard/scripts/try.ts <image> --kind perks [--role killer|survivor]
- *     --box x,y,size [--box ...] [--crops <dir>]
+ *     --box x,y,size [--box ...] [--crops <dir>] [--score 0.55] [--lead 0.15]
  *
  * A box is the icon's square, its top-left corner and side in the screenshot's pixels: for a
  * perk, the square around its diamond (the diamond's corners touch its edges, a little inside).
@@ -15,6 +15,7 @@ import { parseArgs } from "node:util";
 import sharp from "sharp";
 import {
   byRarity,
+  filled,
   identify,
   rarityOf,
   template,
@@ -32,6 +33,9 @@ const { values: args, positionals } = parseArgs({
     role: { type: "string" },
     box: { type: "string", multiple: true, default: [] },
     crops: { type: "string" },
+    // The least score and lead a slot needs to count as filled; src/slot.ts has the defaults.
+    score: { type: "string" },
+    lead: { type: "string" },
   },
 });
 const kind = args.kind as Kind;
@@ -80,19 +84,19 @@ for (const [n, spec] of args.box.entries()) {
   const ms = performance.now() - t0;
   const best = found[0];
   const tile = best ? rarityOf(best.tile) : null;
-  // Whatever comes closest is named even in an empty slot, so a match counts only when it's
-  // strong and well ahead of the next. On the first real scoreboard, icons scored 0.65 or more
-  // and led by 0.20 or more; empty slots scored 0.46 at most and led by 0.10 at most. The tile
-  // colour can't settle it: icon packs change tiles, and the scoreboard's empty slots sit on a
-  // blue panel. A grey tile still means empty (the HUD in a cutscene, say).
-  const lead = found.length > 1 ? found[0]!.score - found[1]!.score : 1;
-  const weak = !best || best.score < 0.55 || lead < 0.15;
+  // Whatever comes closest is named even in an empty slot (see src/slot.ts). A grey tile means
+  // empty too: the HUD in a cutscene, say.
+  const there = filled(found, {
+    drawingOf: (id) => index[kind][id],
+    ...(args.score && { score: Number(args.score) }),
+    ...(args.lead && { lead: Number(args.lead) }),
+  });
   const said = !answer
     ? "nothing"
     : !tile
       ? `nothing (grey tile; closest ${name(answer.id)})`
-      : weak
-        ? `nothing (weak: ${best?.score.toFixed(2)}, lead ${lead.toFixed(2)}; closest ${name(answer.id)})`
+      : !there
+        ? `nothing (weak: ${best?.score.toFixed(2)}; closest ${name(answer.id)})`
         : name(answer.id);
   console.log(
     `\nbox ${n + 1} (${spec}): ${said}  [${ms.toFixed(0)} ms, tile ${best?.tile.map(Math.round).join(",")} reads ${tile?.rarity ?? "grey"}]`,
