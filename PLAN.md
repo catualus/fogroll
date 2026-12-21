@@ -359,12 +359,13 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
     - a screaming skull with a spike: sacrificed;
     - a plain skull: killed (mori or bled out). The wiki notes that a killed survivor shows a different skull from a sacrificed one.
 
-    The killer's row has the killer's emblem there instead. A fate is steady once the screen settles: two frames six seconds apart match. The wiki's articles don't show these icons (only one possible file, `IconHelp_BleedOutDeath.png`, and that unconfirmed), so a fate reader can't ship reference art the way the perk matcher does. It needs another source: learned from the player's own scoreboards, kept on their PC, or drawn as our own shapes and checked against real ones.
+    The killer's row has the killer's emblem there instead. A fate is steady once the screen settles: two frames six seconds apart match. The wiki's articles don't show these icons (only one possible file, `IconHelp_BleedOutDeath.png`, and that unconfirmed), so a fate reader can't ship reference art the way the perk matcher does.
+  - **Fate reader (built December 2026).** `readFate` (src/fate.ts) learns each fate from the player's own scoreboards: they name a fate once, and the helper keeps that sample (576 numbers, no picture) on their PC. A sample keeps only how white each pixel is (its darkest channel), on a 24 × 24 grid scaled to zero mean and unit length, so the row's colour (slate blue, the killer's red, the fog) drops out; samples compare by correlation, searched up to 12% of the box either way. A fate counts at a score of 0.6 or more and a lead of 0.15 on any other fate; anything else comes back unread, which is when to ask. Tried with `scripts/fates.ts`, learning from one match and reading the other, in both directions: 36 of 36 right. Real fates scored 0.92–1.00 and led by 0.25 or more; the killer's emblem and patches with no icon scored 0.50 at most and led by 0.09 at most. It still reads right with the box 6 px off, and at 1080p from samples learned at 1440p. Which skull is which is still to be confirmed: the skull with a spike is taken as sacrificed and the plain one as killed. The disconnect icon hasn't been seen yet, and reading it needs a scoreboard that shows one.
 - **Still to do:**
   - the layout at 1080p and other aspect ratios (1440p is measured), and a survivor's own filled row;
   - measure rare (blue) and visceral (pink) tiles, the two still estimated;
   - check the empty-slot rule on more scoreboards;
-  - a source for the fate icons (escaped, sacrificed, killed, disconnected), then a fate reader; and the killer portrait;
+  - in the helper: ask the player to name a fate it can't read yet, and keep the samples; see a disconnect's icon; and the killer portrait;
   - recognise the scoreboard and propose the result.
 
 ### 8.9 Reading hooks from the HUD (decided December 2026, not built)
