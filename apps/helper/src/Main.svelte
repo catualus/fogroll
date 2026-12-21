@@ -159,9 +159,24 @@
     >
       <div class="mx-auto max-w-6xl px-8 py-7">
         {#if startError}
-          <p class="mb-5 rounded-md border-l-4 border-stain bg-raised px-4 py-3">
-            The helper couldn't start: {startError}
-          </p>
+          <div
+            class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-stain bg-raised px-4 py-3"
+            role="alert"
+          >
+            <p class="min-w-0 flex-1">
+              The helper couldn't start: {startError}
+              {#if !helper.loaded}
+                Your saved streak is untouched: nothing is saved until it can be read.
+              {/if}
+            </p>
+            <button
+              type="button"
+              class="rounded-md border border-rule px-3 py-1.5 text-sm text-ink hover:border-quiet"
+              onclick={() => location.reload()}
+            >
+              Try again
+            </button>
+          </div>
         {/if}
         {#if helper.game.fullscreenMode === 0}
           <p class="mb-5 rounded-md border-l-4 border-accent bg-raised px-4 py-3">
@@ -200,7 +215,9 @@
           </div>
         {/if}
 
-        {#if page === "run"}
+        {#if startError && !helper.loaded}
+          <!-- The pages would show an empty streak and take results that can't be saved. -->
+        {:else if page === "run"}
           <RunPage {helper} ongo={(next) => void go(next)} />
         {:else if page === "streak"}
           <StreakPage {helper} />

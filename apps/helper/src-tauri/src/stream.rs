@@ -318,11 +318,8 @@ fn load<R: Runtime>(app: &AppHandle<R>) -> Option<Saved> {
 
 fn store<R: Runtime>(app: &AppHandle<R>, saved: &Saved) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let text = serde_json::to_string(saved).map_err(|e| e.to_string())?;
-    let temp = dir.join("stream.json.tmp");
-    std::fs::write(&temp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(temp, dir.join(FILE)).map_err(|e| e.to_string())
+    crate::write_atomic(&dir.join(FILE), &text, || {})
 }
 
 /// 128 random bits, as 32 hex digits.

@@ -47,6 +47,29 @@ fn backup_of(path: &Path) -> PathBuf {
     path.with_extension("json.bak")
 }
 
+/// Writes a file in one step: written beside and flushed to the disk, then renamed over, so a
+/// crash or power cut leaves the old file or the new one, never half of one. `before` runs just
+/// before the rename, while the old file is still in place.
+pub(crate) fn write_atomic(
+    path: &Path,
+    text: &str,
+    before: impl FnOnce(),
+) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let temp = path.with_file_name(name);
+    let mut file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
+    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    drop(file);
+    before();
+    std::fs::rename(&temp, path).map_err(|e| e.to_string())
+}
+
 // The file commands are async so disk waits never hold up the thread that runs the hotkeys and
 // the windows. The web side (bridge.ts) sends one file's saves one after another.
 
@@ -72,26 +95,16 @@ fn set_aside(app: AppHandle, name: String) -> Result<(), String> {
     std::fs::rename(&path, aside).map_err(|e| e.to_string())
 }
 
-/// Saves a file in one step: written beside and flushed to the disk, then renamed over, so a
-/// crash or power cut leaves the old file or the new one, never half of one. The old one is
-/// kept as a backup first.
+/// Saves a file in one step (write_atomic). The old one is kept as a backup first.
 #[tauri::command(async)]
 fn save_text(app: AppHandle, name: String, text: String) -> Result<(), String> {
-    use std::io::Write;
     let path = data_file(&app, &name)?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let temp = path.with_extension("json.tmp");
-    let mut file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
-    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    drop(file);
-    // The game data is only a cache, downloaded again if lost.
-    if name != "data-cache.json" && path.exists() {
-        let _ = std::fs::copy(&path, backup_of(&path));
-    }
-    std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+    write_atomic(&path, &text, || {
+        // The game data is only a cache, downloaded again if lost.
+        if name != "data-cache.json" && path.exists() {
+            let _ = std::fs::copy(&path, backup_of(&path));
+        }
+    })
 }
 
 /// Where saved scoreboards go: the local (not roaming) data folder, as they're large and only
@@ -260,6 +273,16 @@ fn stream_new_token(
 #[tauri::command]
 fn desktop_status(app: AppHandle) -> desktop::DesktopStatus {
     desktop::status(&app)
+}
+
+/// Saves what only the Rust side keeps (the window's place) before an update installs: the
+/// installer ends the helper at once, without the usual exit.
+#[tauri::command(async)]
+fn prepare_update(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        desktop::remember(&window);
+    }
+    desktop::save(&app);
 }
 
 #[tauri::command]
@@ -446,6 +469,7 @@ pub fn run() {
             stream_view,
             stream_new_token,
             desktop_status,
+            prepare_update,
             set_close_to_tray,
             set_start_with_windows
         ])
@@ -453,6 +477,11 @@ pub fn run() {
         .expect("couldn't start the Fogroll helper");
 
     app.run(|app, event| {
+        // However the helper ends (Quit, Windows signing out), the window's place is kept.
+        if let RunEvent::Exit = event {
+            desktop::save(app);
+            return;
+        }
         let RunEvent::WindowEvent { label, event, .. } = event else { return };
         if label != "main" {
             return;
@@ -470,7 +499,7 @@ pub fn run() {
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                 if let Some(window) = app.get_webview_window("main") {
-                    desktop::remember(&window);
+                    desktop::moved(&window);
                 }
             }
             _ => {}

@@ -56,6 +56,13 @@ export function saveText(name: HelperFile, text: string): Promise<void> {
   saving.set(name, done);
   return done;
 }
+/** Waits for every save asked for so far to land (or fail). */
+export async function flushSaves(): Promise<void> {
+  await Promise.allSettled([...saving.values()]);
+}
+
+/** Saves what the Rust side keeps (the window's place) before an update ends the helper. */
+export const prepareUpdate = () => invoke<void>("prepare_update");
 export const gameStatus = () => invoke<GameStatus>("game_status");
 
 /** A picture of the game's window, saved for the scoreboard reader to learn from. */

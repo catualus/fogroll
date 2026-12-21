@@ -1,16 +1,19 @@
 name: Helper (Rust)
 
-# The helper's Rust side: clippy and its tests, on Windows (it calls the Windows API). Only runs
-# when that code changes, as a Windows runner is slower than the main check.
+# The helper's Rust side: clippy and its tests, on Windows (it calls the Windows API), and clippy
+# on Fogroll Setup's. Only runs when that code changes, as a Windows runner is slower than the
+# main check.
 on:
   push:
     branches: [main]
     paths:
       - "apps/helper/src-tauri/**"
+      - "apps/setup/src-tauri/**"
       - ".github/workflows/helper-rust.yml"
   pull_request:
     paths:
       - "apps/helper/src-tauri/**"
+      - "apps/setup/src-tauri/**"
       - ".github/workflows/helper-rust.yml"
 
 permissions:
@@ -41,9 +44,17 @@ jobs:
       # The app embeds its built pages; the tests don't use them, so a stand-in page will do.
       - name: Stand in for the built pages
         run: |
-          New-Item -ItemType Directory -Force ../dist | Out-Null
-          Set-Content ../dist/index.html '<!doctype html><title>Fogroll Helper</title>'
+          foreach ($dist in '../dist', '../../setup/dist') {
+            New-Item -ItemType Directory -Force $dist | Out-Null
+            Set-Content "$dist/index.html" '<!doctype html><title>Fogroll</title>'
+          }
 
       - run: cargo clippy --tests --locked -- -D warnings
 
       - run: cargo test --locked
+
+      # Fogroll Setup builds beside the helper (its .cargo/config.toml), so this reuses the
+      # crates above. Without FOGROLL_INSTALLER it builds with an empty installer inside.
+      - name: Clippy on Fogroll Setup
+        working-directory: apps/setup/src-tauri
+        run: cargo clippy --locked -- -D warnings

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decide,
   deriveSyncKeys,
+  forgetSection,
   newSyncCode,
   openDoc,
   parseSyncCode,
@@ -101,6 +102,20 @@ describe("deciding a section", () => {
     expect(decide(here("b"), "a", "a")).toBe("send");
     // Emptied on purpose since they last met: that is a change to send, not a fresh device.
     expect(decide(here("empty", true), "a", "a")).toBe("send");
+  });
+
+  it("takes the copy back over a streak lost to a damaged file, once its meeting is forgotten", () => {
+    const raw = JSON.stringify({
+      code: "K7Q2-M9XD-4PH1-R8WT-2CV0",
+      rev: 3,
+      base: { streak: "a", settings: "s" },
+    });
+    const saved = parseSyncSaved(forgetSection(raw, "streak"));
+    expect(saved).toEqual({ code: "K7Q2-M9XD-4PH1-R8WT-2CV0", rev: 3, base: { settings: "s" } });
+    expect(decide(here("empty", true), "a", saved?.base.streak ?? null)).toBe("take");
+    // Anything that isn't a saved sync is left as it was.
+    expect(forgetSection("", "streak")).toBe("");
+    expect(forgetSection(null, "streak")).toBeNull();
   });
 
   it("calls it a conflict when both changed, or a device with data meets a copy for the first time", () => {

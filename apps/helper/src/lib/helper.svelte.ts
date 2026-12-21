@@ -62,9 +62,7 @@ import {
   resetHotkeys,
   resumeHotkeys,
   setHotkey,
-  loadBackup,
   loadText,
-  setAside,
   onGame,
   onHotkey,
   openScoreboards,
@@ -78,6 +76,7 @@ import {
   type HotkeyStatus,
 } from "./bridge.ts";
 import { isSecret, type RemotePad } from "@fogroll/remote";
+import { readChecked, versioned, withRetries } from "./recover.ts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { boardTime, describeFates, Fates, impliedCount, type Implied } from "./fates.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
@@ -116,16 +115,6 @@ function parseWelcomed(raw: string | null): boolean {
   try {
     const v = JSON.parse(raw ?? "null") as Partial<SettingsV1> | null;
     return v?.version === 1 && v.welcomed === true;
-  } catch {
-    return false;
-  }
-}
-
-/** Whether saved streak text is one this helper wrote: JSON with a version it knows. */
-function readable(text: string): boolean {
-  try {
-    const value = JSON.parse(text) as { version?: unknown } | null;
-    return value?.version === 1 || value?.version === 2;
   } catch {
     return false;
   }
@@ -448,18 +437,29 @@ export class Helper {
         this.game = status;
       }),
     );
-    const [streak, settings, game, hotkeys] = await Promise.all([
-      loadText("streak.json"),
-      loadText("settings.json"),
+    // A file that can't be read at all (not damaged: the disk or a lock said no) is tried a few
+    // times, then starting stops with nothing saved: a save would write over the real streak.
+    const [streak, savedSettings, game, hotkeys] = await Promise.all([
+      withRetries(() => loadText("streak.json")),
+      withRetries(() => loadText("settings.json")),
       gameStatus(),
       // Not just the status: this also undoes a pause a reloaded window left behind.
       resumeHotkeys(),
     ]);
+    const checkedSettings = await readChecked("settings.json", savedSettings, {
+      valid: versioned(1),
+      what: "settings",
+      otherwise: "so the overlay, phone control and roll settings are back to their defaults",
+    });
+    this.tell(checkedSettings.note);
+    const settings = checkedSettings.text;
     const overlay = parseSettings(settings);
     // Placed before the settings are in, as they decide whether the card shows: it never
     // shows for a moment in the wrong corner.
     await placeOverlay(overlay.corner, overlay.scale).catch(() => {});
     this.streak = await this.#readStreak(streak);
+    // From here on, what's in memory came from the saved files, so saving it is safe.
+    this.loaded = true;
     this.overlay = overlay;
     this.phoneSettings = parsePhoneSettings(settings);
     this.prefs = parseSavedPrefs(settings);
@@ -469,11 +469,13 @@ export class Helper {
     if (!this.#stopped) void this.sync.start();
     if (!heard) this.game = game;
     this.hotkeys = hotkeys;
-    void this.fates.load();
+    void this.fates.load().then((note) => this.tell(note));
     this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
     if (this.#stopped) this.stop();
     await this.reloadData();
-    if (this.#startNote) this.announcement = this.#startNote;
+    this.#started = true;
+    if (this.#startNotes.length) this.announcement = this.#startNotes.join(" ");
+    this.#startNotes = [];
   }
 
   /**
@@ -482,25 +484,39 @@ export class Helper {
    * that one reads.
    */
   async #readStreak(text: string | null): Promise<StreakState> {
-    if (text === null || readable(text)) return parseState(text);
-    const backup = await loadBackup("streak.json").catch(() => null);
-    const aside = await setAside("streak.json").then(
-      () => true,
-      () => false,
-    );
-    const kept = aside ? " The damaged file is kept beside it, renamed." : "";
-    if (backup !== null && readable(backup)) {
-      const state = parseState(backup);
-      void saveText("streak.json", serializeState(state));
-      this.#startNote = `The saved streak couldn't be read, so the copy from before its last save is back.${kept}`;
-      return state;
-    }
-    this.#startNote = `The saved streak couldn't be read, and there's no copy to go back to, so it starts again.${kept}`;
-    return parseState(null);
+    const checked = await readChecked("streak.json", text, {
+      valid: versioned(1, 2),
+      what: "streak",
+      otherwise: "so it starts again",
+    });
+    // With neither the file nor its backup readable, sync mustn't send the empty streak over
+    // the good copy other devices hold: it treats this one as new, and asks.
+    if (checked.note && checked.text === null) this.streakLost = true;
+    this.tell(checked.note);
+    return parseState(checked.text);
   }
 
-  /** Said once starting is done, after the first roll's own announcement. */
-  #startNote: string | null = null;
+  /**
+   * True once the saved streak and settings are read. Until then nothing is saved: a result
+   * entered before (or after a start that failed to read them) would write over the real files.
+   */
+  loaded = $state(false);
+
+  /** True when the saved streak and its backup were both unreadable this start. */
+  streakLost = false;
+
+  /**
+   * Tells the player about a problem with their saved files. During start, it's said once
+   * starting is done, after the first roll's own announcement.
+   */
+  tell(note: string | null) {
+    if (!note) return;
+    if (this.#started) this.announcement = note;
+    else this.#startNotes.push(note);
+  }
+
+  #startNotes: string[] = [];
+  #started = false;
 
   /** Lets go of the hotkeys while the window listens for new keys. */
   async pauseHotkeys() {
@@ -670,6 +686,7 @@ export class Helper {
 
   /** Saves the streak; a failed save is said, and tried once more a few seconds later. */
   #saveStreak(state: StreakState, retry: boolean) {
+    if (!this.loaded) return;
     saveText("streak.json", serializeState(state)).catch((error: unknown) => {
       // A newer streak has its own save coming.
       if (this.streak !== state) return;
@@ -719,6 +736,7 @@ export class Helper {
   }
 
   #saveSettings() {
+    if (!this.loaded) return;
     const text = JSON.stringify({
       version: 1,
       overlay: this.overlay,

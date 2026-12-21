@@ -230,13 +230,7 @@ impl Hotkeys {
             .map(|b| (b.action.to_string(), b.keys.map(|k| k.into_string()).into()))
             .collect();
         let text = serde_json::json!({ "version": 1, "keys": keys }).to_string();
-        let path = file(app)?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let temp = path.with_extension("json.tmp");
-        std::fs::write(&temp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+        crate::write_atomic(&file(app)?, &text, || {})
     }
 }
 

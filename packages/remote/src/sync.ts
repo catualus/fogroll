@@ -401,6 +401,20 @@ export function parseSyncSaved(raw: string | null): SyncSaved | null {
   }
 }
 
+/**
+ * Saved sync text with one section's last meeting forgotten, so this device counts as never
+ * having met it: with nothing of its own there, it takes the copy rather than sending its empty
+ * one over it. For when a device's own data was lost (its file unreadable). Text that isn't a
+ * saved sync comes back as it was.
+ */
+export function forgetSection(raw: string | null, name: SectionName): string | null {
+  const saved = parseSyncSaved(raw);
+  if (!saved) return raw;
+  const base = { ...saved.base };
+  delete base[name];
+  return JSON.stringify({ ...saved, base } satisfies SyncSaved);
+}
+
 export interface SyncerOptions {
   /** The relay's address, as for phone control: `${SITE}/relay`. */
   relay: string;

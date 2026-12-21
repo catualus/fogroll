@@ -67,10 +67,7 @@ pub fn save(app: &AppHandle) {
     let Some(state) = app.try_state::<DesktopState>() else { return };
     let Ok(text) = serde_json::to_string(&*state.0.lock().unwrap()) else { return };
     if let Some(path) = file(app) {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(path, text);
+        let _ = crate::write_atomic(&path, &text, || {});
     }
 }
 
@@ -175,6 +172,25 @@ pub fn quit(app: &AppHandle) {
     }
     save(app);
     app.exit(0);
+}
+
+/// Counts moves, so only the last of a drag saves.
+static MOVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Notes where the window is, and saves it a second after it stops moving or changing size:
+/// an update installs by ending the helper at once, and Windows can end it at sign-out, so
+/// waiting for Quit to save could lose the place.
+pub fn moved(window: &WebviewWindow) {
+    use std::sync::atomic::Ordering;
+    remember(window);
+    let this = MOVES.fetch_add(1, Ordering::Relaxed) + 1;
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if MOVES.load(Ordering::Relaxed) == this {
+            save(&app);
+        }
+    });
 }
 
 /// Notes where the window is, unless it's minimised or hidden (where its place means nothing).

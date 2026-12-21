@@ -14,6 +14,7 @@ import {
 } from "@fogroll/scoreboard";
 import { latestScoreboard, loadText, saveText, scoreboardPicture } from "./bridge.ts";
 import { parseSamples, serializeSamples, withSample } from "./fate-samples.ts";
+import { readChecked } from "./recover.ts";
 
 export * from "./fate-samples.ts";
 
@@ -43,8 +44,21 @@ export class Fates {
   #image: Rgba | null = null;
   #bitmap: ImageBitmap | null = null;
 
-  async load() {
-    this.samples = parseSamples(await loadText("fates.json"));
+  /** Reads the icons the player has named; returns a note for them if the file was damaged. */
+  async load(): Promise<string | null> {
+    const checked = await readChecked("fates.json", await loadText("fates.json"), {
+      valid: (text) => {
+        try {
+          return Array.isArray((JSON.parse(text) as { samples?: unknown } | null)?.samples);
+        } catch {
+          return false;
+        }
+      },
+      what: "scoreboard icon names",
+      otherwise: "so the icons you named need naming again",
+    });
+    this.samples = parseSamples(checked.text);
+    return checked.note;
   }
 
   /** Counts reads, so one that finishes after a newer one started is dropped. */

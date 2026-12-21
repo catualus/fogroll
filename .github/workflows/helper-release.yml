@@ -1,8 +1,8 @@
 name: Helper release
 
-# Pushing a tag like helper-v0.2.0 builds the desktop helper's installer, signs it for the
-# updater, builds Fogroll Setup around it, and publishes a GitHub release; installed helpers
-# offer it on their next start.
+# Pushing a tag like helper-v0.2.0 checks and tests the helper, builds its installer, signs it
+# for the updater, builds Fogroll Setup around it, and makes a draft GitHub release. Nobody gets
+# it until the draft is tried and published by hand; installed helpers then offer it.
 # Tag a commit that has passed Check, and set the version in apps/helper first (see README).
 on:
   push:
@@ -34,14 +34,11 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
+      # No caches here, on purpose: a cache is written by other workflows' runs, and this job
+      # holds the updater's signing key. It builds from scratch, as slow as that is.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/helper/src-tauri
 
       - name: Check the tag matches the helper's version
         run: |
@@ -56,12 +53,21 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Check the helper's pages
+        run: pnpm --filter @fogroll/helper check
+
       - name: Build the installer
         run: |
           pnpm --filter @fogroll/helper build
           New-Item -ItemType Directory -Force out | Out-Null
           # GitHub rewrites spaces in asset names, so give it one without.
           Copy-Item "apps/helper/src-tauri/target/release/bundle/nsis/Fogroll Helper_${env:VERSION}_x64-setup.exe" "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
+
+      # The release build above doesn't run the Rust tests, and a tag can be pushed on a commit
+      # whose Rust checks never ran (they only run when that code changes).
+      - name: Test the helper's Rust side
+        working-directory: apps/helper/src-tauri
+        run: cargo test --locked
 
       # Windows code signing through SignPath Foundation. Off until the project is approved and
       # the repository variable SIGNPATH_ORGANIZATION_ID and secret SIGNPATH_API_TOKEN are set.
@@ -122,4 +128,8 @@ jobs:
           SHA-256 of the setup: ``$setupHash``
           SHA-256 of the plain installer: ``$hash``
           "@
-          gh release create $env:TAG $setup $installer "$installer.sig" out/latest.json --repo $env:GITHUB_REPOSITORY --title "Fogroll Helper $env:VERSION" --notes $notes
+          # A draft: installed helpers (and the site's download button) only see the latest
+          # published release, so nobody gets it until it's been tried and published by hand:
+          #   gh release edit <tag> --draft=false --latest
+          gh release create $env:TAG $setup $installer "$installer.sig" out/latest.json --draft --repo $env:GITHUB_REPOSITORY --title "Fogroll Helper $env:VERSION" --notes $notes
+          "Draft release $env:TAG created. Try it, then publish it with: gh release edit $env:TAG --draft=false --latest" >> $env:GITHUB_STEP_SUMMARY

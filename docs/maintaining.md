@@ -80,7 +80,7 @@ Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm syn
 | [Helper (Rust)](../.github/workflows/helper-rust.yml)     | Pushes and PRs that change the helper's Rust code                     | Clippy and the Rust tests, on Windows                                                                                                                                                            |
 | [Data sync](../.github/workflows/sync.yml)                | Daily, 05:23 UTC                                                      | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                 |
 | [Deploy](../.github/workflows/deploy.yml)                 | Every push to `main`, and Tuesdays 15:20 and 18:30 UTC for the shrine | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons and the shrine, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
-| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag                                                     | Builds and publishes the helper's installers (below)                                                                                                                                             |
+| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag                                                     | Builds the helper's installers as a draft release (below)                                                                                                                                        |
 
 The shrine API doesn't allow browsers to ask it directly, so the deploy fetches the Shrine of
 Secrets and bakes it into the site, and runs again each Tuesday after the shrine changes at
@@ -129,9 +129,14 @@ which passes `/relay` to it.
    `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
 2. Once Check has passed on that commit, tag it and push the tag:
    `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
-3. The Helper release workflow builds the installer, builds Fogroll Setup around it, signs the
-   installer for the updater, writes `latest.json` and publishes the release. Installed helpers
-   offer it on their next start. Keep this repository's releases for the helper only: the updater
+3. The Helper release workflow checks and tests the helper, builds the installer, builds Fogroll
+   Setup around it, signs the installer for the updater, writes `latest.json` and makes a
+   **draft** release. Nobody sees a draft: the updater and the site's download button read the
+   latest published release.
+4. Download the draft's `Fogroll-Setup`, install it over your own helper and try it: the tray,
+   Start with Windows, the window's place, a result, and an update from the version before.
+   Then publish it: `gh release edit helper-v0.2.0 --draft=false --latest`. Installed helpers
+   offer it within six hours. Keep this repository's releases for the helper only: the updater
    reads the latest one.
 
 **The update key.** Updates are signed with a key made once:

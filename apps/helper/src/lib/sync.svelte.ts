@@ -5,6 +5,8 @@
  */
 import { isDefaultPrefs, parsePrefs, serializePrefs } from "@fogroll/engine";
 import {
+  forgetSection,
+  parseSyncSaved,
   Syncer,
   syncLink,
   type Conflict,
@@ -14,6 +16,7 @@ import {
 } from "@fogroll/remote";
 import { parseState, serializeState, type StreakState } from "@fogroll/streak";
 import { loadText, saveText } from "./bridge.ts";
+import { readChecked } from "./recover.ts";
 import { SITE } from "./data.ts";
 import type { Helper } from "./helper.svelte.ts";
 
@@ -59,7 +62,18 @@ export class HelperSync {
       // No looking for other devices' changes while the game runs; this PC's own still go out
       // a moment after each result (soon), and the looking picks up again after the game.
       awake: () => !helper.game.running,
-      load: () => loadText("sync.json"),
+      load: async () => {
+        const checked = await readChecked("sync.json", await loadText("sync.json"), {
+          // An empty file is how leaving sync is saved.
+          valid: (text) => text === "" || parseSyncSaved(text) !== null,
+          what: "sync code",
+          otherwise: "so this PC has stopped syncing. Enter your code on the Sync page to carry on",
+        });
+        helper.tell(checked.note);
+        // A streak lost this start (it and its backup unreadable) must not be sent over the
+        // good synced copy: this PC counts as never having met it, so sync takes the copy.
+        return helper.streakLost ? forgetSection(checked.text, "streak") : checked.text;
+      },
       // Leaving deletes nothing on disk: an empty file reads as "not syncing".
       save: (text) => saveText("sync.json", text ?? ""),
       changed: () => {

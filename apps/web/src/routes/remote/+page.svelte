@@ -450,8 +450,9 @@
             class={small}
             disabled={!ready || !!pending}
             onclick={() => act("void")}
+            title="A disconnect or crash: it counts as neither a win nor a loss"
           >
-            Void last
+            Void this match<span class="sr-only">: it counts as neither a win nor a loss</span>
           </button>
           <button
             type="button"

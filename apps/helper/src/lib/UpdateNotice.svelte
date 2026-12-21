@@ -2,6 +2,7 @@
   import { relaunch } from "@tauri-apps/plugin-process";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import { onMount } from "svelte";
+  import { flushSaves, prepareUpdate } from "./bridge.ts";
 
   /** Whether Dead by Daylight is running: an update never interrupts a match. */
   let { gameRunning }: { gameRunning: boolean } = $props();
@@ -32,7 +33,11 @@
     stage = "installing";
     try {
       // Checks the download against the public key in tauri.conf.json before running it.
-      await update.downloadAndInstall();
+      await update.download();
+      // Installing ends the helper at once, without its usual exit: every save goes out first.
+      await flushSaves();
+      await prepareUpdate().catch(() => {});
+      await update.install();
       await relaunch();
     } catch {
       stage = "failed";
