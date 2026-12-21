@@ -119,7 +119,8 @@ two jobs:
 - for sync, it keeps one encrypted copy per sync code, in the folder `SYNC_DIR` names.
 
 It can't read either, and it keeps no logs. A sync copy is deleted 180 days after any device last
-used it. Without `SYNC_DIR`, sync is off and the relay keeps no files at all.
+used it, or after 7 unused days if it was saved only once and space is running short. Without
+`SYNC_DIR`, sync is off and the relay keeps no files at all.
 
 The site deploy doesn't touch the relay: set it up once, and again only when `relay.mjs` changes.
 
@@ -135,8 +136,8 @@ echo "Server started successfully: starting the Fogroll relay"; exec env PORT=${
 The first line is for the panel. The egg counts a server as running once its console prints
 "Server started successfully", and the relay itself doesn't print that. `exec` then hands the
 container over to Node, so the panel's Stop reaches the relay directly. Sync copies go in the
-server's own `sync` folder, which the 200 MB disk limit caps (the relay keeps at most 5,000 copies
-of up to 64 KiB, about 320 MB at most, so the disk fills before that limit is reached).
+server's own `sync` folder. The relay stops making new ones at 120 MB and stops any growing at
+160 MB, inside the server's 200 MB disk limit; its other limits are at the top of `relay.mjs`.
 
 The container listens on all of its own interfaces; Docker publishes only that bridge address.
 Other containers on the bridge could reach it too. That's harmless: they could only fake the

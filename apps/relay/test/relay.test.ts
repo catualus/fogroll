@@ -16,7 +16,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRelay, LIMITS } from "../relay.mjs";
+import { createRelay, LIMITS, networkOf } from "../relay.mjs";
 
 let relay: ReturnType<typeof createRelay>;
 let base: string;
@@ -157,6 +157,104 @@ describe("relay", () => {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(relay.stats().connections).toBe(0);
+    // Nothing was said in it, so the room goes with its last listener.
+    expect(relay.stats().rooms).toBe(0);
+  });
+});
+
+describe("relay limits", () => {
+  let small: ReturnType<typeof createRelay>;
+  let at: string;
+
+  async function start(limits: Partial<typeof LIMITS>) {
+    small = createRelay({ limits });
+    const address = (await small.listen(0)) as AddressInfo;
+    at = `http://127.0.0.1:${address.port}/relay`;
+  }
+  afterEach(() => small.close());
+
+  const room = (i: number) => i.toString(16).padStart(32, "0");
+  const settled = async (test: () => boolean) => {
+    for (let i = 0; i < 100 && !test(); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(test()).toBe(true);
+  };
+  /** Joins a room, leaves a state in it if given one, and goes. */
+  async function visit(i: number, state?: string) {
+    const before = small.stats().connections;
+    const phone = stream(`${at}/${room(i)}/events?as=phone`);
+    await phone.until((e) => e.event === "peers");
+    if (state) {
+      const sent = await fetch(`${at}/${room(i)}?to=phones`, { method: "POST", body: state });
+      expect(sent.status).toBe(202);
+    }
+    phone.close();
+    await settled(() => small.stats().connections === before);
+  }
+  const join = async (i: number) => {
+    const controller = new AbortController();
+    const response = await fetch(`${at}/${room(i)}/events?as=phone`, { signal: controller.signal });
+    controller.abort();
+    return response.status;
+  };
+
+  it("sends pings a page can hear", async () => {
+    await start({ heartbeatMs: 30 });
+    const phone = stream(`${at}/${ROOM}/events?as=phone`);
+    await phone.until((e) => e.event === "ping");
+    phone.close();
+  });
+
+  it("caps the rooms one address keeps, and gives them back in time", async () => {
+    await start({ roomsPerAddress: 2, heartbeatMs: 30, keepMs: 400 });
+    // Rooms nothing was said in don't count once they're empty.
+    for (let i = 0; i < 5; i++) await visit(i);
+    await visit(10, BLOB);
+    await visit(11, BLOB);
+    expect(await join(12)).toBe(429);
+    // One of its own rooms is still open to it.
+    expect(await join(10)).toBe(200);
+    await settled(() => small.stats().rooms === 0);
+    expect(small.stats().stateBytes).toBe(0);
+    expect(await join(12)).toBe(200);
+  });
+
+  it("makes a place by forgetting the room that's been empty longest", async () => {
+    await start({ rooms: 2 });
+    await visit(1, BLOB);
+    await visit(2, BLOB);
+    await visit(3, BLOB);
+    expect(small.stats().rooms).toBe(2);
+    const early = stream(`${at}/${room(2)}/events?as=phone`);
+    await early.until((e) => e.data === BLOB);
+    const other = stream(`${at}/${room(3)}/events?as=phone`);
+    await other.until((e) => e.data === BLOB);
+    // Both in use: neither gives way.
+    expect(await join(4)).toBe(503);
+    early.close();
+    other.close();
+  });
+
+  it("keeps states only up to a size, and still passes them on", async () => {
+    await start({ stateBytes: 100 });
+    await visit(1, BLOB);
+    await visit(2, BLOB);
+    expect(small.stats()).toMatchObject({ rooms: 1, stateBytes: 60 });
+    const phone = stream(`${at}/${room(3)}/events?as=phone`);
+    await phone.until((e) => e.event === "peers");
+    await fetch(`${at}/${room(3)}?to=phones`, { method: "POST", body: "B".repeat(200) });
+    await phone.until((e) => e.data === "B".repeat(200));
+    expect(small.stats().stateBytes).toBe(0);
+    phone.close();
+  });
+
+  it("counts an IPv6 network as one address", () => {
+    const same = ["2001:db8:1:2::1", "2001:0DB8:1:2:ffff:1:2:3", "2001:db8:1:2:0:0:0:9%eth0"];
+    expect(new Set(same.map(networkOf))).toEqual(new Set(["2001:db8:1:2::/64"]));
+    expect(networkOf("2001:db8:1:3::1")).not.toBe(networkOf(same[0]!));
+    expect(networkOf("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("::1")).toBe("0:0:0:0::/64");
+    expect(networkOf("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(networkOf("203.0.113.9")).toBe("203.0.113.9");
   });
 });
 
@@ -166,7 +264,7 @@ class FetchEventSource {
   onopen: (() => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
-  #peers: ((event: MessageEvent) => void)[] = [];
+  #listeners: { type: string; listener: (event: MessageEvent) => void }[] = [];
   #stream: ReturnType<typeof stream>;
   #seen = 0;
   #timer: ReturnType<typeof setInterval>;
@@ -180,15 +278,15 @@ class FetchEventSource {
       }
       for (const e of this.#stream.events.slice(this.#seen)) {
         const event = new MessageEvent(e.event, { data: e.data });
-        if (e.event === "peers") for (const f of this.#peers) f(event);
-        else this.onmessage?.(event);
+        if (e.event === "message") this.onmessage?.(event);
+        for (const l of this.#listeners) if (l.type === e.event) l.listener(event);
       }
       this.#seen = this.#stream.events.length;
     }, 10);
   }
 
-  addEventListener(_type: "peers", listener: (event: MessageEvent) => void) {
-    this.#peers.push(listener);
+  addEventListener(type: string, listener: (event: MessageEvent) => void) {
+    this.#listeners.push({ type, listener });
   }
 
   close() {
@@ -352,6 +450,48 @@ describe("sync storage", () => {
 
     await start({ slots: 2 });
     expect((await save(0, BLOB, slot(4))).status).toBe(507);
+
+    // Another address, but everyone together has made as many as an hour allows.
+    await start({ newSlotsPerHourInAll: 1 });
+    const from = (address: string, i: number) =>
+      fetch(`${at}/${slot(i)}?rev=0`, {
+        method: "POST",
+        body: BLOB,
+        headers: { "X-Real-IP": address },
+      });
+    expect((await from("203.0.113.9", 4)).status).toBe(200);
+    expect((await from("203.0.113.10", 5)).status).toBe(429);
+  });
+
+  it("stops before the disk is full, and lets the copies it has go on", async () => {
+    const slot = (i: number) => SLOT.slice(0, 31) + i;
+    await start({ syncBytes: 8192, syncBytesMost: 12288 });
+    expect((await save(0, BLOB, slot(1))).status).toBe(200);
+    expect((await save(0, BLOB, slot(2))).status).toBe(200);
+    expect(store.stats()).toMatchObject({ slots: 2, syncBytes: 8192 });
+    expect((await save(0, BLOB, slot(3))).status).toBe(507);
+    // One may grow into the space kept for that, but no further.
+    expect((await save(1, "A".repeat(5000), slot(1))).status).toBe(200);
+    expect((await save(1, "A".repeat(5000), slot(2))).status).toBe(507);
+    expect((await save(1, BLOB, slot(2))).status).toBe(200);
+    // Counted the same after a restart, and given back by a delete.
+    await start({ syncBytes: 8192, syncBytesMost: 12288 });
+    expect(store.stats()).toMatchObject({ slots: 2, syncBytes: 12288 });
+    await fetch(`${at}/${slot(1)}/delete`, { method: "POST" });
+    expect(store.stats()).toMatchObject({ slots: 1, syncBytes: 4096 });
+  });
+
+  it("clears copies saved once and left, only when space runs short", async () => {
+    const slot = (i: number) => SLOT.slice(0, 31) + i;
+    for (const i of [1, 2, 3]) await save(0, BLOB, slot(i));
+    await save(1, BLOB, slot(2));
+    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    for (const i of [1, 2]) await utimes(join(dir, `${slot(i)}.json`), old, old);
+    await start();
+    expect(store.stats().slots).toBe(3);
+    // Short of space: 1 goes; 2 was saved more than once, and 3 was used lately.
+    await start({ syncBytes: 8192 });
+    expect(await readdir(dir)).toEqual([`${slot(2)}.json`, `${slot(3)}.json`]);
   });
 
   it("deletes copies nobody has used for the keep time, and keeps used ones", async () => {

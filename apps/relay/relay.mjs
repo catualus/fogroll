@@ -46,6 +46,10 @@ export const LIMITS = {
   /** A sealed message, in bytes. The state message is about 2 KB. */
   body: 16 * 1024,
   rooms: 10_000,
+  /** Rooms opened from one address and still here, empty ones that keep a state included. */
+  roomsPerAddress: 50,
+  /** States kept for phones that join later, in bytes, over all rooms. */
+  stateBytes: 20 * 1024 * 1024,
   /** Listeners in one room: the helper, and phones. */
   perRoom: 10,
   /** Open event streams from one address. */
@@ -54,23 +58,35 @@ export const LIMITS = {
   /** Messages into one room: a burst, then this many a second. */
   burst: 30,
   perSecond: 5,
-  /** A comment line this often, inside Cloudflare's 100-second idle limit. */
+  /**
+   * A `ping` event this often: inside Cloudflare's 100-second idle limit, and how the other end
+   * notices a connection that died without a word (packages/remote/src/link.ts).
+   */
   heartbeatMs: 25_000,
   /** How long an empty room's last state is kept. */
   keepMs: 15 * 60 * 1000,
-  /** A listener this far behind on writes is dropped. */
-  backlog: 256 * 1024,
+  /** A listener this far behind on writes is dropped; it connects again by itself. */
+  backlog: 64 * 1024,
   /** A sealed sync copy, in bytes. It's compressed before sealing: a full streak is ~20 KB. */
   syncBody: 64 * 1024,
   /** Sync slots kept at once. */
   slots: 5_000,
-  /** New slots one address may make in an hour. */
+  /**
+   * Bytes on disk past which no new slot is made, and past which no copy may grow either. The
+   * live relay has 200 MB in all: a disk that fills up would stop every save.
+   */
+  syncBytes: 120 * 1024 * 1024,
+  syncBytesMost: 160 * 1024 * 1024,
+  /** New slots in an hour, from one address and from everyone. */
   newSlotsPerHour: 20,
+  newSlotsPerHourInAll: 200,
   /** Saves to one slot: a burst, then one every this many ms. */
   syncBurst: 10,
   syncEveryMs: 1_000,
   /** A slot nobody has read or written for this long is deleted. */
   syncKeepMs: 180 * 24 * 60 * 60 * 1000,
+  /** Saved once and then unused for this long, a slot is deleted early if space runs short. */
+  syncOnceMs: 7 * 24 * 60 * 60 * 1000,
   /** How often old slots are looked for. */
   sweepMs: 60 * 60 * 1000,
 };
@@ -81,7 +97,7 @@ const SEALED = /^[A-Za-z0-9_-]{40,}$/;
 
 /** @typedef {"helper" | "phone"} Role */
 /** @typedef {{ res: import("node:http").ServerResponse, role: Role, address: string }} Listener */
-/** @typedef {{ listeners: Set<Listener>, state: string | null, emptySince: number, tokens: number, refilled: number }} Room */
+/** `openedBy`: the address that opened it. @typedef {{ listeners: Set<Listener>, state: string | null, emptySince: number, tokens: number, refilled: number, openedBy: string }} Room */
 
 /**
  * @param {{ limits?: Partial<typeof LIMITS>, syncDir?: string | null }} [options] Sync is on
@@ -93,7 +109,10 @@ export function createRelay(options = {}) {
   const rooms = new Map();
   /** @type {Map<string, number>} */
   const perAddress = new Map();
+  /** Rooms by the address that opened them. @type {Map<string, number>} */
+  const opened = new Map();
   let connections = 0;
+  let stateBytes = 0;
   const sync = options.syncDir ? createSyncStore(options.syncDir, limits) : null;
 
   const server = createServer((req, res) => {
@@ -110,8 +129,8 @@ export function createRelay(options = {}) {
   const timer = setInterval(() => {
     const now = Date.now();
     for (const [name, room] of rooms) {
-      for (const listener of room.listeners) write(listener, ": ping\n\n");
-      if (room.listeners.size === 0 && now - room.emptySince > limits.keepMs) rooms.delete(name);
+      for (const listener of room.listeners) write(listener, "event: ping\ndata: 1\n\n");
+      if (room.listeners.size === 0 && now - room.emptySince > limits.keepMs) forget(name, room);
     }
   }, limits.heartbeatMs);
   timer.unref();
@@ -186,11 +205,17 @@ export function createRelay(options = {}) {
     if (as !== "helper" && as !== "phone") return reply(res, 400, "as must be helper or phone");
     const address = addressOf(req);
     let room = rooms.get(name);
-    if (connections >= limits.connections || (!room && rooms.size >= limits.rooms)) {
-      return reply(res, 503, "busy", { "Retry-After": "30" });
-    }
     if ((perAddress.get(address) ?? 0) >= limits.perAddress) return reply(res, 429, "too many");
     if (room && room.listeners.size >= limits.perRoom) return reply(res, 429, "room full");
+    if (!room && (opened.get(address) ?? 0) >= limits.roomsPerAddress) {
+      return reply(res, 429, "too many rooms");
+    }
+    if (
+      connections >= limits.connections ||
+      (!room && rooms.size >= limits.rooms && !forgetOldestEmpty())
+    ) {
+      return reply(res, 503, "busy", { "Retry-After": "30" });
+    }
     if (!room) {
       room = {
         listeners: new Set(),
@@ -198,8 +223,10 @@ export function createRelay(options = {}) {
         emptySince: 0,
         tokens: limits.burst,
         refilled: 0,
+        openedBy: address,
       };
       rooms.set(name, room);
+      add(opened, address, 1);
     }
 
     res.writeHead(200, {
@@ -214,7 +241,7 @@ export function createRelay(options = {}) {
     const listener = { res, role: as, address };
     room.listeners.add(listener);
     connections++;
-    perAddress.set(address, (perAddress.get(address) ?? 0) + 1);
+    add(perAddress, address, 1);
     write(listener, "retry: 3000\n\n");
     if (as === "phone" && room.state) write(listener, `data: ${room.state}\n\n`);
     tellPeers(room);
@@ -223,12 +250,46 @@ export function createRelay(options = {}) {
     res.on("close", () => {
       joined.listeners.delete(listener);
       connections--;
-      const left = (perAddress.get(address) ?? 1) - 1;
-      if (left > 0) perAddress.set(address, left);
-      else perAddress.delete(address);
-      if (joined.listeners.size === 0) joined.emptySince = Date.now();
-      tellPeers(joined);
+      add(perAddress, address, -1);
+      if (joined.listeners.size > 0) return tellPeers(joined);
+      joined.emptySince = Date.now();
+      // Only a kept state is worth a place once everyone has left.
+      if (joined.state === null) forget(name, joined);
     });
+  }
+
+  /** @param {string} name @param {Room} room */
+  function forget(name, room) {
+    keep(room, null);
+    rooms.delete(name);
+    add(opened, room.openedBy, -1);
+  }
+
+  /** Makes a place by forgetting the room that has been empty longest; false when none is. */
+  function forgetOldestEmpty() {
+    /** @type {[string, Room] | null} */
+    let oldest = null;
+    for (const entry of rooms) {
+      const [, room] = entry;
+      if (room.listeners.size > 0) continue;
+      if (!oldest || room.emptySince < oldest[1].emptySince) oldest = entry;
+    }
+    if (oldest) forget(...oldest);
+    return oldest !== null;
+  }
+
+  /**
+   * Keeps `state` as the room's, for phones that join later. With no space left even without the
+   * empty rooms it isn't kept: the helper sends it again when a phone joins.
+   * @param {Room} room @param {string | null} state
+   */
+  function keep(room, state) {
+    stateBytes -= room.state?.length ?? 0;
+    room.state = null;
+    if (state === null) return;
+    while (stateBytes + state.length > limits.stateBytes) if (!forgetOldestEmpty()) return;
+    room.state = state;
+    stateBytes += state.length;
   }
 
   /**
@@ -261,7 +322,7 @@ export function createRelay(options = {}) {
       if (!room || room.listeners.size === 0) return reply(res, 409, peersOf(room), JSON_TYPE);
       if (!take(room)) return reply(res, 429, "slow down", { "Retry-After": "1" });
 
-      if (to === "phones") room.state = body;
+      if (to === "phones") keep(room, body);
       const role = to === "phones" ? "phone" : "helper";
       let delivered = 0;
       for (const listener of room.listeners) {
@@ -311,13 +372,27 @@ export function createRelay(options = {}) {
       for (const room of rooms.values()) for (const l of room.listeners) l.res.destroy();
       return new Promise((resolve) => server.close(() => resolve(undefined)));
     },
-    stats: () => ({ rooms: rooms.size, connections, slots: sync?.stats().slots ?? 0 }),
+    stats: () => ({
+      rooms: rooms.size,
+      connections,
+      stateBytes,
+      slots: 0,
+      syncBytes: 0,
+      ...sync?.stats(),
+    }),
     /** Settles once the sync folder is ready (at once without sync). */
     ready: sync?.ready ?? Promise.resolve(),
   };
 }
 
 const JSON_TYPE = { "Content-Type": "application/json" };
+
+/** Adds to a count kept by key, which goes once it's back to 0. @param {Map<string, number>} counts @param {string} key @param {number} by */
+function add(counts, key, by) {
+  const n = (counts.get(key) ?? 0) + by;
+  if (n > 0) counts.set(key, n);
+  else counts.delete(key);
+}
 
 /**
  * The visitor's address, for the per-address limits. Only nginx can reach this port, and it sets
@@ -326,7 +401,28 @@ const JSON_TYPE = { "Content-Type": "application/json" };
  */
 function addressOf(req) {
   const real = req.headers["x-real-ip"];
-  return (typeof real === "string" && real) || req.socket.remoteAddress || "";
+  return networkOf((typeof real === "string" && real) || req.socket.remoteAddress || "");
+}
+
+/**
+ * What the limits count as one address. An IPv6 connection has at least a /64 network to itself,
+ * 2^64 addresses to pick from, so that whole network is one.
+ * @param {string} address
+ */
+export function networkOf(address) {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (v4?.[1]) return v4[1];
+  if (!address.includes(":")) return address;
+  // "::" stands for as many zero groups as it takes to make eight.
+  const [head = "", tail] = (address.split("%")[0] ?? "").split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const after = tail ? tail.split(":") : [];
+    while (groups.length + after.length < 8) groups.push("0");
+    groups.push(...after);
+  }
+  const first = groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16));
+  return `${first.join(":")}::/64`;
 }
 
 /**
@@ -377,16 +473,23 @@ function readBody(req, res, limit) {
  */
 function createSyncStore(dir, limits) {
   let count = 0;
+  /** What the copies take on disk. */
+  let bytes = 0;
   /** Writes and deletes to one slot run one after another. @type {Map<string, Promise<unknown>>} */
   const queues = new Map();
   /** @type {Map<string, { tokens: number, refilled: number }>} */
   const buckets = new Map();
   /** Slots made in the current hour, by address. @type {Map<string, number>} */
   const made = new Map();
+  let madeInAll = 0;
   let hour = 0;
 
   const ready = (async () => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
+    // Temporary files left by writes that never finished. Only now: later ones may be in use.
+    for (const name of await readdir(dir)) {
+      if (name.endsWith(".tmp")) await unlink(join(dir, name)).catch(() => {});
+    }
     await sweep();
   })();
   const timer = setInterval(() => void sweep().catch(() => {}), limits.sweepMs);
@@ -396,21 +499,39 @@ function createSyncStore(dir, limits) {
 
   async function sweep() {
     const now = Date.now();
-    let kept = 0;
+    const found = [];
     for (const name of await readdir(dir)) {
-      const path = join(dir, name);
-      // A temporary file left by a write that never finished.
-      if (name.endsWith(".tmp")) {
-        await unlink(path).catch(() => {});
-        continue;
-      }
-      if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
-      const { mtimeMs } = await stat(path);
-      if (now - mtimeMs > limits.syncKeepMs) await unlink(path).catch(() => {});
-      else kept++;
+      const slot = /^([0-9a-f]{32})\.json$/.exec(name)?.[1];
+      if (!slot) continue;
+      // Deleted since the folder was listed: nothing to count.
+      const info = await stat(join(dir, name)).catch(() => null);
+      if (info) found.push({ slot, size: onDisk(info.size), unused: now - info.mtimeMs });
     }
-    count = kept;
+    count = found.length;
+    bytes = found.reduce((sum, { size }) => sum + size, 0);
     buckets.clear();
+
+    found.sort((a, b) => b.unused - a.unused);
+    for (const { slot, unused } of found) {
+      if (unused > limits.syncKeepMs) await drop(slot);
+      else if (unused <= limits.syncOnceMs || bytes < limits.syncBytes * 0.9) break;
+      else if ((await load(slot))?.rev === 1) await drop(slot);
+    }
+  }
+
+  /** Deletes a slot's copy, if there is one. @param {string} slot */
+  function drop(slot) {
+    return queued(slot, async () => {
+      try {
+        const { size } = await stat(file(slot));
+        await unlink(file(slot));
+        count--;
+        bytes -= onDisk(size);
+      } catch {
+        // Already gone.
+      }
+      buckets.delete(slot);
+    });
   }
 
   /** @param {string} slot @returns {Promise<{ rev: number, data: string } | null>} */
@@ -455,10 +576,12 @@ function createSyncStore(dir, limits) {
     if (now !== hour) {
       hour = now;
       made.clear();
+      madeInAll = 0;
     }
-    const n = made.get(address) ?? 0;
-    if (n >= limits.newSlotsPerHour) return false;
-    made.set(address, n + 1);
+    if ((made.get(address) ?? 0) >= limits.newSlotsPerHour) return false;
+    if (madeInAll >= limits.newSlotsPerHourInAll) return false;
+    add(made, address, 1);
+    madeInAll++;
     return true;
   }
 
@@ -496,15 +619,31 @@ function createSyncStore(dir, limits) {
         const saved = await load(slot);
         const current = saved?.rev ?? 0;
         if (rev !== current) return reply(res, 409, JSON.stringify({ rev: current }), JSON_TYPE);
-        if (!saved) {
-          if (count >= limits.slots) return reply(res, 507, "full", { "Retry-After": "3600" });
-          if (!mayMake(address)) return reply(res, 429, "too many new slots");
-        }
         const next = { rev: current + 1, data: body };
-        const tmp = join(dir, `${slot}.${randomBytes(6).toString("hex")}.tmp`);
-        await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
-        await rename(tmp, file(slot));
+        const text = JSON.stringify(next);
+        const grows = onDisk(text.length) - (saved ? onDisk(JSON.stringify(saved).length) : 0);
+        const full = saved
+          ? grows > 0 && bytes + grows > limits.syncBytesMost
+          : count >= limits.slots || bytes + grows > limits.syncBytes;
+        if (full || (!saved && !mayMake(address))) {
+          if (!saved) buckets.delete(slot);
+          return full
+            ? reply(res, 507, "full", { "Retry-After": "3600" })
+            : reply(res, 429, "too many new slots");
+        }
+        // Counted before it's written: saves to other slots may be under way.
+        bytes += grows;
         if (!saved) count++;
+        const tmp = join(dir, `${slot}.${randomBytes(6).toString("hex")}.tmp`);
+        try {
+          await writeFile(tmp, text, { mode: 0o600 });
+          await rename(tmp, file(slot));
+        } catch (error) {
+          bytes -= grows;
+          if (!saved) count--;
+          await unlink(tmp).catch(() => {});
+          throw error;
+        }
         reply(res, 200, JSON.stringify({ rev: next.rev }), JSON_TYPE);
       });
     },
@@ -512,24 +651,19 @@ function createSyncStore(dir, limits) {
     /** @param {import("node:http").ServerResponse} res @param {string} slot */
     async remove(res, slot) {
       await ready;
-      await queued(slot, async () => {
-        try {
-          await unlink(file(slot));
-          count--;
-        } catch {
-          // Already gone.
-        }
-        buckets.delete(slot);
-        res.writeHead(204);
-        res.end();
-      });
+      await drop(slot);
+      res.writeHead(204);
+      res.end();
     },
 
-    stats: () => ({ slots: count }),
+    stats: () => ({ slots: count, syncBytes: bytes }),
     stop: () => clearInterval(timer),
     ready,
   };
 }
+
+/** What a file of `size` bytes takes on disk, in the usual 4 KiB blocks. @param {number} size */
+const onDisk = (size) => Math.ceil(size / 4096) * 4096;
 
 /** @param {Room | undefined} room */
 function peersOf(room) {

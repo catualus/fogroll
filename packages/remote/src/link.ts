@@ -28,6 +28,12 @@ export interface LinkOptions {
   fetch?: typeof fetch;
 }
 
+/**
+ * A connection this long without a word is taken for dead: a phone that changed network or slept
+ * hears nothing about it. The relay sends a ping every 25 seconds, so two in a row were missed.
+ */
+export const SILENCE_MS = 60_000;
+
 export class RelayLink {
   status: LinkStatus = "connecting";
   peers: Peers = { helper: false, phones: 0 };
@@ -37,6 +43,11 @@ export class RelayLink {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #delay = 2000;
   #closed = false;
+  /** Whether this connection has had a ping: a relay from before them is silent for hours. */
+  #pinged = false;
+  /** When anything last came in, by the clock: timers stand still while a phone sleeps. */
+  #heard = 0;
+  #watch: ReturnType<typeof setTimeout> | undefined;
 
   private constructor(options: LinkOptions, keys: Keys) {
     this.#options = options;
@@ -46,7 +57,41 @@ export class RelayLink {
   static async connect(options: LinkOptions): Promise<RelayLink> {
     const link = new RelayLink(options, await deriveKeys(options.secret));
     link.#open();
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", link.#online);
+      window.addEventListener("pageshow", link.#awake);
+      document.addEventListener("visibilitychange", link.#awake);
+    }
     return link;
+  }
+
+  /** Back on a network: whatever was open belonged to the last one. */
+  readonly #online = () => this.#reopen();
+  /** Looked at again: don't sit out the wait for a retry, or for a silence to be noticed. */
+  readonly #awake = () => {
+    if (document.visibilityState === "visible") this.check();
+  };
+
+  /** Connects again if the relay gave up on this, or has gone quiet. */
+  check() {
+    if (this.status === "closed" || this.#silent()) this.#reopen();
+  }
+
+  #silent(): boolean {
+    return this.#pinged && Date.now() - this.#heard >= SILENCE_MS;
+  }
+
+  #hear() {
+    this.#heard = Date.now();
+    clearTimeout(this.#watch);
+    if (this.#pinged) this.#watch = setTimeout(() => this.check(), SILENCE_MS);
+  }
+
+  #reopen() {
+    if (this.#closed) return;
+    clearTimeout(this.#retry);
+    this.#source?.close();
+    this.#open();
   }
 
   get #incoming(): Direction {
@@ -58,17 +103,26 @@ export class RelayLink {
     const Source = this.#options.EventSource ?? EventSource;
     const source = new Source(`${relay}/${this.#keys.room}/events?as=${role}`);
     this.#source = source;
+    clearTimeout(this.#watch);
+    this.#pinged = false;
     this.#set("connecting");
     source.onopen = () => {
       this.#delay = 2000;
+      this.#hear();
       this.#set("open");
     };
+    source.addEventListener("ping", () => {
+      this.#pinged = true;
+      this.#hear();
+    });
     source.onmessage = (event) => {
+      this.#hear();
       void open(this.#keys.key, this.#incoming, String(event.data)).then((message) => {
         if (message !== undefined && !this.#closed) this.#options.onMessage(message);
       });
     };
     source.addEventListener("peers", (event) => {
+      this.#hear();
       try {
         const peers = JSON.parse(String((event as MessageEvent).data)) as Partial<Peers>;
         this.peers = { helper: peers.helper === true, phones: Number(peers.phones) || 0 };
@@ -78,6 +132,9 @@ export class RelayLink {
       }
     });
     source.onerror = () => {
+      // It knows it's down, and is being retried: no silence to watch for.
+      clearTimeout(this.#watch);
+      this.#pinged = false;
       // The browser tries again by itself after a dropped connection; after a refusal (the relay
       // full, or down for an update) it gives up, so try again later, waiting longer each time.
       if (source.readyState === 2 && !this.#closed) {
@@ -117,6 +174,12 @@ export class RelayLink {
 
   close() {
     this.#closed = true;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", this.#online);
+      window.removeEventListener("pageshow", this.#awake);
+      document.removeEventListener("visibilitychange", this.#awake);
+    }
+    clearTimeout(this.#watch);
     clearTimeout(this.#retry);
     this.#source?.close();
     this.#source = null;
