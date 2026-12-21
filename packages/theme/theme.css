@@ -99,19 +99,21 @@
 }
 
 /*
- * Game-style tiles. Like the bloodweb: the rarity colour (brown, yellow, green, purple, red) glows
- * from the centre and darkens to the edge, with a bevelled rim (light top-left, dark bottom-right)
- * and a grain over it. Perks are drawn at tier III, purple, as a maxed build would be. The rarity is
- * never the only cue: the item's name or rarity is always written beside its tile.
+ * Game-style tiles. Like the bloodweb: the rarity colour glows from the centre and darkens to the
+ * edge, with a bevelled rim (light top-left, dark bottom-right) and a grain over it. The colours
+ * are the game's since patch 8.7.0 (brown, green, blue, purple, pink), their hues measured from
+ * real scoreboards and lightened a little, as the tile darkens them again. Perks are drawn at tier
+ * III, purple, as a maxed build would be. The rarity is never the only cue: the item's name or
+ * rarity is always written beside its tile.
  */
 [data-rarity="common"] {
-  --rarity: #8a5a2e;
+  --rarity: #774639;
 }
 [data-rarity="uncommon"] {
-  --rarity: #b89a24;
+  --rarity: #358b34;
 }
 [data-rarity="rare"] {
-  --rarity: #2f8a3c;
+  --rarity: #326ece;
 }
 [data-rarity="veryrare"] {
   --rarity: #7d3fb8;

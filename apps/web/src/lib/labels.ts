@@ -3,13 +3,13 @@
  */
 import type { Rarity } from "@fogroll/schema";
 
-/** The game's own rarity names. Upstream calls the top rarity "visceral"; the game says ultra rare. */
+/** The game's own rarity names. Patch 8.7.0 renamed ultra rare to visceral. */
 const RARITY: Record<Rarity, string> = {
   common: "Common",
   uncommon: "Uncommon",
   rare: "Rare",
   veryrare: "Very rare",
-  visceral: "Ultra rare",
+  visceral: "Visceral",
   none: "",
 };
 
