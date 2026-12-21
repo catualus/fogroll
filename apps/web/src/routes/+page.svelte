@@ -99,7 +99,8 @@
   );
 
   // The hero's campfire burns off to the right of the headline on wide screens; on narrow ones,
-  // where the headline runs the full width, it's smaller and sits lower, clear of the text.
+  // where the headline runs the full width, it's smaller and sits lower, clear of the text, and
+  // only the right-hand tree stands near, so the left one's branches don't cross the words.
   const wide = new MediaQuery("min-width: 768px");
   const fire = $derived(
     wide.current
@@ -125,6 +126,7 @@
       class="size-full"
       seed={11}
       horizon={0.38}
+      near={wide.current ? "both" : "right"}
       lights={[
         { ...fire, color: FIRELIGHT, kind: "flame" },
         { x: 0.45, y: -0.1, reach: 0.75, color: MOONLIGHT, strength: 0.3 },

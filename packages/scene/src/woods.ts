@@ -173,7 +173,8 @@ function crown(
 
 /**
  * A bare, crooked tree: a trunk with a root flare, forking into its crown. `tall` is how much
- * of the height is bare trunk before the first fork.
+ * of the height is bare trunk before the first fork, `upward` how hard the crown reaches up,
+ * and `across` the size its side branches grow to (the height, unless the scene is narrow).
  */
 function bare(
   out: Polygon[],
@@ -184,6 +185,7 @@ function bare(
   depth: number,
   tall = 0.3,
   upward = 0.14,
+  across = height,
 ): void {
   const w = Math.max(1.4, height * (0.024 + rand() * 0.012));
   const lean = (rand() - 0.5) * 0.14;
@@ -234,7 +236,7 @@ function bare(
           };
     const side = i % 2 === 0 ? -1 : 1;
     const a = UP + side * (0.9 + rand() * 0.5);
-    const len = height * (0.12 + rand() * 0.1);
+    const len = Math.min(height, across) * (0.12 + rand() * 0.1);
     const end = limb(out, rand, from.x, from.y, a, len, w * 0.42, w * 0.3, height * 0.035, 0.5);
     crown(out, rand, { ...habit, upward: 0.08 }, end.x, end.y, end.angle, len * 1.1, w * 0.3, 4);
   }
@@ -314,13 +316,20 @@ export function growWoods(o: WoodsOptions): Woods {
   const nearGround = ground(near, rand, w, h, h * 0.975, h * 0.012);
   const sides =
     o.near === "both" ? [0, 1] : o.near === "left" ? [0] : o.near === "right" ? [1] : [];
+  // On a tall, narrow scene (a phone) they keep to the edge, so they don't cross what's in
+  // front: crowns reach up more than across, and the smaller tree stands closer and lower.
+  // A scene wider than it is tall grows exactly as it would without this.
+  const narrow = Math.min(1, Math.max(0, 1 - w / (h * 1.2)));
+  const across = Math.min(h, w * 0.8);
   for (const side of sides) {
     const x = side === 0 ? w * (0.015 + rand() * 0.03) : w * (0.955 + rand() * 0.03);
     // Tall trunks, crowns reaching up and out of the top of the scene rather than across it.
-    bare(near, rand, x, nearGround(x), h * (1.0 + rand() * 0.2), 8, 0.5, 0.3);
+    const height = h * (1.0 + rand() * 0.2);
+    bare(near, rand, x, nearGround(x), height, 8, 0.5, 0.3 + narrow * 0.35, height * (across / h));
     // A smaller one a step further in.
-    const x2 = side === 0 ? x + h * (0.16 + rand() * 0.08) : x - h * (0.16 + rand() * 0.08);
-    bare(near, rand, x2, nearGround(x2), h * (0.42 + rand() * 0.12), 7, 0.4, 0.22);
+    const step = across * (0.16 + rand() * 0.08);
+    const x2 = side === 0 ? x + step : x - step;
+    bare(near, rand, x2, nearGround(x2), across * (0.42 + rand() * 0.12), 7, 0.4, 0.22);
   }
   return { far, near };
 }
