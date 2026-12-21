@@ -272,6 +272,7 @@ export class Helper {
       last: this.#lastResult,
       opacity: this.overlay.opacity,
       scale: this.overlay.scale,
+      corner: this.overlay.corner,
     };
   });
 

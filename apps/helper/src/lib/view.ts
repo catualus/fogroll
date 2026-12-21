@@ -1,5 +1,6 @@
 /** What the overlay draws. The main window works it out and sends it over. */
 import type { Mode, Result } from "@fogroll/streak";
+import type { Corner } from "./bridge.ts";
 
 export interface OverlayView {
   current: number;
@@ -25,4 +26,6 @@ export interface OverlayView {
   opacity: number;
   /** Size, 0.75 to 1.5; the window is resized to match. */
   scale: number;
+  /** The screen corner the overlay sits in; the card keeps to that corner of its window. */
+  corner: Corner;
 }

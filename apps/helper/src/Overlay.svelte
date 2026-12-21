@@ -14,6 +14,16 @@
   });
 </script>
 
+<!-- The window is the card's largest size; a smaller card keeps to the window's screen corner. -->
 {#if view}
-  <div aria-hidden="true"><OverlayCard {view} /></div>
+  <div
+    aria-hidden="true"
+    class={[
+      "flex h-screen w-screen",
+      view.corner.endsWith("right") && "justify-end",
+      view.corner.startsWith("bottom") && "items-end",
+    ]}
+  >
+    <OverlayCard {view} />
+  </div>
 {/if}
