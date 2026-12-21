@@ -7,7 +7,6 @@
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
   import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
-  import { RollHistory } from "#lib/history.svelte.ts";
   import {
     categoryLabel,
     filterPerks,
@@ -18,11 +17,9 @@
     type PerkEntry,
     type PerkShow,
   } from "#lib/perks.ts";
-  import { Settings } from "#lib/settings.svelte.ts";
-  import { SiteSync } from "#lib/sync.svelte.ts";
+  import { session } from "#lib/session.ts";
 
-  const settings = new Settings();
-  const history = new RollHistory();
+  const { settings } = session;
   let data = $state.raw<SiteData | null>(null);
   let failed = $state(false);
   let side = $state<string>("survivor");
@@ -80,10 +77,7 @@
   ];
 
   onMount(() => {
-    settings.load();
-    history.load();
-    const sync = new SiteSync(settings, history);
-    void sync.start();
+    const leave = session.use();
     const params = new URLSearchParams(location.search);
     if (params.get("side") === "killer") side = "killer";
     query = params.get("q") ?? "";
@@ -102,7 +96,7 @@
       },
       () => (failed = true),
     );
-    return () => sync.stop();
+    return leave;
   });
 
   /** Set once the address has been read, so it isn't written over with the defaults first. */

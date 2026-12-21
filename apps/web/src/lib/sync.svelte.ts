@@ -7,10 +7,12 @@
 import { isDefaultPrefs, parsePrefs, readsPrefs, serializePrefs } from "@fogroll/engine";
 import {
   parseSyncCode,
+  parseSyncSaved,
   Syncer,
   syncLink,
   type Conflict,
   type SectionName,
+  type SlotStore,
   type SyncSide,
   type SyncStatus,
 } from "@fogroll/remote";
@@ -18,7 +20,7 @@ import { mergeHistories, parseHistory, readsHistory, serializeHistory } from "./
 import type { RollHistory } from "./history.svelte.ts";
 import type { Settings } from "./settings.svelte.ts";
 
-const STORAGE_KEY = "fogroll:sync";
+export const SYNC_KEY = "fogroll:sync";
 
 export class SiteSync {
   code = $state<string | null>(null);
@@ -26,11 +28,19 @@ export class SiteSync {
   conflicts = $state.raw<Conflict[]>([]);
   /** Sections a newer version of the site or helper saved, not synced until this page updates. */
   outdated = $state.raw<readonly SectionName[]>([]);
+  /**
+   * The code of a sync link this page was opened with, waiting on the person: joining replaces
+   * their settings, and anyone can send a link.
+   */
+  offered = $state<string | null>(null);
   /** Why a sync link couldn't be used, if it couldn't. */
   linkError = $state<string | null>(null);
   readonly #syncer: Syncer;
+  /** Whether the browser keeps the code; if not, syncing lasts for this visit. */
+  #kept = false;
 
-  constructor(settings: Settings, history: RollHistory) {
+  /** `open` is for tests: where the synced copies are, instead of the relay. */
+  constructor(settings: Settings, history: RollHistory, open?: () => SlotStore) {
     const prefs: SyncSide = {
       name: "settings",
       read: () => serializePrefs(settings.prefs),
@@ -50,10 +60,11 @@ export class SiteSync {
         serializeHistory(mergeHistories(parseHistory(local), parseHistory(remote.data))),
     };
     this.#syncer = new Syncer({
-      relay: `${location.origin}/relay`,
+      // Also made while the pages are built, where there's no address yet and nothing syncs.
+      relay: `${globalThis.location?.origin ?? ""}/relay`,
       sides: [prefs, rolls],
-      load: async () => read(),
-      save: (text) => write(text),
+      load: async () => this.#read(),
+      save: (text) => this.#write(text),
       changed: () => {
         this.code = this.#syncer.code;
         this.status = this.#syncer.status;
@@ -61,65 +72,76 @@ export class SiteSync {
         this.outdated = this.#syncer.outdated;
       },
       awake: () => document.visibilityState === "visible",
+      ...(open && { open }),
     });
     settings.onSaved = () => this.#syncer.soon();
     history.onSaved = () => this.#syncer.soon();
   }
 
-  /** The link that opens the website syncing with this code. */
+  /** The link that opens the website asking to join this code. */
   get link(): string | null {
     return this.code ? syncLink(location.origin, this.code) : null;
   }
 
   /**
-   * Starts syncing: with the code in the page's link (#sync=…), if it has one, else with the
-   * saved code. The code is taken out of the address bar straight away, so it isn't shared on.
+   * Reads the code in the page's link (#sync=…), if it has one, to ask about it. The code is taken
+   * out of the address bar straight away, so it isn't shared on.
    */
-  async start() {
-    const fromLink = /^#sync=/.test(location.hash) ? location.hash : null;
-    if (fromLink) {
-      window.history.replaceState(window.history.state, "", location.pathname + location.search);
-    }
-    // Added before the first sync, so leaving the page during it (stop) removes it again.
-    document.addEventListener("visibilitychange", this.#wake);
-    await this.#syncer.start();
-    const code = fromLink ? parseSyncCode(fromLink) : null;
-    if (fromLink && code !== this.code) {
-      this.linkError = code
-        ? await this.#syncer.join(code)
-        : "That sync link is incomplete. Copy it again from your other device.";
-    }
+  readLink() {
+    if (!location.hash.startsWith("#sync=")) return;
+    const code = parseSyncCode(location.hash);
+    window.history.replaceState(window.history.state, "", location.pathname + location.search);
+    this.linkError = code
+      ? null
+      : "That sync link is incomplete. Copy it again from your other device.";
+    this.offered = code === parseSyncSaved(this.#read())?.code ? null : code;
   }
 
-  stop() {
-    this.#syncer.stop();
-    document.removeEventListener("visibilitychange", this.#wake);
+  /** Joins the link's code; returns what's wrong, if it can't. */
+  async acceptLink(): Promise<string | null> {
+    if (!this.offered) return null;
+    const error = await this.#syncer.join(this.offered);
+    if (!error) this.offered = null;
+    return error;
   }
 
-  #wake = () => {
-    if (document.visibilityState === "visible" && this.code) void this.#syncer.sync();
-  };
+  refuseLink() {
+    this.offered = null;
+  }
+
+  /** Starts syncing with the saved code, if there is one. */
+  start = () => this.#syncer.start();
+  stop = () => this.#syncer.stop();
+
+  /** Takes up a code, or its end, saved by another tab. */
+  async reload() {
+    if (this.#kept || !this.code) await this.#syncer.reload();
+  }
 
   create = () => this.#syncer.create();
   join = (input: string) => this.#syncer.join(input);
   leave = () => this.#syncer.leave();
   forget = () => this.#syncer.forget();
   now = () => this.#syncer.sync();
-}
 
-function read(): string | null {
-  try {
-    return localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
+  #read(): string | null {
+    try {
+      const text = localStorage.getItem(SYNC_KEY);
+      if (text !== null) this.#kept = true;
+      return text;
+    } catch {
+      return null;
+    }
   }
-}
 
-function write(text: string | null) {
-  try {
-    if (text === null) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, text);
-  } catch {
-    // Storage blocked: syncing lasts for this visit only.
+  #write(text: string | null) {
+    try {
+      if (text === null) localStorage.removeItem(SYNC_KEY);
+      else localStorage.setItem(SYNC_KEY, text);
+      this.#kept = true;
+    } catch {
+      // Storage blocked: syncing lasts for this visit only.
+      this.#kept = false;
+    }
   }
 }

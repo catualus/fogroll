@@ -56,7 +56,7 @@ function group(raw: string): string {
   return raw.match(/.{4}/g)!.join("-");
 }
 
-/** The link that opens the website already syncing with `code`. The code stays after the #. */
+/** The link that opens the website asking to join `code`. The code stays after the #. */
 export function syncLink(site: string, code: string): string {
   return `${site}/roll/#sync=${code}`;
 }
@@ -496,6 +496,21 @@ export class Syncer {
     if (saved) await this.#use(saved);
   }
 
+  /**
+   * Takes up what another window of this device saved since (a second browser tab): its last
+   * meeting with the copy, another code, or that it stopped syncing.
+   */
+  async reload() {
+    const saved = parseSyncSaved(await this.#options.load());
+    if (saved?.code !== this.code) {
+      if (saved) await this.#use(saved);
+      else this.#off();
+    } else if (saved && !this.#running) {
+      // An older meeting would make what the other window took look like a change made here.
+      this.saved = saved;
+    }
+  }
+
   stop() {
     this.#uses++;
     clearTimeout(this.#soon);
@@ -530,6 +545,11 @@ export class Syncer {
 
   /** Stops syncing this device. The copy stays for the others. */
   async leave() {
+    this.#off();
+    await this.#options.save(null);
+  }
+
+  #off() {
     this.stop();
     this.saved = null;
     this.#store = null;
@@ -537,7 +557,6 @@ export class Syncer {
     this.outdated = [];
     this.#choices = {};
     this.status = { state: "off" };
-    await this.#options.save(null);
     this.#options.changed();
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ago,
-  amendNewest,
+  amendEntry,
   HISTORY_LIMIT,
   mergeHistories,
   parseHistory,
@@ -45,15 +45,20 @@ describe("mergeHistories", () => {
   });
 });
 
-describe("amendNewest", () => {
+describe("amendEntry", () => {
   it("puts a tuned build in the place of the one it came from", () => {
     const list = remember(remember([], "c=1", 10), "c=2", 20);
-    const tuned = amendNewest(amendNewest(list, "c=2b", 21), "c=2c", 22);
+    const tuned = amendEntry(amendEntry(list, "c=2", "c=2b", 21), "c=2b", "c=2c", 22);
     expect(tuned.map((e) => e.code)).toEqual(["c=2c", "c=1"]);
   });
 
+  it("leaves a build another tab rolled since", () => {
+    const list = remember(remember([], "c=1", 10), "c=other", 20);
+    expect(amendEntry(list, "c=1", "c=1b", 30).map((e) => e.code)).toEqual(["c=1b", "c=other"]);
+  });
+
   it("adds it when there's nothing yet", () => {
-    expect(amendNewest([], "c=1", 10)).toEqual([{ code: "c=1", at: 10 }]);
+    expect(amendEntry([], "c=0", "c=1", 10)).toEqual([{ code: "c=1", at: 10 }]);
   });
 });
 

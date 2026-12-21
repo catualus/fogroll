@@ -1,23 +1,32 @@
-/** The roll history (see history.ts), kept in localStorage on this device. */
+/**
+ * The roll history (see history.ts), kept in localStorage on this device. Every change starts from
+ * what's saved now, so rolls made in another tab stay.
+ */
 import {
-  amendNewest,
+  amendEntry,
   parseHistory,
   remember,
   serializeHistory,
   type HistoryEntry,
 } from "./history.ts";
 
-const STORAGE_KEY = "fogroll:history";
+export const HISTORY_KEY = "fogroll:history";
 
 export class RollHistory {
   /** Newest first. Replaced, never mutated. */
   entries = $state.raw<HistoryEntry[]>([]);
   /** Called after each change is saved; sync listens here. */
   onSaved: (() => void) | null = null;
+  /** The saved text these entries came from or went to. */
+  #text: string | null = null;
 
+  /** Takes what's saved now: on arriving, and when another tab has rolled. */
   load() {
     try {
-      this.entries = parseHistory(localStorage.getItem(STORAGE_KEY));
+      const text = localStorage.getItem(HISTORY_KEY);
+      if (text === null || text === this.#text) return;
+      this.#text = text;
+      this.entries = parseHistory(text);
     } catch {
       // Storage blocked: the history lasts for this visit only.
     }
@@ -25,30 +34,31 @@ export class RollHistory {
 
   /** Records a loadout by its link code. */
   add(code: string) {
-    this.entries = remember(this.entries, code, Date.now());
-    this.#save();
+    this.load();
+    this.#save(remember(this.entries, code, Date.now()));
   }
 
-  /** Puts a tuned version of the newest loadout (one slot re-rolled) in its place. */
-  amend(code: string) {
-    this.entries = amendNewest(this.entries, code, Date.now());
-    this.#save();
+  /** Puts a tuned version of a loadout (one slot re-rolled) in its place. */
+  amend(from: string, code: string) {
+    this.load();
+    this.#save(amendEntry(this.entries, from, code, Date.now()));
   }
 
   clear() {
-    this.entries = [];
-    this.#save();
+    this.#save([]);
   }
 
   /** Puts a synced history in place. */
   replace(entries: HistoryEntry[]) {
-    this.entries = entries;
-    this.#save();
+    this.#save(entries);
   }
 
-  #save() {
+  #save(entries: HistoryEntry[]) {
+    this.entries = entries;
+    const text = serializeHistory(entries);
     try {
-      localStorage.setItem(STORAGE_KEY, serializeHistory(this.entries));
+      localStorage.setItem(HISTORY_KEY, text);
+      this.#text = text;
     } catch {
       // Private mode or full storage: keep it for this visit.
     }

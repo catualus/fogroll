@@ -22,7 +22,7 @@
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import type { Rarity } from "@fogroll/schema";
   import { goto } from "$app/navigation";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import CharacterPicker from "#lib/components/CharacterPicker.svelte";
   import Crows from "#lib/components/Crows.svelte";
   import Embers from "#lib/components/Embers.svelte";
@@ -31,13 +31,11 @@
   import SettingsPanel from "#lib/components/SettingsPanel.svelte";
   import SlotControls from "#lib/components/SlotControls.svelte";
   import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
-  import { RollHistory } from "#lib/history.svelte.ts";
   import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Reveal } from "#lib/reveal.svelte.ts";
   import { motion } from "#lib/motion.svelte.ts";
   import { chapterName } from "#lib/roster.ts";
-  import { Settings } from "#lib/settings.svelte.ts";
-  import { SiteSync } from "#lib/sync.svelte.ts";
+  import { session } from "#lib/session.ts";
   import { sound } from "#lib/sound.svelte.ts";
 
   type Data =
@@ -69,8 +67,7 @@
     "offering",
   ];
 
-  const settings = new Settings();
-  const history = new RollHistory();
+  const { settings, history, sync } = session;
   let data = $state.raw<Data>({ status: "loading" });
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
@@ -91,8 +88,6 @@
   /** Perk slots whose effect text is open. Replaced, never mutated. */
   let openEffects = $state.raw<ReadonlySet<number>>(new Set());
   let settingsPanel: SettingsPanel | undefined = $state();
-  /** Made in the browser only: it reads the address and storage. */
-  let siteSync = $state.raw<SiteSync | null>(null);
   let picker: CharacterPicker | undefined = $state();
   let historyPanel: HistoryPanel | undefined = $state();
 
@@ -262,13 +257,7 @@
   const EXTRA_STAGGER_MS = [260, 285, 305, 320];
 
   onMount(() => {
-    settings.load();
-    history.load();
-    const sync = new SiteSync(settings, history);
-    siteSync = sync;
-    void sync.start().then(() => {
-      if (sync.linkError) openSettings("sync");
-    });
+    const leave = session.use();
     siteData().then(
       (loaded) => {
         data = { status: "ready", ...loaded };
@@ -312,7 +301,13 @@
         };
       },
     );
-    return () => sync.stop();
+    return leave;
+  });
+
+  // A sync link asks before it does anything (or says why it can't be used), in Settings once
+  // that's there.
+  $effect(() => {
+    if (settingsPanel && (sync.offered || sync.linkError)) untrack(() => openSettings("sync"));
   });
 
   /** The settings to roll with; with "no repeats" on, the last few rolls are left out too. */
@@ -339,6 +334,7 @@
       return false;
     }
     problem = null;
+    const before = loadout ? encodeLoadout(loadout) : null;
     loadout = result.loadout;
     // Adept's perks can't be locked, and their lock buttons are hidden: drop any perk locks, so
     // none comes back unseen once the challenge changes.
@@ -365,7 +361,7 @@
     void goto(`?${code}`, { shallow: true, replace: true });
     // A single re-roll or ban tunes the build just rolled: it takes that build's place in the
     // history, so tuning one build doesn't push the others out.
-    if (tuned) history.amend(code);
+    if (tuned && before) history.amend(before, code);
     else history.add(code);
     return true;
   }
@@ -1345,7 +1341,7 @@
     snapshot={index.snapshot}
     {icons}
     {settings}
-    sync={siteSync}
+    {sync}
     onClose={settingsClosed}
   />
   <CharacterPicker

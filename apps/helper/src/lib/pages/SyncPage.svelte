@@ -309,8 +309,8 @@
               </button>
             </div>
             <p class="mt-2 text-sm text-quiet">
-              The website link opens Fogroll in a browser already syncing. The code is hidden so it
-              isn't seen on stream.
+              The website link opens Fogroll in a browser and asks there before joining. The code is
+              hidden so it isn't seen on stream.
             </p>
 
             <div class="mt-7 flex flex-wrap gap-2">

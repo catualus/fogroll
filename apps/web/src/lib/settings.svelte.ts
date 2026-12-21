@@ -1,6 +1,7 @@
 /**
  * The player's settings, kept in localStorage as versioned JSON so a future format change can
- * migrate old settings instead of losing them.
+ * migrate old settings instead of losing them. Every change starts from what's saved now and touches
+ * only its own field, so what another tab changed stays.
  */
 import {
   CHALLENGES,
@@ -13,7 +14,7 @@ import {
   type RollSettings,
 } from "@fogroll/engine";
 
-const STORAGE_KEY = "fogroll:settings";
+export const SETTINGS_KEY = "fogroll:settings";
 
 interface StoredV1 {
   version: 1;
@@ -94,6 +95,8 @@ export class Settings {
   ready = $state(false);
   /** Called after each change is saved; sync listens here. */
   onSaved: (() => void) | null = null;
+  /** The saved text these settings came from or went to. */
+  #text: string | null = null;
 
   /** Owned characters, perk pool and filters, as sync carries them to other devices. */
   get prefs(): RollPrefs {
@@ -115,7 +118,7 @@ export class Settings {
     this.banned = new Set(prefs.banned);
     this.challenge = prefs.challenge;
     this.noRepeats = prefs.noRepeats;
-    this.save();
+    this.#save();
   }
 
   get rollSettings(): RollSettings {
@@ -136,16 +139,21 @@ export class Settings {
     };
   }
 
-  /** Call once in the browser. */
-  load(storage: Storage = localStorage): void {
-    let stored: StoredV1 | null = null;
+  /**
+   * Takes what's saved now: on arriving in the browser, and when another tab has changed it. The
+   * side to roll is only taken the first time, as each tab has its own loadout on screen.
+   */
+  load(): void {
+    let text: string | null = null;
     try {
-      stored = parse(storage.getItem(STORAGE_KEY));
+      text = localStorage.getItem(SETTINGS_KEY);
     } catch {
       // Storage blocked: keep the defaults.
     }
+    const stored = text === this.#text ? null : parse(text);
     if (stored !== null) {
-      this.role = stored.role;
+      this.#text = text;
+      if (!this.ready) this.role = stored.role;
       this.perkPool = stored.perkPool;
       this.owned = stored.owned === null ? null : new Set(stored.owned);
       this.filters = stored.filters ?? { ...DEFAULT_FILTERS };
@@ -156,7 +164,14 @@ export class Settings {
     this.ready = true;
   }
 
-  save(storage: Storage = localStorage): void {
+  /** Makes one change to what's saved now. */
+  #change(edit: () => void): void {
+    this.load();
+    edit();
+    this.#save();
+  }
+
+  #save(): void {
     const stored: StoredV1 = {
       version: 1,
       role: this.role,
@@ -167,8 +182,10 @@ export class Settings {
       challenge: this.challenge,
       noRepeats: this.noRepeats,
     };
+    const text = JSON.stringify(stored);
     try {
-      storage.setItem(STORAGE_KEY, JSON.stringify(stored));
+      localStorage.setItem(SETTINGS_KEY, text);
+      this.#text = text;
     } catch {
       // Storage full or blocked (private mode): settings just won't persist.
     }
@@ -181,30 +198,28 @@ export class Settings {
 
   /** Sets ownership for some characters. `allIds` turns "everything owned" back into `null`. */
   setOwned(ids: Iterable<string>, owned: boolean, allIds: readonly string[]): void {
-    const next = new Set(this.owned ?? allIds);
-    for (const id of ids) {
-      if (owned) next.add(id);
-      else next.delete(id);
-    }
-    this.owned = allIds.every((id) => next.has(id)) ? null : next;
-    this.save();
+    this.#change(() => {
+      const next = new Set(this.owned ?? allIds);
+      for (const id of ids) {
+        if (owned) next.add(id);
+        else next.delete(id);
+      }
+      this.owned = allIds.every((id) => next.has(id)) ? null : next;
+    });
   }
 
   /** Owns exactly these characters and no others. */
   setOwnedExactly(ids: Iterable<string>, allIds: readonly string[]): void {
     const next = new Set(ids);
-    this.owned = allIds.every((id) => next.has(id)) ? null : next;
-    this.save();
+    this.#change(() => (this.owned = allIds.every((id) => next.has(id)) ? null : next));
   }
 
   setRole(role: RoleChoice): void {
-    this.role = role;
-    this.save();
+    this.#change(() => (this.role = role));
   }
 
   setPerkPool(pool: PerkPool): void {
-    this.perkPool = pool;
-    this.save();
+    this.#change(() => (this.perkPool = pool));
   }
 
   isBanned(id: string): boolean {
@@ -220,28 +235,26 @@ export class Settings {
   }
 
   setNoRepeats(on: boolean): void {
-    this.noRepeats = on;
-    this.save();
+    this.#change(() => (this.noRepeats = on));
   }
 
   /** Bans or unbans some ids: perks, characters, items, add-ons or offerings. */
   setBanned(ids: Iterable<string>, banned: boolean): void {
-    const next = new Set(this.banned);
-    for (const id of ids) {
-      if (banned) next.add(id);
-      else next.delete(id);
-    }
-    this.banned = next;
-    this.save();
+    this.#change(() => {
+      const next = new Set(this.banned);
+      for (const id of ids) {
+        if (banned) next.add(id);
+        else next.delete(id);
+      }
+      this.banned = next;
+    });
   }
 
   setChallenge(challenge: Challenge): void {
-    this.challenge = challenge;
-    this.save();
+    this.#change(() => (this.challenge = challenge));
   }
 
   setFilter(key: keyof ExtraFilters, value: boolean): void {
-    this.filters = { ...this.filters, [key]: value };
-    this.save();
+    this.#change(() => (this.filters = { ...this.filters, [key]: value }));
   }
 }

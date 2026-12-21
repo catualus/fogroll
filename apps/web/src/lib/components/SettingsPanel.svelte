@@ -17,8 +17,7 @@
     snapshot: Snapshot;
     icons: Icons;
     settings: Settings;
-    /** Null until the page has started it in the browser. */
-    sync: SiteSync | null;
+    sync: SiteSync;
     onClose: () => void;
   }
 
@@ -30,7 +29,8 @@
 
   export function open(at?: "rolling" | "sync" | "banned" | Role) {
     if (at) tab = at;
-    dialog?.showModal();
+    // Already open: a sync link pasted while it was.
+    if (!dialog?.open) dialog?.showModal();
   }
 
   /** Banned or skipped ids, grouped by kind and named, for the Bans tab. */
@@ -461,7 +461,7 @@
         </div>
       {:else if tab === "sync"}
         <div role="tabpanel" id="settings-panel-sync" aria-labelledby="settings-tab-sync">
-          {#if sync}<SyncPanel {sync} />{/if}
+          <SyncPanel {sync} />
         </div>
       {:else}
         <div role="tabpanel" id="settings-panel-chapters" aria-labelledby="settings-tab-chapters">

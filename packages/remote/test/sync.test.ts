@@ -411,6 +411,37 @@ describe("a device's sync", () => {
     expect(one.slot.copy).toBeNull();
   });
 
+  it("follows what another window of the same device saved", async () => {
+    const one = setup(undefined, "A1");
+    const code = await one.syncer.create();
+    // A second window sharing the first one's saved state, opened before it started syncing.
+    const two = setup(one.slot, "A1");
+    two.store.text = one.store.text;
+    await two.syncer.reload();
+    expect(two.syncer.code).toBe(code);
+
+    // The first moves on; without taking up its meeting, the second would send its own back.
+    one.d.data = "A2";
+    await one.syncer.sync();
+    two.d.data = "A2";
+    two.store.text = one.store.text;
+    await two.syncer.reload();
+    const other = setup(one.slot);
+    await other.syncer.join(code);
+    other.d.data = "A3";
+    await other.syncer.sync();
+    await two.syncer.sync();
+    expect(two.syncer.conflicts).toEqual([]);
+    expect(two.d.data).toBe("A3");
+
+    two.store.text = null;
+    await two.syncer.reload();
+    expect(two.syncer.code).toBeNull();
+    expect(two.syncer.status.state).toBe("off");
+    one.syncer.stop();
+    other.syncer.stop();
+  });
+
   it("reads saved state carefully", () => {
     expect(parseSyncSaved(null)).toBeNull();
     expect(parseSyncSaved("{")).toBeNull();

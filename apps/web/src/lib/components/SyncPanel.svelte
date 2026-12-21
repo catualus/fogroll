@@ -55,6 +55,18 @@
     }
   }
 
+  let linkProblem = $state<string | null>(null);
+
+  async function acceptLink() {
+    busy = true;
+    try {
+      linkProblem = await sync.acceptLink();
+      if (!linkProblem) said = "Joined. This browser now syncs with those devices.";
+    } finally {
+      busy = false;
+    }
+  }
+
   async function copy(text: string | null, what: string) {
     if (!text) return;
     try {
@@ -103,6 +115,33 @@
     </p>
   {/if}
 
+  {#if sync.offered}
+    <section
+      class="rounded-md border-l-4 border-accent bg-raised px-4 py-3"
+      aria-labelledby="sync-link-title"
+    >
+      <h3 id="sync-link-title" class="font-display text-xl font-semibold">Join from this link?</h3>
+      <p class="mt-1">
+        Joining replaces this browser's owned characters, bans, perk pool, filters and challenge
+        with the synced ones. Your roll history is added to theirs, and changes on either side reach
+        the other.
+        {#if on}This browser stops syncing with its current code.{/if}
+      </p>
+      <p class="mt-2">Only join with a link you copied from your own device.</p>
+      {#if linkProblem}
+        <p class="mt-2 text-sm text-stain-text" role="alert">{linkProblem}</p>
+      {/if}
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" class={primary} disabled={busy} onclick={() => void acceptLink()}>
+          Join and replace
+        </button>
+        <button type="button" class={button} disabled={busy} onclick={() => sync.refuseLink()}>
+          Keep mine
+        </button>
+      </div>
+    </section>
+  {/if}
+
   <p class="flex items-center gap-2 font-display text-base text-quiet" role="status">
     <span
       class={[
@@ -122,7 +161,8 @@
       <h3 id="sync-join-title" class="font-display text-xl font-semibold">Join your devices</h3>
       <form class="mt-1" onsubmit={join}>
         <label for="sync-code" class="text-sm text-quiet">
-          Enter the code from the helper's Sync page or another browser, or paste its link.
+          Enter the code from the helper's Sync page or another browser, or paste its link. This
+          browser takes the synced settings in place of its own; roll histories are combined.
         </label>
         <div class="mt-2 flex gap-2">
           <input
