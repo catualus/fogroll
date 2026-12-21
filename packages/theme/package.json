@@ -5,10 +5,14 @@
   "description": "Fogroll's look, shared by the website and the desktop helper: colours, fonts, bloodweb tiles, character lights, the living fog and the roll reveal. One Tailwind 4 stylesheet.",
   "license": "MIT",
   "exports": {
-    "./theme.css": "./theme.css"
+    "./theme.css": "./theme.css",
+    "./SlotMenu.svelte": "./SlotMenu.svelte"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "5.3.1",
     "@fontsource/spectral": "5.3.1"
+  },
+  "peerDependencies": {
+    "svelte": "^5.61.1"
   }
 }

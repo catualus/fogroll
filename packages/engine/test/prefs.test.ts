@@ -3,6 +3,7 @@ import {
   DEFAULT_PREFS,
   isDefaultPrefs,
   parsePrefs,
+  recentIds,
   rollSettingsFrom,
   serializePrefs,
 } from "../src/index.ts";
@@ -13,6 +14,7 @@ describe("roll preferences", () => {
       owned: ["meg", "dwight"],
       perkPool: "owned" as const,
       banned: [],
+      noRepeats: true,
       filters: { bloodwebOnly: false, skipRetired: true, allowNoItem: false },
       challenge: "themed" as const,
     };
@@ -53,7 +55,21 @@ describe("roll preferences", () => {
     expect(serializePrefs(DEFAULT_PREFS)).not.toContain("banned");
     expect(parsePrefs(JSON.stringify({ version: 1, banned: [3] })).banned).toEqual([]);
     expect(isDefaultPrefs({ ...DEFAULT_PREFS, banned: ["a"] })).toBe(false);
-    expect([...rollSettingsFrom(prefs, "killer").bannedPerkIds!].sort()).toEqual(["a", "b"]);
+    expect([...rollSettingsFrom(prefs, "killer").bannedIds!].sort()).toEqual(["a", "b"]);
+  });
+
+  it("carry no repeats only when it's on, and gather the recent rolls' ids", () => {
+    expect(serializePrefs(DEFAULT_PREFS)).not.toContain("noRepeats");
+    expect(parsePrefs(serializePrefs({ ...DEFAULT_PREFS, noRepeats: true })).noRepeats).toBe(true);
+    const recent = [
+      { characterId: "a", perkIds: ["p1", null] },
+      null,
+      { characterId: "b", perkIds: ["p2"] },
+      { characterId: "too-old", perkIds: ["p9"] },
+    ];
+    expect([...recentIds(recent)].sort()).toEqual(["a", "b", "p1", "p2"]);
+    expect(rollSettingsFrom(DEFAULT_PREFS, "any", new Set()).avoidIds).toBeUndefined();
+    expect(rollSettingsFrom(DEFAULT_PREFS, "any", new Set(["a"])).avoidIds?.has("a")).toBe(true);
   });
 
   it("know the defaults, and turn into roll settings", () => {

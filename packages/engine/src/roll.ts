@@ -71,8 +71,16 @@ export interface RollSettings {
   /** Characters you own. `null` means all of them. */
   ownedCharacterIds: ReadonlySet<string> | null;
   perkPool: PerkPool;
-  /** Perks never to roll, on top of the pool. A perk you lock yourself is kept all the same. */
-  bannedPerkIds?: ReadonlySet<string>;
+  /**
+   * Ids never to roll: characters, perks, items, add-ons and offerings alike. Something you lock
+   * yourself is kept all the same.
+   */
+  bannedIds?: ReadonlySet<string>;
+  /**
+   * Ids to leave out when there's enough else (skipped for now, or rolled recently). Unlike a
+   * ban, these give way when leaving them out would make the roll impossible.
+   */
+  avoidIds?: ReadonlySet<string>;
   /** Defaults to DEFAULT_FILTERS. */
   filters?: ExtraFilters;
   /** Defaults to "none". */
@@ -134,13 +142,16 @@ export interface RollOptions {
 
 const filtersOf = (settings: RollSettings) => settings.filters ?? DEFAULT_FILTERS;
 
+/** Leaves out banned ids; the same array when nothing is banned. */
+function unbanned<T extends { id: string }>(settings: RollSettings, values: readonly T[]): T[] {
+  const banned = settings.bannedIds;
+  return banned?.size ? values.filter((v) => !banned.has(v.id)) : [...values];
+}
+
 /** The perks the settings allow for a role. */
 export function perkPoolFor(index: EngineIndex, settings: RollSettings, role: Role): Perk[] {
-  const banned = settings.bannedPerkIds;
-  const perks = banned?.size
-    ? index.perks[role].filter((p) => !banned.has(p.id))
-    : index.perks[role];
-  if (settings.perkPool === "all" || settings.ownedCharacterIds === null) return [...perks];
+  const perks = unbanned(settings, index.perks[role]);
+  if (settings.perkPool === "all" || settings.ownedCharacterIds === null) return perks;
 
   const owned = settings.ownedCharacterIds;
   const allowed = new Set<string>();
@@ -160,13 +171,17 @@ export function characterPoolFor(
   role: Role,
 ): Character[] {
   const owned = settings.ownedCharacterIds;
-  return index.characters[role].filter((c) => owned === null || owned.has(c.id));
+  return unbanned(settings, index.characters[role]).filter(
+    (c) => owned === null || owned.has(c.id),
+  );
 }
 
 /** The survivor items the settings allow. */
 export function itemPoolFor(index: EngineIndex, settings: RollSettings): Item[] {
   const { bloodwebOnly } = filtersOf(settings);
-  return index.items.filter((i) => !bloodwebOnly || (i.inBloodweb && i.event === null));
+  return unbanned(settings, index.items).filter(
+    (i) => !bloodwebOnly || (i.inBloodweb && i.event === null),
+  );
 }
 
 /** The add-ons that fit a survivor's item, or a killer's power. */
@@ -181,7 +196,9 @@ export function addonPoolFor(
       ? item && itemAddonKey(item.itemType)
       : character.powerId && powerAddonKey(character.powerId);
   const { bloodwebOnly } = filtersOf(settings);
-  return (key ? (index.addons.get(key) ?? []) : []).filter((a) => !bloodwebOnly || a.inBloodweb);
+  return unbanned(settings, key ? (index.addons.get(key) ?? []) : []).filter(
+    (a) => !bloodwebOnly || a.inBloodweb,
+  );
 }
 
 /** The offerings a character can burn under the settings. */
@@ -191,7 +208,7 @@ export function offeringPoolFor(
   character: Character,
 ): Offering[] {
   const { skipRetired } = filtersOf(settings);
-  return index.offerings.filter(
+  return unbanned(settings, index.offerings).filter(
     (o) =>
       (o.role === "both" || o.role === character.role) &&
       !(skipRetired && o.retired) &&
@@ -301,6 +318,23 @@ export function roll(
   seed: number,
   locks: Locks = {},
   options: RollOptions = {},
+): RollResult {
+  // Avoided ids are left out first; if that leaves too little to roll, they're allowed back.
+  const avoid = settings.avoidIds;
+  if (avoid?.size) {
+    const exclude = new Set([...(options.exclude ?? []), ...avoid]);
+    const avoiding = rollOnce(index, settings, seed, locks, { ...options, exclude });
+    if (avoiding.ok) return avoiding;
+  }
+  return rollOnce(index, settings, seed, locks, options);
+}
+
+function rollOnce(
+  index: EngineIndex,
+  settings: RollSettings,
+  seed: number,
+  locks: Locks,
+  options: RollOptions,
 ): RollResult {
   const rng = createRng(seed);
   const exclude = options.exclude ?? new Set<string>();
@@ -582,7 +616,7 @@ export function rerollSlot(
 export function describeRollError(error: RollError): string {
   switch (error.code) {
     case "no-characters":
-      return `You have no ${error.role}s selected. Pick at least one ${error.role} in your settings.`;
+      return `No ${error.role} can be rolled. Mark at least one ${error.role} you own in your settings, or unban one.`;
     case "not-enough-perks":
       return `Only ${error.available} ${error.role} perk${error.available === 1 ? "" : "s"} can be rolled, but ${error.needed} ${error.needed === 1 ? "is" : "are"} needed. Select more ${error.role}s, allow all perks, or unban some.`;
     case "no-theme":

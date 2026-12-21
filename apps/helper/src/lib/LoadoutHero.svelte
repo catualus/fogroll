@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { decodeLoadout, type Slot } from "@fogroll/engine";
+  import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import { iconUrl } from "./data.ts";
   import type { Helper } from "./helper.svelte.ts";
 
@@ -8,22 +10,109 @@
   const icons = $derived(helper.data?.icons);
   const killer = $derived(shown?.character.role === "killer");
   const portrait = $derived(shown ? iconUrl(icons?.characters[shown.character.id]) : null);
+  let menu: SlotMenu | undefined = $state();
+
+  /** The slot an event happened in, and what's in it, from the `data-slot` marks. */
+  function slotAt(target: EventTarget | null) {
+    if (!(target instanceof Element) || !shown) return null;
+    const box = target.closest<HTMLElement>("[data-slot]");
+    const raw = box?.dataset.slot;
+    if (!box || raw === undefined) return null;
+    const slot: Slot = /^\d+$/.test(raw) ? Number(raw) : (raw as Slot);
+    if (!helper.canChange(slot)) return null;
+    let thing: { id: string; name: string } | null = null;
+    let kind = "slot";
+    if (slot === "character") {
+      thing = shown.character;
+      kind = shown.character.role;
+    } else if (typeof slot === "number") {
+      const perk = shown.perks[shown.perkSlots.indexOf(slot)];
+      thing = perk ?? null;
+      kind = "perk";
+    } else {
+      const extra = shown.extras.find((e) => e.slot === slot);
+      thing = extra?.id ? { id: extra.id, name: extra.name } : null;
+      kind = extra?.label.toLowerCase() ?? "slot";
+    }
+    // Adept's perks come with the character; there's nothing to re-roll them to.
+    const code = helper.streak.loadout;
+    if (typeof slot === "number" && code && decodeLoadout(code)?.challenge?.kind === "adept") {
+      return null;
+    }
+    return { slot, box, thing, kind };
+  }
+
+  function openMenu(event: MouseEvent) {
+    const hit = slotAt(event.target);
+    if (!hit || window.getSelection()?.toString()) return;
+    event.preventDefault();
+    const { slot, box, thing, kind } = hit;
+    const items: SlotMenuItem[] = [
+      {
+        label: `Re-roll this ${kind}`,
+        hint: "Keeps the rest",
+        action: () => helper.rerollSlot(slot),
+      },
+    ];
+    if (thing) {
+      items.push(
+        {
+          label: "Skip for now",
+          hint: "Not rolled again until you close the helper",
+          action: () => helper.dropFrom(slot, thing.id, thing.name, "skip"),
+        },
+        {
+          label: "Ban",
+          hint: "Never rolled again. Middle-click bans too",
+          danger: true,
+          action: () => helper.dropFrom(slot, thing.id, thing.name, "ban"),
+        },
+      );
+    }
+    const rect = box.getBoundingClientRect();
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    void menu?.show(
+      thing?.name ?? "No item",
+      items,
+      fromKeyboard ? rect.left + 12 : event.clientX,
+      fromKeyboard ? rect.top + 12 : event.clientY,
+    );
+  }
+
+  function middleClick(event: MouseEvent) {
+    if (event.button !== 1) return;
+    const hit = slotAt(event.target);
+    if (!hit?.thing) return;
+    event.preventDefault();
+    helper.dropFrom(hit.slot, hit.thing.id, hit.thing.name, "ban");
+  }
 </script>
+
+<SlotMenu bind:this={menu} />
 
 <!--
   The stage: the character stands in their light (the lantern, or the killer's red stain) and fades
   into the fog at their feet; the perks sit beside them as the game draws them. A new loadout
   replays the reveal; a result doesn't, so entering results stays instant.
 -->
+<!-- The mouse shortcuts (right-click menu, middle-click ban) have keyboard equivalents: the menu
+     key opens the same menu, and Bans lists everything to take back. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
   aria-labelledby={shown ? "loadout-name" : undefined}
   aria-label={shown ? undefined : "Loadout"}
   class="@container relative isolate overflow-hidden rounded-xl border border-rule bg-raised/60"
+  oncontextmenu={openMenu}
+  onauxclick={middleClick}
+  onmousedown={(event) => {
+    // Middle-click on a slot bans it: keep the window from starting to scroll.
+    if (event.button === 1 && slotAt(event.target)) event.preventDefault();
+  }}
 >
   {#if shown}
     {#key helper.streak.loadout}
       <div class="grid @lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-        <div class="relative h-56 @lg:h-auto @lg:min-h-64" aria-hidden="true">
+        <div class="relative h-56 @lg:h-auto @lg:min-h-64" aria-hidden="true" data-slot="character">
           <div
             class={[
               "glow absolute inset-x-[-15%] top-[2%] bottom-[-10%]",
@@ -68,6 +157,7 @@
           </p>
           <h2
             id="loadout-name"
+            data-slot="character"
             class="rise font-display text-[2.6rem] leading-[0.95] font-bold tracking-tight @2xl:text-5xl"
             style:--delay="40ms"
             translate="no"
@@ -90,6 +180,7 @@
               <li
                 class="turn-up flex min-w-0 flex-col items-center text-center"
                 style:--delay="{60 + i * 40}ms"
+                data-slot={shown.perkSlots[i]}
               >
                 <span class="relative grid size-16 place-items-center" aria-hidden="true">
                   <span class="tile-frame size-[2.65rem] rotate-45" data-rarity="veryrare"></span>
@@ -120,7 +211,11 @@
           {#if shown.extras.length > 0}
             <ul class="mt-5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-rule/70 pt-4">
               {#each shown.extras as extra, i (i)}
-                <li class="fog-clear flex min-w-0 items-center gap-2.5" style:--delay="200ms">
+                <li
+                  class="fog-clear flex min-w-0 items-center gap-2.5"
+                  style:--delay="200ms"
+                  data-slot={extra.slot ?? undefined}
+                >
                   <span
                     class="relative grid size-10 shrink-0 place-items-center"
                     data-rarity={extra.rarity}

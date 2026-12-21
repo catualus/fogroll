@@ -27,6 +27,9 @@
 @import "@fontsource/spectral/400.css";
 @import "@fontsource/spectral/400-italic.css";
 
+/* The shared components here use Tailwind classes too. */
+@source "./SlotMenu.svelte";
+
 :root {
   color-scheme: dark;
   --paper: #0e1316;

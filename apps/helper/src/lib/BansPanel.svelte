@@ -1,0 +1,92 @@
+<script lang="ts">
+  import { REPEAT_WINDOW } from "@fogroll/engine";
+  import type { Helper } from "./helper.svelte.ts";
+
+  let { helper }: { helper: Helper } = $props();
+
+  /** Banned and skipped ids by name, banned first; ids no longer in the game keep their id. */
+  const entries = $derived.by(() => {
+    const snapshot = helper.data?.index.snapshot;
+    const nameOf = (id: string) =>
+      snapshot?.characters[id]?.name ??
+      snapshot?.perks[id]?.name ??
+      snapshot?.items[id]?.name ??
+      snapshot?.addons[id]?.name ??
+      snapshot?.offerings[id]?.name ??
+      id;
+    const list = (ids: Iterable<string>, how: "Banned" | "Skipped") =>
+      [...ids]
+        .map((id) => ({ id, name: nameOf(id), how }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    return [...list(helper.prefs.banned, "Banned"), ...list(helper.avoided, "Skipped")];
+  });
+
+  const quietButton =
+    "rounded-md border border-rule px-2 py-0.5 font-display text-sm text-quiet transition-colors hover:border-quiet hover:text-ink";
+</script>
+
+<!-- What's left out of rolls, with the way back, and the one rolling setting the helper owns. -->
+<section aria-labelledby="bans-title" class="rounded-lg border border-rule bg-raised/40 px-4 py-3">
+  {#if helper.lastDrop}
+    <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule/70 pb-3">
+      <p class="text-quiet" role="status">
+        <span class="text-ink" translate="no">{helper.lastDrop.name}</span>
+        {helper.lastDrop.how === "ban"
+          ? "is banned and won’t be rolled again."
+          : "is skipped until you close the helper."}
+      </p>
+      <button
+        type="button"
+        class={quietButton}
+        onclick={() => helper.lastDrop && helper.unban(helper.lastDrop.id)}
+      >
+        Undo<span class="sr-only"> {helper.lastDrop.how === "ban" ? "the ban" : "the skip"}</span>
+      </button>
+    </div>
+  {/if}
+  <details>
+    <summary class="cursor-pointer font-display text-base text-quiet hover:text-ink">
+      <span id="bans-title">Bans and skips</span>
+      <span class="text-sm">
+        · {entries.length === 0 ? "none" : entries.length}
+      </span>
+    </summary>
+    <p class="mt-2 text-sm text-quiet">
+      Right-click anything rolled to re-roll it, skip it for now or ban it; middle-click bans it.
+      Bans sync with the website when sync is on.
+    </p>
+    {#if entries.length > 0}
+      <ul class="mt-2 divide-y divide-rule/70">
+        {#each entries as entry (entry.id)}
+          <li class="flex items-center justify-between gap-3 py-1">
+            <span class="min-w-0 truncate">
+              <span translate="no">{entry.name}</span>
+              <span class="text-sm text-quiet">{entry.how}</span>
+            </span>
+            <button type="button" class={quietButton} onclick={() => helper.unban(entry.id)}>
+              {entry.how === "Banned" ? "Unban" : "Stop skipping"}<span class="sr-only">
+                {` ${entry.name}`}
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <label class="mt-3 flex cursor-pointer items-baseline gap-2.5">
+      <input
+        type="checkbox"
+        class="size-4 translate-y-0.5 accent-[var(--accent)]"
+        checked={helper.prefs.noRepeats}
+        aria-describedby="no-repeats-hint"
+        onchange={(event) => helper.setNoRepeats(event.currentTarget.checked)}
+      />
+      <span>
+        <span class="font-display text-base">No repeats</span>
+        <span id="no-repeats-hint" class="block text-sm text-quiet">
+          Leave out the characters and perks of your last {REPEAT_WINDOW} loadouts, while there’s enough
+          else.
+        </span>
+      </span>
+    </label>
+  </details>
+</section>

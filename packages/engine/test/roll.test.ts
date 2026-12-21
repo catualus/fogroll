@@ -118,7 +118,7 @@ describe("roll", () => {
 
   it("never rolls a banned perk, unless you lock it yourself", () => {
     const banned = new Set(["sps0_0", "sg0"]);
-    const settings: RollSettings = { ...ALL, role: "survivor", bannedPerkIds: banned };
+    const settings: RollSettings = { ...ALL, role: "survivor", bannedIds: banned };
     const pool = perkPoolFor(index, settings, "survivor").map((p) => p.id);
     expect(pool).not.toContain("sps0_0");
     expect(pool).not.toContain("sg0");
@@ -135,7 +135,36 @@ describe("roll", () => {
   it("explains when no character of the role is selected", () => {
     const result = roll(index, { ...ALL, role: "killer", ownedCharacterIds: new Set(["s0"]) }, 1);
     expect(result).toEqual({ ok: false, error: { code: "no-characters", role: "killer" } });
-    if (!result.ok) expect(describeRollError(result.error)).toContain("no killers selected");
+    if (!result.ok) expect(describeRollError(result.error)).toContain("No killer can be rolled");
+  });
+
+  it("never rolls a banned character, item, add-on or offering, unless you lock it", () => {
+    const first = expectOk(roll(index, { ...ALL, role: "survivor" }, 5)).loadout;
+    const banned = new Set(
+      [first.characterId, first.itemId, ...first.addonIds, first.offeringId].filter(
+        (id): id is string => id !== null,
+      ),
+    );
+    const settings: RollSettings = { ...ALL, role: "survivor", bannedIds: banned };
+    for (let seed = 0; seed < 200; seed++) {
+      const { loadout } = expectOk(roll(index, settings, seed));
+      const ids = [loadout.characterId, loadout.itemId, ...loadout.addonIds, loadout.offeringId];
+      expect(ids.some((id) => id !== null && banned.has(id))).toBe(false);
+    }
+    const locked = expectOk(roll(index, settings, 3, { characterId: first.characterId }));
+    expect(locked.loadout.characterId).toBe(first.characterId);
+  });
+
+  it("avoids what it's asked to while there's anything else, then gives way", () => {
+    const survivors = index.characters.survivor.map((c) => c.id);
+    const [keep, ...rest] = survivors;
+    const avoiding: RollSettings = { ...ALL, role: "survivor", avoidIds: new Set(rest) };
+    for (let seed = 0; seed < 50; seed++) {
+      expect(expectOk(roll(index, avoiding, seed)).loadout.characterId).toBe(keep);
+    }
+    // Every survivor avoided: the roll still works, from all of them.
+    const all: RollSettings = { ...ALL, role: "survivor", avoidIds: new Set(survivors) };
+    expect(survivors).toContain(expectOk(roll(index, all, 1)).loadout.characterId);
   });
 
   it("explains when too few perks are left", () => {
@@ -437,7 +466,7 @@ describe("roll properties", () => {
       { nil: null },
     ),
     perkPool: fc.constantFrom("all" as const, "owned" as const),
-    bannedPerkIds: fc.subarray(perkIds, { maxLength: 12 }).map((ids) => new Set(ids)),
+    bannedIds: fc.subarray(perkIds, { maxLength: 12 }).map((ids) => new Set(ids)),
   });
   const addonIds = Object.keys(index.snapshot.addons);
   const locksArb = fc.record({

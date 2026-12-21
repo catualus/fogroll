@@ -77,7 +77,7 @@ describe("challenges", () => {
         ...settings("themed", "survivor"),
         ownedCharacterIds: owned,
         perkPool: "owned",
-        bannedPerkIds: banned,
+        bannedIds: banned,
       },
       1,
     );

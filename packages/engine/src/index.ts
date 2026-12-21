@@ -38,6 +38,8 @@ export {
   DEFAULT_PREFS,
   isDefaultPrefs,
   parsePrefs,
+  recentIds,
+  REPEAT_WINDOW,
   rollSettingsFrom,
   serializePrefs,
   type RollPrefs,

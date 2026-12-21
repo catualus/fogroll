@@ -10,13 +10,16 @@
     newSeed,
     NO_ITEM,
     PERK_SLOTS,
+    recentIds,
     rerollSlot,
     roll,
     type Loadout,
     type RoleChoice,
     type RollResult,
+    type RollSettings,
     type Slot,
   } from "@fogroll/engine";
+  import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import type { Rarity } from "@fogroll/schema";
   import { goto } from "$app/navigation";
   import { onMount, tick } from "svelte";
@@ -72,8 +75,15 @@
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
-  /** The perk just banned from a slot, to offer an undo. */
-  let lastBan = $state<{ id: string; name: string; role: string } | null>(null);
+  /** What was just banned or skipped from a slot, to offer an undo. */
+  let lastBan = $state<{
+    id: string;
+    name: string;
+    how: "ban" | "skip";
+    /** A perk's side, for the link to the perk list. */
+    perkRole: string | null;
+  } | null>(null);
+  let slotMenu: SlotMenu | undefined = $state();
   let undoButton: HTMLButtonElement | undefined = $state();
   /** The slots the person locked. Replaced, never mutated. */
   let pinned = $state.raw<ReadonlySet<Slot>>(new Set());
@@ -269,9 +279,7 @@
         const side = query.get("role");
         if (linked) {
           // A shared link opens its loadout.
-          if (
-            apply(roll(loaded.index, settings.rollSettings, newSeed(), linked), new Set(), true)
-          ) {
+          if (apply(roll(loaded.index, rollSettings(), newSeed(), linked), new Set(), true)) {
             beginReveal();
           }
         } else if (chosen && loaded.index.snapshot.characters[chosen]) {
@@ -295,6 +303,14 @@
     );
     return () => sync.stop();
   });
+
+  /** The settings to roll with; with "no repeats" on, the last few rolls are left out too. */
+  function rollSettings(): RollSettings {
+    const recent = settings.noRepeats
+      ? recentIds(history.entries.map((entry) => decodeLoadout(entry.code)))
+      : new Set<string>();
+    return settings.rollSettingsAvoiding(recent);
+  }
 
   /**
    * Shows a roll's result. `kept` holds the ids the person locked: if the engine had to drop one,
@@ -357,7 +373,7 @@
     pinned = new Set();
     rerolled = null;
     spun = false;
-    apply(roll(index, settings.rollSettings, newSeed(), locks), new Set(), true);
+    apply(roll(index, rollSettings(), newSeed(), locks), new Set(), true);
   }
 
   /**
@@ -452,7 +468,7 @@
     rerolled = null;
     const free = new Set(ALL_SLOTS.filter((s) => !pinned.has(s)));
     const locks = loadout ? lockLoadout(loadout, free) : {};
-    if (apply(roll(index, settings.rollSettings, newSeed(), locks), pinnedIds())) beginReveal();
+    if (apply(roll(index, rollSettings(), newSeed(), locks), pinnedIds())) beginReveal();
   }
 
   /** This character, locked, with everything else rolled for them. */
@@ -464,7 +480,7 @@
     if (settings.role !== "any" && settings.role !== chosen.role) settings.setRole(chosen.role);
     pinned = new Set<Slot>(["character"]);
     rerolled = null;
-    const result = roll(index, settings.rollSettings, newSeed(), { characterId });
+    const result = roll(index, rollSettings(), newSeed(), { characterId });
     if (apply(result, new Set([characterId]))) beginReveal();
   }
 
@@ -483,7 +499,7 @@
     spun = false;
     reveal.settle();
     apply(
-      rerollSlot(index, settings.rollSettings, before, slot, newSeed(), pinned),
+      rerollSlot(index, rollSettings(), before, slot, newSeed(), pinned),
       pinnedIds(),
       false,
       true,
@@ -498,25 +514,124 @@
     }
   }
 
-  /** Bans the perk in a slot, so it's never rolled again, and rolls another in its place. */
-  function banPerk(slot: number) {
-    const id = loadout?.perkIds[slot];
-    const perk = id ? index?.snapshot.perks[id] : undefined;
-    if (!perk) return;
-    settings.setBanned([perk.id], true);
+  /** What a slot holds, by id and name; null for an empty slot or "no item". */
+  function thingIn(slot: Slot): { id: string; name: string; perkRole: string | null } | null {
+    if (!index || !loadout) return null;
+    const id = valueIn(loadout, slot);
+    if (!id || id === NO_ITEM) return null;
+    const { snapshot } = index;
+    const found =
+      slot === "character"
+        ? snapshot.characters[id]
+        : slot === "item"
+          ? snapshot.items[id]
+          : slot === "offering"
+            ? snapshot.offerings[id]
+            : typeof slot === "number"
+              ? snapshot.perks[id]
+              : snapshot.addons[id];
+    if (!found) return null;
+    return { id, name: found.name, perkRole: typeof slot === "number" ? loadout.role : null };
+  }
+
+  /**
+   * Bans what's in a slot (never rolled again), or skips it until the tab closes, and rolls
+   * something else in its place.
+   */
+  function dropFrom(slot: Slot, how: "ban" | "skip") {
+    const thing = thingIn(slot);
+    if (!thing || reveal.active) return;
+    if (how === "ban") settings.setBanned([thing.id], true);
+    else settings.setAvoided(thing.id, true);
     if (pinned.has(slot)) togglePin(slot);
     rerollOne(slot);
-    lastBan = { id: perk.id, name: perk.name, role: perk.role };
-    // The slot's Ban button now holds another perk: move focus off it, so a double click
+    lastBan = { ...thing, how };
+    // The slot's Ban button now holds something else: move focus off it, so a double click
     // doesn't ban that one too.
     void tick().then(() => undoButton?.focus());
   }
 
   function undoBan() {
     if (!lastBan) return;
-    settings.setBanned([lastBan.id], false);
+    if (lastBan.how === "ban") settings.setBanned([lastBan.id], false);
+    else settings.setAvoided(lastBan.id, false);
     lastBan = null;
     rollButton?.focus();
+  }
+
+  /** The slot an event happened in, from the `data-slot` on its box. */
+  function slotAt(target: EventTarget | null): { slot: Slot; box: HTMLElement } | null {
+    if (!(target instanceof Element)) return null;
+    const box = target.closest<HTMLElement>("[data-slot]");
+    const raw = box?.dataset.slot;
+    if (!box || raw === undefined) return null;
+    return { slot: /^\d+$/.test(raw) ? Number(raw) : (raw as Slot), box };
+  }
+
+  const SLOT_NAMES: Record<string, string> = {
+    character: "character",
+    item: "item",
+    offering: "offering",
+  };
+  const slotName = (slot: Slot) =>
+    typeof slot === "number"
+      ? "perk"
+      : (SLOT_NAMES[slot] ?? (slot.startsWith("addon-") ? "add-on" : "slot"));
+
+  /** A rolled slot's own menu, in place of the browser's (which stays for selected text). */
+  function openSlotMenu(event: MouseEvent) {
+    const hit = slotAt(event.target);
+    if (!hit || !loadout || reveal.active) return;
+    if (window.getSelection()?.toString()) return;
+    const { slot, box } = hit;
+    const thing = thingIn(slot);
+    const fixed = typeof slot === "number" && fixedPerks;
+    if (fixed || (!thing && slot !== "item")) return;
+    event.preventDefault();
+    const name = slotName(slot);
+    const locked = pinned.has(slot);
+    const items: SlotMenuItem[] = [];
+    if (!locked) {
+      items.push({ label: `Re-roll this ${name}`, action: () => rerollOne(slot) });
+    }
+    items.push({
+      label: locked ? "Unlock" : "Lock",
+      hint: locked ? "Rolls will change it again" : "Rolls keep it",
+      action: () => togglePin(slot),
+    });
+    if (thing) {
+      items.push(
+        {
+          label: "Skip for now",
+          hint: "Not rolled again until you close this tab",
+          action: () => dropFrom(slot, "skip"),
+        },
+        {
+          label: "Ban",
+          hint: "Never rolled again. Middle-click bans too",
+          danger: true,
+          action: () => dropFrom(slot, "ban"),
+        },
+      );
+    }
+    // From the keyboard's menu key the point is 0, 0: open at the slot's corner instead.
+    const rect = box.getBoundingClientRect();
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    void slotMenu?.show(
+      thing?.name ?? "No item",
+      items,
+      fromKeyboard ? rect.left + 16 : event.clientX,
+      fromKeyboard ? rect.top + 16 : event.clientY,
+    );
+  }
+
+  /** Middle-click bans what's in a slot, with an undo. */
+  function middleClick(event: MouseEvent) {
+    if (event.button !== 1) return;
+    const hit = slotAt(event.target);
+    if (!hit || (typeof hit.slot === "number" && fixedPerks)) return;
+    event.preventDefault();
+    dropFrom(hit.slot, "ban");
   }
 
   function togglePin(slot: Slot | null) {
@@ -570,13 +685,13 @@
   let settingsBefore = "";
 
   function openSettings(tab?: Parameters<SettingsPanel["open"]>[0]) {
-    settingsBefore = JSON.stringify(settings.rollSettings);
+    settingsBefore = JSON.stringify([settings.role, settings.prefs]);
     settingsPanel?.open(tab);
   }
 
   /** Done in Settings: a change shows at once (locks kept) rather than at the next Roll. */
   function settingsClosed() {
-    if (!loadout || JSON.stringify(settings.rollSettings) !== settingsBefore) rollAll();
+    if (!loadout || JSON.stringify([settings.role, settings.prefs]) !== settingsBefore) rollAll();
   }
 
   /**
@@ -649,7 +764,17 @@
   />
 </svelte:head>
 
-<svelte:window onclickcapture={skipSpin} onkeydown={onKey} />
+<svelte:window
+  onclickcapture={skipSpin}
+  onkeydown={onKey}
+  oncontextmenu={openSlotMenu}
+  onauxclick={middleClick}
+  onmousedown={(event) => {
+    // Middle-click on a slot bans it: keep the browser from starting to scroll.
+    if (event.button === 1 && slotAt(event.target)) event.preventDefault();
+  }}
+/>
+<SlotMenu bind:this={slotMenu} />
 
 <div class="mx-auto max-w-6xl px-5 pt-8 pb-16 sm:px-8">
   <h1 class="sr-only">Roll a Dead by Daylight loadout</h1>
@@ -794,10 +919,16 @@
     {/if}
     {#if lastBan}
       <div
-        class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 border-stain/70 bg-raised px-4 py-3 text-quiet"
+        class={[
+          "flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 bg-raised px-4 py-3 text-quiet",
+          lastBan.how === "ban" ? "border-stain/70" : "border-rule",
+        ]}
       >
         <p role="status">
-          <span class="text-ink" translate="no">{lastBan.name}</span> is banned and won’t be rolled again.
+          <span class="text-ink" translate="no">{lastBan.name}</span>
+          {lastBan.how === "ban"
+            ? "is banned and won’t be rolled again."
+            : "is skipped until you close this tab."}
         </p>
         <span class="flex gap-3 font-display text-lg">
           <button
@@ -808,12 +939,22 @@
           >
             Undo
           </button>
-          <a
-            href="/perks/?side={lastBan.role}#perk-{encodeURIComponent(lastBan.id)}"
-            class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
-          >
-            See banned perks
-          </a>
+          {#if lastBan.how === "ban" && lastBan.perkRole}
+            <a
+              href="/perks/?side={lastBan.perkRole}#perk-{encodeURIComponent(lastBan.id)}"
+              class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+            >
+              See banned perks
+            </a>
+          {:else if lastBan.how === "ban"}
+            <button
+              type="button"
+              class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+              onclick={() => openSettings("banned")}
+            >
+              See all bans
+            </button>
+          {/if}
         </span>
       </div>
     {/if}
@@ -824,6 +965,7 @@
   {:else if loadout && character}
     <!-- The stage: the character in their side's light. -->
     <section
+      data-slot="character"
       aria-label="Character"
       class={[
         "relative mt-8 flex items-end gap-4 border-b border-rule sm:gap-8",
@@ -928,6 +1070,7 @@
           {const phase = $derived(reveal.phase(slot))}
           {const face = $derived(reveal.perkFaces[slot] ?? null)}
           <li
+            data-slot={slot}
             class={[
               "flex flex-col rounded-lg border bg-raised p-4 transition-[border-color] duration-150",
               locked ? "border-accent" : "border-rule",
@@ -1014,7 +1157,7 @@
                   type="button"
                   class="rounded px-1 text-quiet transition-colors hover:text-stain-text disabled:opacity-50"
                   disabled={!settings.ready || reveal.active}
-                  onclick={() => banPerk(slot)}
+                  onclick={() => dropFrom(slot, "ban")}
                 >
                   Ban<span class="sr-only">{` ${perk.name} and roll another`}</span>
                 </button>
@@ -1059,6 +1202,7 @@
           <!-- During a spin the unlocked extras wait in the fog, then clear one after another. -->
           {const veiled = $derived(reveal.active && !locked)}
           <li
+            data-slot={extra.slot ?? undefined}
             class={[
               "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border p-3 transition-[border-color] duration-150",
               extra.rarity === null ? "border-dashed border-rule" : "bg-raised",

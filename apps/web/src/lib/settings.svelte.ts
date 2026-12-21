@@ -23,10 +23,15 @@ interface StoredV1 {
   owned: string[] | null;
   /** Added in phase 4; older saved settings get the defaults. */
   filters?: ExtraFilters;
-  /** Perk ids never to roll. Added with the perk browser; older saved settings have none. */
+  /**
+   * Ids never to roll. Perks only at first (with the perk browser); later any kind. Older saved
+   * settings have none.
+   */
   banned?: string[];
   /** The perk challenge. Added with challenges; older saved settings have none. */
   challenge?: Challenge;
+  /** Leave out the last few rolls' characters and perks. Older saved settings have it off. */
+  noRepeats?: boolean;
 }
 
 const ROLE_CHOICES: readonly RoleChoice[] = ["any", "survivor", "killer"];
@@ -62,6 +67,7 @@ function parse(raw: string | null): StoredV1 | null {
       challenge: CHALLENGES.includes(v.challenge as Challenge)
         ? (v.challenge as Challenge)
         : "none",
+      noRepeats: v.noRepeats === true,
     };
   } catch {
     return null;
@@ -75,9 +81,15 @@ export class Settings {
   owned = $state.raw<ReadonlySet<string> | null>(null);
   /** Replaced, never mutated. */
   filters = $state.raw<ExtraFilters>({ ...DEFAULT_FILTERS });
-  /** Perk ids never to roll. Replaced, never mutated. */
+  /** Ids never to roll, of any kind. Replaced, never mutated. */
   banned = $state.raw<ReadonlySet<string>>(new Set());
+  /**
+   * Ids skipped for now: left out while there's anything else, never saved or synced, so they
+   * come back when the tab is closed. Replaced, never mutated.
+   */
+  avoided = $state.raw<ReadonlySet<string>>(new Set());
   challenge = $state<Challenge>("none");
+  noRepeats = $state(false);
   /** False until saved settings are read, so the page never shows a choice it's about to change. */
   ready = $state(false);
   /** Called after each change is saved; sync listens here. */
@@ -89,6 +101,7 @@ export class Settings {
       owned: this.owned === null ? null : [...this.owned],
       perkPool: this.perkPool,
       banned: [...this.banned],
+      noRepeats: this.noRepeats,
       filters: this.filters,
       challenge: this.challenge,
     };
@@ -101,15 +114,23 @@ export class Settings {
     this.filters = { ...prefs.filters };
     this.banned = new Set(prefs.banned);
     this.challenge = prefs.challenge;
+    this.noRepeats = prefs.noRepeats;
     this.save();
   }
 
   get rollSettings(): RollSettings {
+    return this.rollSettingsAvoiding(new Set());
+  }
+
+  /** The roll settings, also leaving out `recent` (the last rolls' ids) while there's enough else. */
+  rollSettingsAvoiding(recent: ReadonlySet<string>): RollSettings {
+    const avoid = this.noRepeats ? new Set([...this.avoided, ...recent]) : this.avoided;
     return {
       role: this.role,
       perkPool: this.perkPool,
       ownedCharacterIds: this.owned,
-      bannedPerkIds: this.banned,
+      bannedIds: this.banned,
+      ...(avoid.size > 0 && { avoidIds: avoid }),
       filters: this.filters,
       challenge: this.challenge,
     };
@@ -130,6 +151,7 @@ export class Settings {
       this.filters = stored.filters ?? { ...DEFAULT_FILTERS };
       this.banned = new Set(stored.banned);
       this.challenge = stored.challenge ?? "none";
+      this.noRepeats = stored.noRepeats ?? false;
     }
     this.ready = true;
   }
@@ -143,6 +165,7 @@ export class Settings {
       filters: this.filters,
       banned: [...this.banned].sort(),
       challenge: this.challenge,
+      noRepeats: this.noRepeats,
     };
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(stored));
@@ -184,11 +207,24 @@ export class Settings {
     this.save();
   }
 
-  isBanned(perkId: string): boolean {
-    return this.banned.has(perkId);
+  isBanned(id: string): boolean {
+    return this.banned.has(id);
   }
 
-  /** Bans or unbans some perks. */
+  /** Skips something for now, or stops skipping it. Not saved: it lasts until the tab closes. */
+  setAvoided(id: string, avoided: boolean): void {
+    const next = new Set(this.avoided);
+    if (avoided) next.add(id);
+    else next.delete(id);
+    this.avoided = next;
+  }
+
+  setNoRepeats(on: boolean): void {
+    this.noRepeats = on;
+    this.save();
+  }
+
+  /** Bans or unbans some ids: perks, characters, items, add-ons or offerings. */
   setBanned(ids: Iterable<string>, banned: boolean): void {
     const next = new Set(this.banned);
     for (const id of ids) {

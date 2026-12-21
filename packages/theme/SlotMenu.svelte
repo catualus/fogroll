@@ -1,0 +1,112 @@
+<script lang="ts" module>
+  export interface SlotMenuItem {
+    label: string;
+    /** A line under the label: what it does, in a few words. */
+    hint?: string;
+    /** Drawn in the killer red, for the one that can't be taken back in a click. */
+    danger?: boolean;
+    action: () => void;
+  }
+</script>
+
+<script lang="ts">
+  /**
+   * The menu a rolled slot opens on right-click (or the keyboard's menu key): re-roll it, keep it,
+   * avoid it for now, or ban it. Shared by the website and the desktop helper; one at a time.
+   */
+  import { tick } from "svelte";
+
+  let items = $state.raw<SlotMenuItem[]>([]);
+  let title = $state("");
+  let at = $state({ x: 0, y: 0 });
+  let open = $state(false);
+  let menu: HTMLDivElement | undefined = $state();
+  let returnTo: HTMLElement | null = null;
+
+  /** Opens at a point in the window (the pointer, or the focused slot's corner). */
+  export async function show(heading: string, list: SlotMenuItem[], x: number, y: number) {
+    returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    title = heading;
+    items = list;
+    at = { x, y };
+    open = true;
+    await tick();
+    if (!menu) return;
+    // Kept inside the window, flipping to the other side of the point when it would spill.
+    const { width, height } = menu.getBoundingClientRect();
+    at = {
+      x: x + width > innerWidth - 8 ? Math.max(8, x - width) : x,
+      y: y + height > innerHeight - 8 ? Math.max(8, y - height) : y,
+    };
+    menu.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }
+
+  function close(restore = true) {
+    if (!open) return;
+    open = false;
+    if (restore) returnTo?.focus({ preventScroll: true });
+  }
+
+  function choose(item: SlotMenuItem) {
+    close();
+    item.action();
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    const buttons = [...(menu?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const now = buttons.indexOf(document.activeElement as HTMLElement);
+    const go = (i: number) => buttons[(i + buttons.length) % buttons.length]?.focus();
+    if (event.key === "Escape") close();
+    else if (event.key === "ArrowDown") go(now + 1);
+    else if (event.key === "ArrowUp") go(now - 1);
+    else if (event.key === "Home") go(0);
+    else if (event.key === "End") go(buttons.length - 1);
+    else if (event.key === "Tab") close();
+    else return;
+    event.preventDefault();
+  }
+</script>
+
+<svelte:window
+  onpointerdowncapture={(event) => {
+    if (open && !(event.target instanceof Node && menu?.contains(event.target))) close(false);
+  }}
+  onblur={() => close(false)}
+  onresize={() => close(false)}
+  onscrollcapture={() => close(false)}
+/>
+
+{#if open}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    bind:this={menu}
+    role="menu"
+    tabindex="-1"
+    aria-label={title}
+    class="fixed z-50 w-64 rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
+    style:left="{at.x}px"
+    style:top="{at.y}px"
+    onkeydown={onKeydown}
+    oncontextmenu={(event) => event.preventDefault()}
+  >
+    <p class="truncate px-3 pt-1.5 pb-1 font-display text-base text-quiet" translate="no">
+      {title}
+    </p>
+    {#each items as item (item.label)}
+      <button
+        type="button"
+        role="menuitem"
+        class={[
+          "block w-full rounded-md px-3 py-1.5 text-left outline-none hover:bg-lifted focus-visible:bg-lifted",
+          item.danger ? "text-stain-text" : "text-ink",
+        ]}
+        onclick={() => choose(item)}
+      >
+        <span class="block font-display text-lg leading-tight">{item.label}</span>
+        {#if item.hint}
+          <span class="block text-sm leading-snug text-quiet">{item.hint}</span>
+        {/if}
+      </button>
+    {/each}
+  </div>
+{/if}

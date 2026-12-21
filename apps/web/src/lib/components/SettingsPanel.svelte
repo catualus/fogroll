@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Challenge, ExtraFilters, PerkPool } from "@fogroll/engine";
+  import { REPEAT_WINDOW, type Challenge, type ExtraFilters, type PerkPool } from "@fogroll/engine";
   import type { Role, Snapshot } from "@fogroll/schema";
   import { iconUrl, type Icons } from "../data.ts";
   import { tick } from "svelte";
@@ -28,10 +28,37 @@
   let tab = $state("rolling");
   let query = $state("");
 
-  export function open(at?: "rolling" | "sync" | Role) {
+  export function open(at?: "rolling" | "sync" | "banned" | Role) {
     if (at) tab = at;
     dialog?.showModal();
   }
+
+  /** Banned or skipped ids, grouped by kind and named, for the Bans tab. */
+  function grouped(ids: ReadonlySet<string>) {
+    const kinds = [
+      { title: "Characters", record: snapshot.characters },
+      { title: "Perks", record: snapshot.perks },
+      { title: "Items", record: snapshot.items },
+      { title: "Add-ons", record: snapshot.addons },
+      { title: "Offerings", record: snapshot.offerings },
+    ] as const;
+    const groups = kinds.map((kind) => ({
+      title: kind.title as string,
+      entries: [...ids]
+        .flatMap((id) => {
+          const found = (kind.record as Record<string, { name: string } | undefined>)[id];
+          return found ? [{ id, name: found.name }] : [];
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+    // Ids no longer in the game still count as banned; they're listed so they can go.
+    const known = new Set(groups.flatMap((g) => g.entries.map((e) => e.id)));
+    const gone = [...ids].filter((id) => !known.has(id)).map((id) => ({ id, name: id }));
+    if (gone.length > 0) groups.push({ title: "No longer in the game", entries: gone });
+    return groups.filter((g) => g.entries.length > 0);
+  }
+  const bannedGroups = $derived(grouped(settings.banned));
+  const skippedGroups = $derived(grouped(settings.avoided));
 
   const allIds = $derived(Object.keys(snapshot.characters));
   const sides = $derived({
@@ -55,6 +82,7 @@
     },
     { id: "killer", label: "Killers", count: `${counts.killer.owned}/${counts.killer.total}` },
     { id: "chapters", label: "Chapters" },
+    { id: "banned", label: "Bans", count: String(settings.banned.size + settings.avoided.size) },
     { id: "sync", label: "Sync" },
   ]);
 
@@ -144,6 +172,29 @@
     "rounded-md border border-rule px-2.5 py-1 font-display text-base text-quiet transition-colors hover:border-quiet hover:text-ink";
 </script>
 
+{#snippet idGroups(
+  groups: { title: string; entries: { id: string; name: string }[] }[],
+  undo: string,
+  onUndo: (id: string) => void,
+)}
+  {#if groups.length === 0}
+    <p class="mt-3 text-quiet italic">Nothing here.</p>
+  {/if}
+  {#each groups as group (group.title)}
+    <h4 class="mt-4 font-display text-lg text-quiet">{group.title}</h4>
+    <ul class="mt-1 divide-y divide-rule rounded-md border border-rule">
+      {#each group.entries as entry (entry.id)}
+        <li class="flex items-center justify-between gap-3 px-3 py-1.5">
+          <span class="min-w-0 truncate" translate="no">{entry.name}</span>
+          <button type="button" class={smallButton} onclick={() => onUndo(entry.id)}>
+            {undo}<span class="sr-only">{` ${entry.name}`}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/each}
+{/snippet}
+
 <!-- A click on the dimmed backdrop (the dialog itself, outside its content) closes it. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
@@ -210,19 +261,34 @@
               {/each}
             </div>
             <p class="mt-3 text-sm text-quiet">
-              {settings.banned.size === 0
-                ? "No perks banned."
-                : `${settings.banned.size} perk${settings.banned.size === 1 ? "" : "s"} banned, never rolled.`}
-              <a
-                href="/perks/"
-                class="text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+              Right-click anything rolled to ban it or skip it for now; middle-click bans it.
+              <button
+                type="button"
+                class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+                onclick={() => (tab = "banned")}
               >
-                {settings.banned.size === 0
-                  ? "Ban perks on the Perks page"
-                  : "See them on the Perks page"}
-              </a>
+                {settings.banned.size === 0 ? "Nothing banned yet" : "See your bans"}
+              </button>
             </p>
           </fieldset>
+
+          <label class="flex cursor-pointer items-baseline gap-2.5">
+            <input
+              type="checkbox"
+              class="size-4 translate-y-0.5 accent-[var(--accent)]"
+              checked={settings.noRepeats}
+              aria-labelledby="no-repeats"
+              aria-describedby="no-repeats-hint"
+              onchange={(event) => settings.setNoRepeats(event.currentTarget.checked)}
+            />
+            <span>
+              <span id="no-repeats" class="font-display text-xl font-semibold">No repeats</span>
+              <span id="no-repeats-hint" class="block text-sm text-quiet">
+                Leave out the characters and perks of your last {REPEAT_WINDOW} rolls, while there’s enough
+                else to roll.
+              </span>
+            </span>
+          </label>
 
           <fieldset>
             <legend class="font-display text-xl font-semibold">Challenge</legend>
@@ -344,6 +410,37 @@
               }}
             />
           </div>
+        </div>
+      {:else if tab === "banned"}
+        <div
+          role="tabpanel"
+          id="settings-panel-banned"
+          aria-labelledby="settings-tab-banned"
+          class="space-y-8"
+        >
+          <section aria-labelledby="bans-title">
+            <h3 id="bans-title" class="font-display text-xl font-semibold">Banned</h3>
+            <p class="mt-1 text-sm text-quiet">
+              Never rolled, here or in the desktop helper, unless you lock it yourself. Right-click
+              anything rolled to ban it, or middle-click it.
+              <a
+                href="/perks/"
+                class="text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+              >
+                Ban perks by name on the Perks page
+              </a>
+            </p>
+            {@render idGroups(bannedGroups, "Unban", (id) => settings.setBanned([id], false))}
+          </section>
+          <section aria-labelledby="skipped-title">
+            <h3 id="skipped-title" class="font-display text-xl font-semibold">Skipped for now</h3>
+            <p class="mt-1 text-sm text-quiet">
+              Left out while there’s anything else to roll, until you close this tab.
+            </p>
+            {@render idGroups(skippedGroups, "Stop skipping", (id) =>
+              settings.setAvoided(id, false),
+            )}
+          </section>
         </div>
       {:else if tab === "sync"}
         <div role="tabpanel" id="settings-panel-sync" aria-labelledby="settings-tab-sync">

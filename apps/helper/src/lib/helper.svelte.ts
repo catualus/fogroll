@@ -3,19 +3,27 @@
  * sends it, so there's one source of truth, saved to disk after every change.
  */
 import {
+  addonSlot,
   challengeLabel,
   DEFAULT_PREFS,
   decodeLoadout,
   describeRollError,
   encodeLoadout,
   newSeed,
+  NO_ITEM,
   parsePrefs,
+  recentIds,
+  REPEAT_WINDOW,
+  rerollSlot,
   roll,
   rollSettingsFrom,
   serializePrefs,
+  type Loadout,
   type Locks,
   type RoleChoice,
   type RollPrefs,
+  type RollSettings,
+  type Slot,
 } from "@fogroll/engine";
 import type { Character, Perk, Rarity, Role } from "@fogroll/schema";
 import {
@@ -164,12 +172,23 @@ function parseSettings(raw: string | null): OverlaySettings {
 export interface ShownLoadout {
   character: Character;
   perks: Perk[];
+  /** Each shown perk's slot in the loadout (a challenge can leave slots empty). */
+  perkSlots: number[];
   /** What the challenge came to, e.g. "Themed: Tracking"; null without one. */
   challenge: string | null;
   /** Whether the label adds anything to a spoken loadout: a perk count doesn't. */
   sayChallenge: boolean;
   /** Item or power, add-ons and offering, as name, icon and bloodweb rarity. */
-  extras: { label: string; name: string; icon: string | null; rarity: Rarity }[];
+  extras: {
+    label: string;
+    name: string;
+    icon: string | null;
+    rarity: Rarity;
+    /** Null for what can't be re-rolled or banned on its own: a killer's power. */
+    slot: Slot | null;
+    /** What's in the slot; null for the power or no item. */
+    id: string | null;
+  }[];
 }
 
 export { askFor, detailLabel, missedBy, ruleLabel, type Ask } from "./labels.ts";
@@ -192,6 +211,12 @@ export class Helper {
    * no roster of its own to edit); the defaults roll from everything.
    */
   prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
+  /** Ids skipped for now: left out while there's anything else, until the helper closes. */
+  avoided = $state.raw<ReadonlySet<string>>(new Set());
+  /** What was just banned or skipped from a slot, to offer an undo. */
+  lastDrop = $state<{ id: string; name: string; how: "ban" | "skip" } | null>(null);
+  /** The loadouts shown before this one this session, newest first, for "no repeats". */
+  #recent: string[] = [];
   /** Sync with the website and other PCs (see sync.svelte.ts). */
   sync = new HelperSync(this);
   /** Each survivor's fate, read from saved scoreboards and learned from the player. */
@@ -512,9 +537,14 @@ export class Helper {
     const { snapshot } = data.index;
     const character = snapshot.characters[locks.characterId];
     if (!character) return null;
-    const perks = (locks.perkIds ?? []).flatMap((id) => {
+    const perks: Perk[] = [];
+    const perkSlots: number[] = [];
+    (locks.perkIds ?? []).forEach((id, slot) => {
       const perk = id ? snapshot.perks[id] : undefined;
-      return perk ? [perk] : [];
+      if (perk) {
+        perks.push(perk);
+        perkSlots.push(slot);
+      }
     });
     const extras: ShownLoadout["extras"] = [];
     if (character.role === "killer") {
@@ -525,6 +555,8 @@ export class Helper {
           name: power.name,
           icon: iconUrl(data.icons.powers[power.id]),
           rarity: "none",
+          slot: null,
+          id: null,
         });
       }
     } else {
@@ -536,11 +568,13 @@ export class Helper {
               name: item.name,
               icon: iconUrl(data.icons.items[item.id]),
               rarity: item.rarity,
+              slot: "item",
+              id: item.id,
             }
-          : { label: "Item", name: "No item", icon: null, rarity: "none" },
+          : { label: "Item", name: "No item", icon: null, rarity: "none", slot: "item", id: null },
       );
     }
-    for (const id of locks.addonIds ?? []) {
+    (locks.addonIds ?? []).forEach((id, i) => {
       const addon = id ? snapshot.addons[id] : undefined;
       if (addon) {
         extras.push({
@@ -548,9 +582,11 @@ export class Helper {
           name: addon.name,
           icon: iconUrl(data.icons.addons[addon.id]),
           rarity: addon.rarity,
+          slot: addonSlot(i),
+          id: addon.id,
         });
       }
-    }
+    });
     const offering = locks.offeringId ? snapshot.offerings[locks.offeringId] : undefined;
     if (offering) {
       extras.push({
@@ -558,11 +594,13 @@ export class Helper {
         name: offering.name,
         icon: iconUrl(data.icons.offerings[offering.id]),
         rarity: offering.rarity,
+        slot: "offering",
+        id: offering.id,
       });
     }
     const challenge = locks.challenge ? challengeLabel(locks.challenge) : null;
     const sayChallenge = !!locks.challenge && locks.challenge.kind !== "fewer";
-    return { character, perks, challenge, sayChallenge, extras };
+    return { character, perks, perkSlots, challenge, sayChallenge, extras };
   }
 
   /** The character a loadout code was rolled with, for the results list. */
@@ -640,17 +678,97 @@ export class Helper {
       .then(() => saveText("settings.json", text));
   }
 
+  /** The roll settings for a side: the synced preferences, plus what's skipped or recent. */
+  #settingsFor(role: RoleChoice): RollSettings {
+    const recent = this.prefs.noRepeats
+      ? recentIds([this.streak.loadout, ...this.#recent].map((c) => (c ? decodeLoadout(c) : null)))
+      : new Set<string>();
+    return rollSettingsFrom(this.prefs, role, new Set([...this.avoided, ...recent]));
+  }
+
+  /** Shows a new loadout, remembering the one it replaces for "no repeats". */
+  #show(loadout: Loadout) {
+    if (this.streak.loadout) {
+      this.#recent = [this.streak.loadout, ...this.#recent].slice(0, REPEAT_WINDOW);
+    }
+    this.problem = null;
+    this.#setStreak(setLoadout(this.streak, encodeLoadout(loadout)));
+  }
+
   #roll(role: RoleChoice, locks: Locks = {}): boolean {
     const data = this.data;
     if (!data) return false;
-    const result = roll(data.index, rollSettingsFrom(this.prefs, role), newSeed(), locks);
+    const result = roll(data.index, this.#settingsFor(role), newSeed(), locks);
     if (!result.ok) {
       this.problem = describeRollError(result.error);
       return false;
     }
-    this.problem = null;
-    this.#setStreak(setLoadout(this.streak, encodeLoadout(result.loadout)));
+    this.#show(result.loadout);
     return true;
+  }
+
+  /** The loadout on show, as the engine has it: every slot locked to what's there. */
+  #current(): Loadout | null {
+    const data = this.data;
+    const locks = this.streak.loadout ? decodeLoadout(this.streak.loadout) : null;
+    if (!data || !locks) return null;
+    const result = roll(data.index, rollSettingsFrom(this.prefs, "any"), 0, locks);
+    return result.ok ? result.loadout : null;
+  }
+
+  /** Whether a slot can be re-rolled or banned from here: Ironman picks the killer itself. */
+  canChange(slot: Slot): boolean {
+    return !(slot === "character" && this.streak.mode === "ironman");
+  }
+
+  /** Rolls one slot again and keeps the rest. */
+  rerollSlot(slot: Slot) {
+    const data = this.data;
+    const current = this.#current();
+    if (!data || !current || !this.canChange(slot)) return;
+    const result = rerollSlot(
+      data.index,
+      this.#settingsFor(current.role),
+      current,
+      slot,
+      newSeed(),
+    );
+    if (!result.ok) {
+      this.problem = describeRollError(result.error);
+      return;
+    }
+    this.#show(result.loadout);
+    this.lastDrop = null;
+  }
+
+  /**
+   * Bans what's in a slot (never rolled again, here or synced to the website), or skips it until
+   * the helper closes, and rolls something else in its place.
+   */
+  dropFrom(slot: Slot, id: string, name: string, how: "ban" | "skip") {
+    if (!this.canChange(slot) || id === NO_ITEM) return;
+    if (how === "ban") this.setPrefs({ ...this.prefs, banned: [...this.prefs.banned, id] });
+    else this.avoided = new Set([...this.avoided, id]);
+    this.rerollSlot(slot);
+    // The Bans panel says so, with an undo.
+    this.lastDrop = { id, name, how };
+  }
+
+  /** Takes back a ban or skip: the last one, or any from the list. */
+  unban(id: string) {
+    if (this.prefs.banned.includes(id)) {
+      this.setPrefs({ ...this.prefs, banned: this.prefs.banned.filter((b) => b !== id) });
+    }
+    if (this.avoided.has(id)) {
+      const next = new Set(this.avoided);
+      next.delete(id);
+      this.avoided = next;
+    }
+    if (this.lastDrop?.id === id) this.lastDrop = null;
+  }
+
+  setNoRepeats(on: boolean) {
+    this.setPrefs({ ...this.prefs, noRepeats: on });
   }
 
   /** Ironman: a killer not yet won with in this streak, other than the current one if possible. */
@@ -664,6 +782,7 @@ export class Helper {
 
   /** Rolls a new character and build (in Ironman, the next killer). */
   reroll() {
+    this.lastDrop = null;
     const rolled =
       this.streak.mode === "ironman" ? this.#rollIronman() : this.#roll(this.streak.role);
     const shown = this.shown;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RoleChoice } from "@fogroll/engine";
   import type { Helper } from "../helper.svelte.ts";
+  import BansPanel from "../BansPanel.svelte";
   import LoadoutHero from "../LoadoutHero.svelte";
   import RecentResults from "../RecentResults.svelte";
   import ResultEntry from "../ResultEntry.svelte";
@@ -85,6 +86,7 @@
       </div>
       <div class="self-start @3xl:col-start-1 @3xl:row-start-2">
         <ResultEntry {helper} />
+        <div class="mt-4"><BansPanel {helper} /></div>
       </div>
     </div>
   </div>
