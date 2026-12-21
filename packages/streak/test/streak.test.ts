@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  correctMatch,
   initialState,
   ironmanLeft,
   judge,
@@ -10,6 +11,7 @@ import {
   presetOf,
   recentMatches,
   record,
+  removeMatch,
   reset,
   serializeState,
   setLoadout,
@@ -250,6 +252,38 @@ describe("undo", () => {
 
   it("returns null when there's nothing to undo", () => {
     expect(undo(initialState())).toBeNull();
+  });
+});
+
+describe("correcting a past match", () => {
+  it("recounts the streak when an old loss was really a win", () => {
+    // Played at 0..4: the loss at 2 broke the streak.
+    const played = play(initialState(), "WWLWW");
+    expect(summarize(played)).toMatchObject({ current: 2, best: 2, losses: 1 });
+    const fixed = correctMatch(played, 2, "win")!;
+    expect(summarize(fixed)).toMatchObject({ current: 5, best: 5, wins: 5, losses: 0 });
+  });
+
+  it("keeps a counted match's numbers but makes it the player's call", () => {
+    const state = record({ ...initialState(), rules: COMMUNITY }, killer(1), 7)!;
+    expect(state.log[0]).toMatchObject({ result: "loss" });
+    const fixed = correctMatch(state, 7, "win")!;
+    expect(fixed.log[0]).toMatchObject({ result: "win", details: { kills: 1, judged: "win" } });
+    // Marking the hatch no longer judges it again.
+    expect(toggleHatch(fixed)).toBeNull();
+    const voided = correctMatch(fixed, 7, "void")!;
+    expect(voided.log[0]).toMatchObject({ result: "void", details: { kills: 1 } });
+    expect(voided.log[0]!.kind === "match" && voided.log[0]!.details.judged).toBeUndefined();
+  });
+
+  it("removes a match entered twice, and refuses what isn't there", () => {
+    const twice = play(initialState(), "WLL");
+    const once = removeMatch(twice, 2)!;
+    expect(once.log).toHaveLength(2);
+    expect(summarize(once)).toMatchObject({ current: 0, losses: 1 });
+    expect(removeMatch(twice, 99)).toBeNull();
+    expect(correctMatch(twice, 99, "win")).toBeNull();
+    expect(correctMatch(twice, 0, "win")).toBeNull();
   });
 });
 

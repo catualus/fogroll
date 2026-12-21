@@ -7,16 +7,19 @@
   import ResultEntry from "../ResultEntry.svelte";
   import ShrineCard from "../ShrineCard.svelte";
   import StreakTally from "../StreakTally.svelte";
+  import type { Page } from "../Rail.svelte";
+  import WelcomeGuide from "../WelcomeGuide.svelte";
 
-  let { helper, onhistory }: { helper: Helper; onhistory: () => void } = $props();
+  let { helper, ongo }: { helper: Helper; ongo: (page: Page) => void } = $props();
 
   const MODE_NAME = { classic: "Classic", randomizer: "Randomizer", ironman: "Ironman" } as const;
+  // Ironman's run ends when the lives run out, which with no lives is the first loss.
   const MODE_HINT = {
     classic: "One character and build until you roll again.",
     randomizer: "A new character and build after every result.",
-    ironman: "Win with every killer once. A loss starts over.",
+    ironman: "Win with every killer once. Run out of lives and it starts over.",
   } as const;
-  const IRONMAN_OWNED = "Win with every killer you own once. A loss starts over.";
+  const IRONMAN_OWNED = "Win with every killer you own once. Run out of lives and it starts over.";
   const ROLES: { value: RoleChoice; label: string }[] = [
     { value: "any", label: "Either" },
     { value: "survivor", label: "Survivor" },
@@ -69,6 +72,10 @@
     </div>
   </header>
 
+  {#if !helper.welcomed}
+    <WelcomeGuide {helper} {ongo} />
+  {/if}
+
   {#if helper.problem && helper.shown}
     <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{helper.problem}</p>
   {/if}
@@ -81,7 +88,7 @@
       <LoadoutHero {helper} />
       <div class="flex flex-col gap-5 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
         <StreakTally {helper} />
-        <RecentResults {helper} onall={onhistory} />
+        <RecentResults {helper} onall={() => ongo("history")} />
         <ShrineCard {helper} />
       </div>
       <div class="self-start @3xl:col-start-1 @3xl:row-start-2">

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { decodeLoadout } from "@fogroll/engine";
-  import { recentMatches, type Result } from "@fogroll/streak";
+  import { recentMatches, type MatchEntry, type Result } from "@fogroll/streak";
+  import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import { iconUrl } from "../data.ts";
   import { detailLabel, type Helper } from "../helper.svelte.ts";
   import StatsPanel from "../StatsPanel.svelte";
@@ -40,11 +41,33 @@
     return groups;
   });
 
+  let menu: SlotMenu | undefined = $state();
+
+  /** A match's menu: count it as another result, or take it out. */
+  function openFix(match: MatchEntry, x: number, y: number) {
+    const others = (["win", "loss", "draw", "void"] as const).filter((r) => r !== match.result);
+    const items: SlotMenuItem[] = others.map((result) => ({
+      label: result === "void" ? "Void it" : `Count it as a ${WORD[result].toLowerCase()}`,
+      hint: result === "void" ? "It won’t count either way" : undefined,
+      action: () => helper.fixMatch(match.at, result),
+    }));
+    items.push({
+      label: "Remove it",
+      hint: "For a match entered twice or by mistake",
+      danger: true,
+      action: () => helper.fixMatch(match.at, null),
+    });
+    const name = helper.characterName(match.loadout) || "No loadout";
+    void menu?.show(`${WORD[match.result]}, ${name}, ${time.format(match.at)}`, items, x, y);
+  }
+
   function portrait(code: string | null): string | null {
     const id = code ? decodeLoadout(code)?.characterId : null;
     return id ? iconUrl(helper.data?.icons.characters[id]) : null;
   }
 </script>
+
+<SlotMenu bind:this={menu} />
 
 <!-- Wide: the stats on the left, the matches beside them. -->
 <div class="@container space-y-8">
@@ -57,7 +80,27 @@
     <StatsPanel {helper} />
 
     <div class="space-y-8">
-      <h2 class="font-display text-2xl font-semibold">Matches</h2>
+      <div>
+        <h2 class="font-display text-2xl font-semibold">Matches</h2>
+        {#if matches.length > 0}
+          <p class="mt-1 text-sm text-quiet">
+            Entered one wrong? Use Fix, or right-click it, to count it as another result or take it
+            out. The streak and stats are counted again.
+          </p>
+        {/if}
+        {#if helper.fixedFrom}
+          <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-quiet">
+            <span role="status">{helper.announcement}</span>
+            <button
+              type="button"
+              class="rounded-md border border-rule px-2 py-0.5 font-display text-sm text-quiet transition-colors hover:border-quiet hover:text-ink"
+              onclick={() => helper.undoFix()}
+            >
+              Undo<span class="sr-only"> the fix</span>
+            </button>
+          </p>
+        {/if}
+      </div>
       {#if matches.length === 0}
         <p class="rounded-xl border border-dashed border-rule px-5 py-10 text-center text-quiet">
           No matches yet. Results you enter, here or with the hotkeys in game, show up here.
@@ -73,7 +116,12 @@
                 {@const src = portrait(match.loadout)}
                 {@const detail = match.result === "void" ? "" : detailLabel(match)}
                 <li
-                  class="relative flex items-center gap-3 border-t border-rule/60 py-2 pr-4 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
+                  class="relative flex items-center gap-3 border-t border-rule/60 py-2 pr-2 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
+                  oncontextmenu={(event) => {
+                    if (window.getSelection()?.toString()) return;
+                    event.preventDefault();
+                    openFix(match, event.clientX, event.clientY);
+                  }}
                 >
                   <span
                     class={["absolute inset-y-0 left-0 w-1", STRIPE[match.result]]}
@@ -110,6 +158,19 @@
                   >
                     {time.format(match.at)}
                   </time>
+                  <button
+                    type="button"
+                    class="rounded-md px-2 py-1 font-display text-base text-quiet transition-colors hover:bg-lifted hover:text-ink"
+                    aria-haspopup="menu"
+                    onclick={(event) => {
+                      const r = event.currentTarget.getBoundingClientRect();
+                      openFix(match, r.left, r.bottom + 4);
+                    }}
+                  >
+                    Fix<span class="sr-only">
+                      {` ${WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
+                    </span>
+                  </button>
                 </li>
               {/each}
             </ol>

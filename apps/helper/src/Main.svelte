@@ -183,7 +183,7 @@
         {/if}
 
         {#if page === "run"}
-          <RunPage {helper} onhistory={() => go("history")} />
+          <RunPage {helper} ongo={(next) => void go(next)} />
         {:else if page === "streak"}
           <StreakPage {helper} />
         {:else if page === "scoreboard"}

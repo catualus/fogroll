@@ -87,6 +87,28 @@
     </div>
   {/if}
 
+  {#if helper.implied}
+    {@const implied = helper.implied}
+    <div
+      class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2.5"
+    >
+      <p class="min-w-0 flex-1">
+        The scoreboard you saved shows <span class="font-display font-semibold">
+          {implied.label}
+        </span>.
+        {#if implied.note}<span class="text-sm text-quiet">{implied.note}</span>{/if}
+      </p>
+      <button
+        type="button"
+        class={`rounded-md bg-accent px-3 py-1.5 font-display text-base font-semibold text-on-accent hover:bg-accent-hover ${pressable}`}
+        onclick={() => helper.enterImplied()}
+      >
+        Enter {implied.label}
+      </button>
+      <button type="button" class={quiet} onclick={() => helper.declineImplied()}>Not this</button>
+    </div>
+  {/if}
+
   {#if helper.ask === "kills" || helper.ask === "escapes"}
     {@const killer = helper.ask === "kills"}
     <div

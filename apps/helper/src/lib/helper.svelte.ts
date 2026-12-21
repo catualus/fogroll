@@ -28,6 +28,7 @@ import {
 import type { Character, Perk, Rarity, Role } from "@fogroll/schema";
 import {
   characterOf,
+  correctMatch,
   initialState,
   ironmanLeft,
   judge,
@@ -35,6 +36,7 @@ import {
   parseState,
   record,
   recentMatches,
+  removeMatch,
   reset,
   serializeState,
   setLoadout,
@@ -77,7 +79,7 @@ import {
 } from "./bridge.ts";
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { describeFates, Fates } from "./fates.svelte.ts";
+import { boardTime, describeFates, Fates, impliedCount, type Implied } from "./fates.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadCachedData, loadGameData, type GameData } from "./data.ts";
@@ -106,6 +108,17 @@ interface SettingsV1 {
   phone?: PhoneSettings;
   /** Added with sync: the roll preferences last synced from the website (serializePrefs). */
   prefs?: string;
+  /** Added with the first-run guide: true once it's been put away. */
+  welcomed?: boolean;
+}
+
+function parseWelcomed(raw: string | null): boolean {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<SettingsV1> | null;
+    return v?.version === 1 && v.welcomed === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether saved streak text is one this helper wrote: JSON with a version it knows. */
@@ -263,6 +276,32 @@ export class Helper {
   });
 
   ask = $derived(askFor(this.streak.rules, this.side));
+
+  /** The scoreboard picture whose offered result was turned down. */
+  #declined = $state<string | null>(null);
+
+  /**
+   * The count the last scoreboard picture shows, offered as the result while nothing has been
+   * entered since it was saved (and it's from the last few hours).
+   */
+  implied = $derived.by((): Implied | null => {
+    const board = this.fates.board;
+    if (!board?.scoreboard || board.name === this.#declined) return null;
+    const at = boardTime(board.name);
+    const last = this.streak.log.at(-1)?.at ?? 0;
+    if (at === null || at <= last || Date.now() - at > 3 * 60 * 60 * 1000) return null;
+    return impliedCount(board.rows, this.ask, this.streak.rules?.survivor.minEscapes ?? 1);
+  });
+
+  /** Enters the result the scoreboard shows. */
+  enterImplied() {
+    if (this.implied) this.enter({ count: this.implied.count });
+  }
+
+  /** Stops offering the last scoreboard's result. */
+  declineImplied() {
+    this.#declined = this.fates.board?.name ?? null;
+  }
 
   /** Every killer the randomizer can roll. */
   #allKillers = $derived(this.data?.index.characters.killer.map((c) => c.id) ?? []);
@@ -424,6 +463,8 @@ export class Helper {
     this.overlay = overlay;
     this.phoneSettings = parsePhoneSettings(settings);
     this.prefs = parseSavedPrefs(settings);
+    // Someone updating with results already entered knows their way around.
+    this.welcomed = parseWelcomed(settings) || this.streak.log.length > 0;
     if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
     if (!this.#stopped) void this.sync.start();
     if (!heard) this.game = game;
@@ -612,6 +653,8 @@ export class Helper {
   #setStreak(next: StreakState) {
     if (next === this.streak) return;
     this.streak = next;
+    // Any other change makes an earlier fix's "before" out of date.
+    this.fixedFrom = null;
     // A result also rolls the next loadout, a second change: both go to disk as one write.
     if (!this.#streakDue) {
       this.#streakDue = true;
@@ -666,12 +709,22 @@ export class Helper {
     this.#saveSettings();
   }
 
+  /** False until the first-run guide is put away; true until the settings are read. */
+  welcomed = $state(true);
+
+  /** Puts the first-run guide away for good. */
+  dismissWelcome() {
+    this.welcomed = true;
+    this.#saveSettings();
+  }
+
   #saveSettings() {
     const text = JSON.stringify({
       version: 1,
       overlay: this.overlay,
       phone: this.phoneSettings,
       prefs: serializePrefs(this.prefs),
+      ...(this.welcomed ? { welcomed: true } : {}),
     } satisfies SettingsV1);
     this.#settingsSaved = this.#settingsSaved
       .catch(() => {})
@@ -919,6 +972,35 @@ export class Helper {
     if (this.streak.mode === "ironman") this.#ironmanNext(entry);
   }
 
+  /** The streak before the last fix from History, so it can be taken back. */
+  fixedFrom = $state.raw<StreakState | null>(null);
+
+  /**
+   * Puts right any past match: counts it as another result, or (with null) takes it out. The
+   * streak and stats are counted again from there.
+   */
+  fixMatch(at: number, result: Result | null) {
+    const next =
+      result === null ? removeMatch(this.streak, at) : correctMatch(this.streak, at, result);
+    if (!next) return;
+    const before = this.streak;
+    this.#setStreak(next);
+    this.fixedFrom = before;
+    this.#lastResult = null;
+    this.announcement =
+      result === null
+        ? `Match removed. Streak ${this.summary.current}.`
+        : `That match now counts as a ${RESULT_WORD[result].toLowerCase()}. Streak ${this.summary.current}.`;
+  }
+
+  /** Takes back the last fix, if nothing was entered since. */
+  undoFix() {
+    const before = this.fixedFrom;
+    if (!before) return;
+    this.#setStreak(before);
+    this.announcement = `Fix taken back. Streak ${this.summary.current}.`;
+  }
+
   undo() {
     const result = undo(this.streak);
     if (!result) {
@@ -998,8 +1080,9 @@ export class Helper {
     try {
       const saved = await saveScoreboard();
       const board = await this.fates.read(saved.path.split(/[\\/]/).pop());
+      const offer = this.implied ? ` That's ${this.implied.label}: enter it on the Run page.` : "";
       this.announcement = board?.scoreboard
-        ? `Saved the scoreboard. ${describeFates(board.rows)}`
+        ? `Saved the scoreboard. ${describeFates(board.rows)}${offer}`
         : `Saved a picture of the game (${saved.width} × ${saved.height}). It isn't the end scoreboard, so there are no fates to read.`;
     } catch (error) {
       this.announcement = `Couldn't save the scoreboard. ${String(error)}`;

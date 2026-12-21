@@ -17,8 +17,8 @@
       value: "ironman",
       label: "Ironman",
       hint: helper.ownedKillersOnly
-        ? `Win once with each of the ${helper.killers.length} killers you own. A loss starts over.`
-        : "Win with every killer once. A loss starts over.",
+        ? `Win once with each of the ${helper.killers.length} killers you own. Run out of lives and it starts over.`
+        : "Win with every killer once. Run out of lives and it starts over.",
     },
   ]);
   const labelOf = (mode: Mode) => MODES.find((m) => m.value === mode)!.label;

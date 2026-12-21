@@ -1,8 +1,10 @@
 import type { FateRow, FateSample } from "@fogroll/scoreboard";
 import { describe, expect, it } from "vitest";
 import {
+  boardTime,
   counts,
   describeFates,
+  impliedCount,
   KEEP,
   parseSamples,
   serializeSamples,
@@ -73,5 +75,43 @@ describe("describeFates", () => {
 
   it("says when there are none", () => {
     expect(describeFates([row(undefined, false)])).toBe("No fates shown.");
+  });
+});
+
+describe("the result a scoreboard implies", () => {
+  const board = (...fates: (FateSample["fate"] | undefined)[]) => fates.map((f) => row(f));
+
+  it("counts sacrifices and kills for a killer, leaving disconnects out", () => {
+    const shown = impliedCount(
+      board("sacrificed", "killed", "escaped", "disconnected"),
+      "kills",
+      1,
+    );
+    expect(shown).toEqual({ count: 2, label: "2 kills", note: "1 disconnected, not counted." });
+    expect(impliedCount(board("sacrificed"), "kills", 1)?.label).toBe("1 kill");
+  });
+
+  it("counts escapes for a team rule", () => {
+    expect(impliedCount(board("escaped", "escaped", "sacrificed"), "escapes", 3)?.count).toBe(2);
+  });
+
+  it("offers nothing while a fate is still to be named, or with no fates", () => {
+    expect(impliedCount(board("sacrificed", undefined), "kills", 1)).toBeNull();
+    expect(impliedCount([row(undefined, false)], "kills", 1)).toBeNull();
+  });
+
+  it("with 'you or the team', offers only a count that settles it without knowing which is you", () => {
+    expect(impliedCount(board("sacrificed", "killed"), "either", 2)?.count).toBe(0);
+    expect(impliedCount(board("escaped", "escaped"), "either", 2)?.count).toBe(2);
+    expect(impliedCount(board("escaped", "killed"), "either", 2)).toBeNull();
+    expect(impliedCount(board("escaped"), "escape", 1)).toBeNull();
+    expect(impliedCount(board("escaped"), "call", 1)).toBeNull();
+  });
+
+  it("reads when a picture was saved from its name", () => {
+    expect(boardTime("scoreboard-2026-12-21-153819.png")).toBe(
+      new Date(2026, 11, 21, 15, 38, 19).getTime(),
+    );
+    expect(boardTime("frame.png")).toBeNull();
   });
 });

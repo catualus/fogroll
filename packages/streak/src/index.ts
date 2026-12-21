@@ -364,6 +364,30 @@ export function toggleGates(state: StreakState): StreakState | null {
   return amendLast(state, (d) => ({ ...d, gates: !d.gates }));
 }
 
+/**
+ * Puts right what any past match counts as (a wrong key, a misread count), found by when it was
+ * recorded. Its counts are kept for the stats; a win or loss becomes the player's own call, so
+ * the rules don't judge it again. The streak and stats are counted from the log, so both follow.
+ * Null when no match in the log was recorded at `at`, or it's already `result`.
+ */
+export function correctMatch(state: StreakState, at: number, result: Result): StreakState | null {
+  const index = state.log.findIndex((e) => e.kind === "match" && e.at === at);
+  const entry = state.log[index];
+  if (entry?.kind !== "match" || entry.result === result) return null;
+  const { judged: _, ...counts } = entry.details;
+  const details: MatchDetails =
+    result === "win" || result === "loss" ? { ...counts, judged: result } : counts;
+  const log = state.log.with(index, { ...entry, result, details });
+  return { ...state, log };
+}
+
+/** Takes any past match out of the log (one entered twice, or by mistake). Null if not found. */
+export function removeMatch(state: StreakState, at: number): StreakState | null {
+  const index = state.log.findIndex((e) => e.kind === "match" && e.at === at);
+  if (index < 0) return null;
+  return { ...state, log: state.log.toSpliced(index, 1) };
+}
+
 /** Ends the current streak (the best is kept). Does nothing if there's no streak to end. */
 export function reset(state: StreakState, at: number): StreakState {
   if (!running(state)) return state;
