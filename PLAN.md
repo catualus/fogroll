@@ -352,11 +352,18 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
   - **Read.** All seven filled slots were named right among every candidate: the four perks, the offering (Annotated Blueprint) and both add-ons (Sleeping Bag and Coroner's Coffee, both the Slasher's, picked out of all 963 add-ons). They scored 0.65–0.84 and led the next guess by 0.20–0.39.
   - **Empty slots.** They scored 0.31–0.46 and led by 0.02–0.10, so on the scoreboard a slot counts only at a score of 0.55 or more and a lead of 0.15 or more. The grey-tile rule from the HUD doesn't carry over: the scoreboard's empty slots sit on a slate-blue panel (about 46,64,80) that reads as a colour.
   - **Tile colours and icon packs.** The pack's tiles aren't the game's colours (its uncommon add-ons are teal, its common offering brown-red), so `TILE_COLOURS` can't be calibrated from these screenshots. More importantly, rarity read from the tile only works with the game's own icons. It must stay a tie-break that's skipped when the tile doesn't read clearly, and screenshots with the default icons are needed to calibrate it.
+  - **Empty slots, in the matcher (built December 2026).** `filled()` (src/slot.ts) counts a slot as holding an icon when the best scores at least 0.55 and leads the best *differently drawn* candidate by at least 0.15, so icons that share a picture don't count against each other. All 15 slots checked on the real scoreboard come out right: 7 filled, 8 empty. The HUD needs its own thresholds: perks mid-flash there scored as low as 0.47 with a 0.14 lead.
+  - **Fates.** Each player's fate is a white icon about 40 px across, left of the name (centred at x ≈ 290, on the name's line, about 68 px above the row's icons). The scoreboard showed three kinds:
+    - a running figure in a doorway: escaped;
+    - a screaming skull with a spike: sacrificed;
+    - a plain skull: killed (mori or bled out). The wiki notes that a killed survivor shows a different skull from a sacrificed one.
+
+    The killer's row has the killer's emblem there instead. A fate is steady once the screen settles: two frames six seconds apart match. The wiki's articles don't show these icons (only one possible file, `IconHelp_BleedOutDeath.png`, and that unconfirmed), so a fate reader can't ship reference art the way the perk matcher does. It needs another source: learned from the player's own scoreboards, kept on their PC, or drawn as our own shapes and checked against real ones.
 - **Still to do:**
   - the layout at 1080p and other aspect ratios (1440p is measured), and a survivor's own filled row;
   - the real tile colours, from screenshots with the default icons (`TILE_COLOURS` are the site's own until then);
-  - an empty-slot rule in the matcher itself (score and lead, as above), checked on more scoreboards;
-  - read the fate icons (escaped, sacrificed, killed) and the killer portrait;
+  - check the empty-slot rule on more scoreboards;
+  - a source for the fate icons (escaped, sacrificed, killed, disconnected), then a fate reader; and the killer portrait;
   - recognise the scoreboard and propose the result.
 
 ### 8.9 Reading hooks from the HUD (decided December 2026, not built)
