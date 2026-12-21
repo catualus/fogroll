@@ -80,8 +80,15 @@ for (const [n, spec] of args.box.entries()) {
   const ms = performance.now() - t0;
   const best = found[0];
   const tile = best ? rarityOf(best.tile) : null;
+  // An icon always sits on a coloured tile; a grey one means the slot is empty or hidden (the
+  // HUD in a cutscene, say), and whatever came closest isn't there.
+  const said = !answer
+    ? "nothing"
+    : tile
+      ? name(answer.id)
+      : `nothing (grey tile; closest ${name(answer.id)})`;
   console.log(
-    `\nbox ${n + 1} (${spec}): ${answer ? name(answer.id) : "nothing"}  [${ms.toFixed(0)} ms, tile ${best?.tile.map(Math.round).join(",")} reads ${tile?.rarity ?? "grey"}]`,
+    `\nbox ${n + 1} (${spec}): ${said}  [${ms.toFixed(0)} ms, tile ${best?.tile.map(Math.round).join(",")} reads ${tile?.rarity ?? "grey"}]`,
   );
   for (const m of found) console.log(`  ${m.score.toFixed(3)}  ${name(m.id)}`);
   if (args.crops) {
