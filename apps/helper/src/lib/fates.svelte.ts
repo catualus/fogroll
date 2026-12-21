@@ -5,8 +5,10 @@
  * only, no picture).
  */
 import {
+  gameArea,
   nameFate,
   readFates,
+  type Box,
   type Fate,
   type FateRow,
   type FateSample,
@@ -43,6 +45,8 @@ export class Fates {
   reading = $state(false);
   #image: Rgba | null = null;
   #bitmap: ImageBitmap | null = null;
+  /** Where the game is in #image, which is only the left of the picture (see read). */
+  #area: Box | null = null;
 
   /** Reads the icons the player has named; returns a note for them if the file was damaged. */
   async load(): Promise<string | null> {
@@ -78,12 +82,15 @@ export class Fates {
       if (!file) return (this.board = null);
       const bytes = await scoreboardPicture(file);
       full = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-      // Only the left of the picture holds the title and the fates: keeping just that (at full
+      // Where the game is: inside black bars on a screen of another shape (a 21:9 monitor).
+      const area = gameAreaOf(full);
+      // Only the left of the game holds the title and the fates: keeping just that (at full
       // height, which the layout scales by) saves most of the work and memory beside the game.
-      const width = Math.min(full.width, Math.ceil(full.height * KEEP_WIDTH));
-      part = await createImageBitmap(full, 0, 0, width, full.height);
+      const width = Math.min(full.width - area.x, Math.ceil(area.h * KEEP_WIDTH));
+      part = await createImageBitmap(full, area.x, 0, width, full.height);
       full.close();
       full = null;
+      this.#area = { ...area, x: 0 };
       if (!current()) return this.board;
       const canvas = new OffscreenCanvas(part.width, part.height);
       const context = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -126,7 +133,7 @@ export class Fates {
     const image = this.#image;
     const bitmap = this.#bitmap;
     if (!image || !bitmap || !this.board) return;
-    const rows = readFates(image, this.samples);
+    const rows = readFates(image, this.samples, this.#area ?? undefined);
     this.board = {
       name: this.board.name,
       scoreboard: rows.length > 0,
@@ -140,6 +147,32 @@ export class Fates {
  * end by x = 400 of 1440 (packages/scoreboard/src/board.ts), and this leaves room to spare.
  */
 const KEEP_WIDTH = 480 / 1440;
+
+/** Bars are looked for on a copy this many times smaller: a few pixels' error, a small read. */
+const AREA_SCALE = 4;
+
+/**
+ * Where the game is in `full` (gameArea), looked for on a smaller copy drawn pixel for pixel, so a
+ * bar's edge stays sharp. The whole picture when there are no bars.
+ */
+function gameAreaOf(full: ImageBitmap): Box {
+  const whole = { x: 0, y: 0, w: full.width, h: full.height };
+  const w = Math.floor(full.width / AREA_SCALE);
+  const h = Math.floor(full.height / AREA_SCALE);
+  if (w < 16 || h < 9) return whole;
+  const canvas = new OffscreenCanvas(w, h);
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  context.imageSmoothingEnabled = false;
+  context.drawImage(full, 0, 0, w, h);
+  const area = gameArea({ width: w, height: h, data: context.getImageData(0, 0, w, h).data });
+  if (area.w === w && area.h === h) return whole;
+  return {
+    x: area.x * AREA_SCALE,
+    y: area.y * AREA_SCALE,
+    w: area.w * AREA_SCALE,
+    h: area.h * AREA_SCALE,
+  };
+}
 
 /** The row's icon, cut out and drawn at CROP × CROP, as a data URL for an <img>. */
 function crop(bitmap: ImageBitmap, row: FateRow): string {

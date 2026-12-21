@@ -96,7 +96,13 @@ const VARIANTS: Variant[] = [
           name: "21:9 bars",
           change: (p: Sharp) => p.extend({ left: 440, right: 440, background: "#000" }),
         },
-        { name: "darker", change: (p: Sharp) => p.modulate({ brightness: 0.75 }) },
+        {
+          name: "1080p in 21:9 bars",
+          change: (p: Sharp) =>
+            p.resize(1920, 1080).extend({ left: 320, right: 320, background: "#000" }),
+        },
+        { name: "darker 75%", change: (p: Sharp) => p.modulate({ brightness: 0.75 }) },
+        { name: "darker 60%", change: (p: Sharp) => p.modulate({ brightness: 0.6 }) },
         { name: "brighter", change: (p: Sharp) => p.modulate({ brightness: 1.3 }) },
         { name: "JPEG 40", change: (p: Sharp) => p.jpeg({ quality: 40 }) },
       ]
