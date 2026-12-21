@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /relay/
+Disallow: /remote/
+
+Sitemap: https://fogroll.catualus.dev/sitemap.xml

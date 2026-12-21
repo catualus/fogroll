@@ -18,7 +18,9 @@ export default defineConfig({
         runes: ({ filename }) =>
           filename.split(/[/\\]/).includes("node_modules") ? undefined : true,
       },
-      adapter: adapter({ precompress: true }),
+      // 404.html: a page that draws routes/+error.svelte in the browser, which nginx serves for
+      // any address the site doesn't have (error_page in deploy/nginx).
+      adapter: adapter({ precompress: true, fallback: "404.html" }),
       // Prerendered, so SvelteKit writes this as a <meta> tag and adds the hash of its own inline
       // startup script. Everything is served from this site; inline style attributes come from
       // the prerendered markup. frame-ancestors can't go in a meta tag: nginx sends it (deploy/).

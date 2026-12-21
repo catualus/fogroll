@@ -3,6 +3,7 @@
   import type { Snapshot } from "@fogroll/schema";
   import { iconUrl, type Icons } from "../data.ts";
   import { ago, HISTORY_LIMIT, type HistoryEntry } from "../history.ts";
+  import ConfirmButton from "./ConfirmButton.svelte";
   import Portrait from "./Portrait.svelte";
 
   interface Props {
@@ -158,17 +159,16 @@
             </li>
           {/each}
         </ol>
-        <button
-          type="button"
-          class="mt-5 rounded px-1.5 py-0.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink"
-          onclick={() => {
+        <ConfirmButton
+          label="Clear history"
+          ask="Clear all {entries.length}?"
+          class="mt-5 rounded px-1.5 py-1.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink"
+          onconfirm={() => {
             onClear();
             // This button goes with the list; keep focus inside the panel.
             closeButton?.focus();
           }}
-        >
-          Clear history
-        </button>
+        />
       {/if}
     </div>
   </div>

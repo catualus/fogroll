@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ago,
+  amendNewest,
   HISTORY_LIMIT,
   mergeHistories,
   parseHistory,
@@ -33,6 +34,18 @@ describe("mergeHistories", () => {
     const merged = mergeHistories(many(0), many(100));
     expect(merged).toHaveLength(HISTORY_LIMIT);
     expect(merged.at(-1)).toEqual({ code: "c=100", at: 100 });
+  });
+});
+
+describe("amendNewest", () => {
+  it("puts a tuned build in the place of the one it came from", () => {
+    const list = remember(remember([], "c=1", 10), "c=2", 20);
+    const tuned = amendNewest(amendNewest(list, "c=2b", 21), "c=2c", 22);
+    expect(tuned.map((e) => e.code)).toEqual(["c=2c", "c=1"]);
+  });
+
+  it("adds it when there's nothing yet", () => {
+    expect(amendNewest([], "c=1", 10)).toEqual([{ code: "c=1", at: 10 }]);
   });
 });
 

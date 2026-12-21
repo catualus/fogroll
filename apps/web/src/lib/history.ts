@@ -27,6 +27,19 @@ export function remember(
 }
 
 /**
+ * The newest entry changed to `code`: a single re-roll or ban tunes the build just rolled, so it
+ * takes that build's place rather than pushing older builds out. With no entry yet, it's added.
+ */
+export function amendNewest(
+  entries: readonly HistoryEntry[],
+  code: string,
+  at: number,
+  limit = HISTORY_LIMIT,
+): HistoryEntry[] {
+  return remember(entries.slice(1), code, at, limit);
+}
+
+/**
  * Two devices' histories as one, for sync: every loadout from either, each once at its latest
  * time, newest first, at most `limit`.
  */

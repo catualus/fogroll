@@ -257,7 +257,7 @@
     const sync = new SiteSync(settings, history);
     siteSync = sync;
     void sync.start().then(() => {
-      if (sync.linkError) settingsPanel?.open("sync");
+      if (sync.linkError) openSettings("sync");
     });
     siteData().then(
       (loaded) => {
@@ -301,7 +301,12 @@
    * say so (dropping a slot that was only kept, like an offering the new killer can't burn, is
    * expected). A link reports every dropped id: the game no longer has it.
    */
-  function apply(result: RollResult, kept: ReadonlySet<string>, fromLink = false): boolean {
+  function apply(
+    result: RollResult,
+    kept: ReadonlySet<string>,
+    fromLink = false,
+    tuned = false,
+  ): boolean {
     if (!result.ok) {
       problem = describeRollError(result.error);
       return false;
@@ -331,7 +336,10 @@
     // the roll history keeps it instead.
     const code = encodeLoadout(result.loadout);
     void goto(`?${code}`, { shallow: true, replace: true });
-    history.add(code);
+    // A single re-roll or ban tunes the build just rolled: it takes that build's place in the
+    // history, so tuning one build doesn't push the others out.
+    if (tuned) history.amend(code);
+    else history.add(code);
     return true;
   }
 
@@ -474,7 +482,12 @@
     rerolled = slot;
     spun = false;
     reveal.settle();
-    apply(rerollSlot(index, settings.rollSettings, before, slot, newSeed(), pinned), pinnedIds());
+    apply(
+      rerollSlot(index, settings.rollSettings, before, slot, newSeed(), pinned),
+      pinnedIds(),
+      false,
+      true,
+    );
     // Say why a re-roll changed nothing, rather than leave the button looking broken.
     if (loadout !== before && valueIn(loadout, slot) === valueIn(before, slot)) {
       const addonPinned = [...pinned].some((s) => typeof s === "string" && s.startsWith("addon-"));
@@ -553,6 +566,50 @@
     pinned = new Set();
   }
 
+  /** The roll settings as they were when Settings opened, to tell on closing if they changed. */
+  let settingsBefore = "";
+
+  function openSettings(tab?: Parameters<SettingsPanel["open"]>[0]) {
+    settingsBefore = JSON.stringify(settings.rollSettings);
+    settingsPanel?.open(tab);
+  }
+
+  /** Done in Settings: a change shows at once (locks kept) rather than at the next Roll. */
+  function settingsClosed() {
+    if (!loadout || JSON.stringify(settings.rollSettings) !== settingsBefore) rollAll();
+  }
+
+  /**
+   * Keys for rolling, when no field or panel has them: R rolls (or lands a spin), 1 to 4 re-roll
+   * a perk, C chooses a character and H opens the history.
+   */
+  function onKey(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || !index) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+    ) {
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
+    const key = event.key.toLowerCase();
+    if (key === "r") {
+      if (reveal.active) reveal.finish();
+      else rollAll();
+    } else if (/^[1-4]$/.test(key) && loadout?.perkIds[Number(key) - 1]) {
+      if (reveal.active) reveal.finish();
+      rerollOne(Number(key) - 1);
+    } else if (key === "c") {
+      picker?.open(loadout?.role);
+    } else if (key === "h") {
+      historyPanel?.open();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  }
+
   /** Points of a flat-topped hexagon centred in a 48×48 box. */
   function hexagon(radius: number): string {
     return Array.from({ length: 6 }, (_, i) => {
@@ -578,7 +635,7 @@
   const pressable =
     "transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97]";
   const quietButton = [
-    "rounded-md px-3 py-1.5 text-quiet hover:bg-raised hover:text-ink disabled:opacity-50",
+    "rounded-md px-2.5 py-1.5 text-quiet hover:bg-raised hover:text-ink disabled:opacity-50 sm:px-3",
     pressable,
   ];
 </script>
@@ -592,7 +649,7 @@
   />
 </svelte:head>
 
-<svelte:window onclickcapture={skipSpin} />
+<svelte:window onclickcapture={skipSpin} onkeydown={onKey} />
 
 <div class="mx-auto max-w-6xl px-5 pt-8 pb-16 sm:px-8">
   <h1 class="sr-only">Roll a Dead by Daylight loadout</h1>
@@ -600,7 +657,7 @@
   <div
     class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border border-rule bg-raised p-2"
   >
-    <fieldset class="flex gap-1 font-display text-lg" disabled={!settings.ready}>
+    <fieldset class="flex gap-1 font-display text-base sm:text-lg" disabled={!settings.ready}>
       <legend class="sr-only">Play as</legend>
       {#each roles as option (option.value)}
         {const selected = $derived(settings.ready && settings.role === option.value)}
@@ -624,7 +681,7 @@
       {/each}
     </fieldset>
 
-    <div class="flex flex-wrap items-center gap-1 font-display text-lg">
+    <div class="flex flex-wrap items-center gap-1 font-display text-base sm:text-lg">
       {#if anyLocked}
         <button
           type="button"
@@ -669,7 +726,7 @@
           pressable,
         ]}
         disabled={!index}
-        onclick={() => settingsPanel?.open()}
+        onclick={() => openSettings()}
       >
         Settings
       </button>
@@ -684,10 +741,17 @@
             pressable,
           ]}
           disabled={!index}
+          aria-keyshortcuts="R"
           bind:this={rollButton}
           onclick={rollAll}
         >
           {anyLocked ? "Roll the rest" : "Roll"}
+          <kbd
+            class="ml-1.5 hidden rounded border border-on-accent/30 px-1 font-display text-sm font-medium opacity-70 [@media(hover:hover)_and_(pointer:fine)]:inline"
+            aria-hidden="true"
+          >
+            R
+          </kbd>
         </button>
       </div>
     </div>
@@ -698,10 +762,32 @@
 
   <div aria-live="polite" class="mt-5 max-w-[70ch] space-y-2 empty:hidden">
     {#if data.status === "failed"}
-      <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{data.message}</p>
+      <div
+        class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
+      >
+        <p>{data.message}</p>
+        <button
+          type="button"
+          class={[...quietButton, "font-display text-lg text-ink underline underline-offset-4"]}
+          onclick={() => location.reload()}
+        >
+          Try again
+        </button>
+      </div>
     {/if}
     {#if problem}
-      <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{problem}</p>
+      <div
+        class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
+      >
+        <p>{problem}</p>
+        <button
+          type="button"
+          class={[...quietButton, "font-display text-lg text-ink underline underline-offset-4"]}
+          onclick={() => openSettings()}
+        >
+          Open settings
+        </button>
+      </div>
     {/if}
     {#if notice}
       <p class="rounded-md border-l-4 border-rule bg-raised px-4 py-3 text-quiet">{notice}</p>
@@ -1093,9 +1179,7 @@
     {icons}
     {settings}
     sync={siteSync}
-    onClose={() => {
-      if (!loadout) rollAll();
-    }}
+    onClose={settingsClosed}
   />
   <CharacterPicker
     bind:this={picker}

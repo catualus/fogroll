@@ -1,5 +1,11 @@
 /** The roll history (see history.ts), kept in localStorage on this device. */
-import { parseHistory, remember, serializeHistory, type HistoryEntry } from "./history.ts";
+import {
+  amendNewest,
+  parseHistory,
+  remember,
+  serializeHistory,
+  type HistoryEntry,
+} from "./history.ts";
 
 const STORAGE_KEY = "fogroll:history";
 
@@ -20,6 +26,12 @@ export class RollHistory {
   /** Records a loadout by its link code. */
   add(code: string) {
     this.entries = remember(this.entries, code, Date.now());
+    this.#save();
+  }
+
+  /** Puts a tuned version of the newest loadout (one slot re-rolled) in its place. */
+  amend(code: string) {
+    this.entries = amendNewest(this.entries, code, Date.now());
     this.#save();
   }
 

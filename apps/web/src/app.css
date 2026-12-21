@@ -13,6 +13,12 @@
     touch-action: manipulation;
   }
 
+  /* An open panel (a modal dialog) holds the scroll: the page behind it stays put. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+
   /*
    * The fog: two cold banks low on the page and a faint glow at the top, fixed so content drifts
    * through them as it scrolls.

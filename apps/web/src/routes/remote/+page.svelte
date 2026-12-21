@@ -12,6 +12,7 @@
     type StateMessage,
   } from "@fogroll/remote";
   import { onMount } from "svelte";
+  import ConfirmButton from "#lib/components/ConfirmButton.svelte";
 
   /**
    * Phone control for the desktop helper. The helper's Phone page shows a QR code for
@@ -187,7 +188,12 @@
     </p>
     <p class="mt-3 text-quiet">
       Don't have the helper? It's a small Windows app that keeps your streak and shows it over the
-      game.
+      game. <a
+        href="/helper/"
+        class="text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+      >
+        Get Fogroll Helper
+      </a>.
     </p>
   {:else if paired}
     <p class="mt-3 flex items-center gap-2 font-display text-base text-quiet" role="status">
@@ -610,13 +616,12 @@
         Results and your loadout are encrypted on this phone and on your PC; the relay passing them
         along can't read them.
       </p>
-      <button
-        type="button"
+      <ConfirmButton
+        label="Unpair this phone"
+        ask="Unpair? You'd scan the code again."
         class="mt-3 rounded-md px-2 py-1.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 hover:text-ink"
-        onclick={unpair}
-      >
-        Unpair this phone
-      </button>
+        onconfirm={unpair}
+      />
     </div>
   {/if}
 </div>

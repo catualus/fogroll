@@ -25,6 +25,7 @@
   const nav = [
     { href: "/perks/", path: "/perks", label: "Perks" },
     { href: "/roll/", path: "/roll", label: "Roller" },
+    { href: "/helper/", path: "/helper", label: "Helper" },
   ];
   const link = "underline decoration-rule underline-offset-2 transition-colors hover:text-ink";
 </script>
@@ -41,10 +42,12 @@
 <!-- Bottom padding on phones keeps the roller's pinned Roll bar from covering the footer. -->
 <div class={["relative isolate z-[1] flex min-h-dvh flex-col", onRoller && "max-sm:pb-24"]}>
   <header
-    class="mx-auto flex w-full max-w-6xl items-center justify-between gap-6 px-5 pt-5 sm:px-8"
+    class="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-5 pt-5 sm:gap-6 sm:px-8"
   >
+    <!-- On narrow phones the mark alone, so the whole nav fits beside it. -->
     <a href="/" class="rounded-md text-ink" aria-label="Fogroll home">
-      <Logo />
+      <span class="max-[419px]:hidden"><Logo /></span>
+      <span class="min-[420px]:hidden"><Logo word={false} /></span>
     </a>
     <nav aria-label="Site" class="flex items-center gap-0.5 font-display text-lg sm:gap-1">
       <!-- Left out on phones, where the header has no room: the logo goes home too. -->

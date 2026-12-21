@@ -84,6 +84,12 @@
       title: "Share the build",
       text: "Every loadout has its own link. Send it to your duo, or drop it in chat for the stream.",
     },
+    {
+      title: "Play a streak",
+      text: "The desktop helper counts your wins and shows the streak over the game, with hotkeys, OBS sources and phone control.",
+      href: "/helper/",
+      action: "Get the helper",
+    },
   ];
 
   const tabs = $derived([
@@ -239,11 +245,21 @@
 </section>
 
 <section aria-label="What it does" class="mx-auto max-w-6xl px-5 py-10 sm:px-8">
-  <ul class="grid gap-x-10 gap-y-6 border-y border-rule py-8 md:grid-cols-3">
+  <ul class="grid gap-x-10 gap-y-6 border-y border-rule py-8 md:grid-cols-2 lg:grid-cols-4">
     {#each points as point (point.title)}
       <li>
         <h2 class="font-display text-2xl font-semibold text-ink">{point.title}</h2>
-        <p class="mt-1 leading-relaxed text-quiet">{point.text}</p>
+        <p class="mt-1 leading-relaxed text-quiet">
+          {point.text}
+          {#if "href" in point}
+            <a
+              href={point.href}
+              class="text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+            >
+              {point.action}
+            </a>
+          {/if}
+        </p>
       </li>
     {/each}
   </ul>

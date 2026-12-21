@@ -8,6 +8,7 @@
   import { ownedFromSteam, STEAM_OWNED_URL, steamOwnedApps, steamOwnership } from "../steam.ts";
   import type { SiteSync } from "../sync.svelte.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
+  import ConfirmButton from "./ConfirmButton.svelte";
   import Portrait from "./Portrait.svelte";
   import SyncPanel from "./SyncPanel.svelte";
   import Tabs from "./Tabs.svelte";
@@ -324,13 +325,12 @@
             >
               Own all
             </button>
-            <button
-              type="button"
+            <ConfirmButton
+              label="Own none"
+              ask="Unmark every {role}?"
               class={smallButton}
-              onclick={() => settings.setOwned(ids, false, allIds)}
-            >
-              Own none
-            </button>
+              onconfirm={() => settings.setOwned(ids, false, allIds)}
+            />
           </div>
           <div class="mt-4">
             <CharacterGrid
@@ -361,13 +361,12 @@
               >
                 Own all
               </button>
-              <button
-                type="button"
+              <ConfirmButton
+                label="Own none"
+                ask="Unmark everyone?"
                 class={smallButton}
-                onclick={() => settings.setOwned(allIds, false, allIds)}
-              >
-                Own none
-              </button>
+                onconfirm={() => settings.setOwned(allIds, false, allIds)}
+              />
             </div>
           </div>
 
