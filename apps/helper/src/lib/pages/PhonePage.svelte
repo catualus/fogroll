@@ -90,9 +90,10 @@
     </p>
   </header>
 
+  <!-- Wide: the controls on the left; the pairing code and how it stays private on the right. -->
   <div class="@container">
-    <div class="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_17rem]">
-      <div class="max-w-prose">
+    <div class="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_19rem] @3xl:items-start @3xl:gap-10">
+      <div>
         <label
           class="flex cursor-pointer items-center justify-between gap-4 border-b border-rule/70 py-3"
         >
@@ -174,35 +175,39 @@
             </div>
           {/if}
         {/if}
-
-        <p class="mt-6 text-sm text-quiet">
-          Your results and loadout are encrypted on this PC and on your phone. They pass through a
-          relay on fogroll.catualus.dev, which can't read them and keeps nothing.
-        </p>
       </div>
 
-      {#if on}
-        <div
-          class="grid aspect-square w-full max-w-[17rem] place-items-center rounded-xl border border-rule bg-raised/60 p-4"
-        >
-          {#if shown && qr}
-            <svg
-              viewBox="-2 -2 {qr.size + 4} {qr.size + 4}"
-              class="size-full rounded-md bg-[#f3efe6]"
-              shape-rendering="crispEdges"
-              role="img"
-              aria-label="Pairing code for your phone"
-            >
-              <path d={qr.path} fill="#0e1316" />
-            </svg>
-          {:else}
-            <p class="px-4 text-center text-sm text-quiet">
-              The code stays hidden until you show it, so it isn't seen on stream. Anyone who scans
-              it can enter results until you unpair.
-            </p>
-          {/if}
-        </div>
-      {/if}
+      <aside class="space-y-5">
+        {#if on}
+          <div
+            class="grid aspect-square w-full max-w-[19rem] place-items-center rounded-xl border border-rule bg-raised/60 p-4"
+          >
+            {#if shown && qr}
+              <svg
+                viewBox="-2 -2 {qr.size + 4} {qr.size + 4}"
+                class="size-full rounded-md bg-[#f3efe6]"
+                shape-rendering="crispEdges"
+                role="img"
+                aria-label="Pairing code for your phone"
+              >
+                <path d={qr.path} fill="#0e1316" />
+              </svg>
+            {:else}
+              <p class="px-4 text-center text-sm text-quiet">
+                The code stays hidden until you show it, so it isn't seen on stream. Anyone who
+                scans it can enter results until you unpair.
+              </p>
+            {/if}
+          </div>
+        {/if}
+        <section aria-labelledby="private-title">
+          <h2 id="private-title" class="font-display text-lg font-semibold">Private</h2>
+          <p class="mt-1 text-sm text-quiet">
+            Your results and loadout are encrypted on this PC and on your phone. They pass through a
+            relay on fogroll.catualus.dev, which can't read them and keeps nothing.
+          </p>
+        </section>
+      </aside>
     </div>
   </div>
 </div>

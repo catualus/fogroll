@@ -212,44 +212,60 @@
   {/if}
 {/snippet}
 
-<div class="max-w-3xl">
+<!-- Two tables, side by side when wide: the result keys, and the rest. -->
+<div class="@container">
   <header>
-    <h1 id="hotkeys-title" class="font-display text-4xl leading-none font-bold">Hotkeys</h1>
+    <h1 class="font-display text-4xl leading-none font-bold">Hotkeys</h1>
     <p class="mt-1.5 text-quiet">
       Enter results without leaving the game: they work while the game has focus.
     </p>
   </header>
-  <div class="mt-5 overflow-hidden rounded-xl border border-rule bg-raised/60">
-    <table
-      class="w-full [&_tbody:first-child_tr:first-child]:border-t-0"
-      aria-labelledby="hotkeys-title"
-    >
-      <!-- The count keys sit in their own row group, under a heading for the group. -->
-      <tbody>
-        {#each results as hotkey (hotkey.action)}
-          {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
-        {/each}
-      </tbody>
-      <tbody>
-        <tr class="border-t border-rule/60 bg-sunk/40">
-          <th
-            scope="rowgroup"
-            colspan="3"
-            class="px-4 pt-3 pb-1.5 text-left font-display text-base font-medium text-quiet"
-          >
-            Kills, or survivors who escaped
-          </th>
-        </tr>
-        {#each counts as hotkey (hotkey.action)}
-          {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
-        {/each}
-      </tbody>
-      <tbody>
-        {#each others as hotkey (hotkey.action)}
-          {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
-        {/each}
-      </tbody>
-    </table>
+  <div class="mt-5 grid gap-6 @4xl:grid-cols-2 @4xl:items-start">
+    <section aria-labelledby="hotkeys-results">
+      <h2 id="hotkeys-results" class="font-display text-xl font-semibold">After the match</h2>
+      <div class="mt-2 overflow-hidden rounded-xl border border-rule bg-raised/60">
+        <table
+          class="w-full [&_tbody:first-child_tr:first-child]:border-t-0"
+          aria-labelledby="hotkeys-results"
+        >
+          <!-- The count keys sit in their own row group, under a heading for the group. -->
+          <tbody>
+            {#each results as hotkey (hotkey.action)}
+              {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+            {/each}
+          </tbody>
+          <tbody>
+            <tr class="border-t border-rule/60 bg-sunk/40">
+              <th
+                scope="rowgroup"
+                colspan="3"
+                class="px-4 pt-3 pb-1.5 text-left font-display text-base font-medium text-quiet"
+              >
+                Kills, or survivors who escaped
+              </th>
+            </tr>
+            {#each counts as hotkey (hotkey.action)}
+              {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section aria-labelledby="hotkeys-others">
+      <h2 id="hotkeys-others" class="font-display text-xl font-semibold">Other keys</h2>
+      <div class="mt-2 overflow-hidden rounded-xl border border-rule bg-raised/60">
+        <table
+          class="w-full [&_tbody:first-child_tr:first-child]:border-t-0"
+          aria-labelledby="hotkeys-others"
+        >
+          <tbody>
+            {#each others as hotkey (hotkey.action)}
+              {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   {#if problem && problem.action === null}
