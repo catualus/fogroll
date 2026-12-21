@@ -41,6 +41,9 @@ importers:
       '@fogroll/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      '@fogroll/scoreboard':
+        specifier: workspace:*
+        version: link:../../packages/scoreboard
       '@fogroll/streak':
         specifier: workspace:*
         version: link:../../packages/streak

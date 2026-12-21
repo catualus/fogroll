@@ -1,5 +1,6 @@
 <script lang="ts" module>
-  export type Page = "run" | "streak" | "overlay" | "phone" | "sync" | "hotkeys" | "history";
+  export type Page =
+    "run" | "streak" | "scoreboard" | "overlay" | "phone" | "sync" | "hotkeys" | "history";
 </script>
 
 <script lang="ts">
@@ -26,6 +27,12 @@
       id: "streak",
       label: "Streak",
       path: "M12 3c3.5 4 5.5 7 5.5 10.2A5.5 5.5 0 0 1 12 18.7a5.5 5.5 0 0 1-5.5-5.5c0-1.9.8-3.6 2.3-5.4.4 1.6 1.2 2.6 2.4 3C11 8.7 11.2 5.8 12 3Z",
+    },
+    // A list of results, a skull's eyes at its head: the end scoreboard.
+    {
+      id: "scoreboard",
+      label: "Scoreboard",
+      path: "M5 4h14v16H5ZM8 10h8M8 13.5h8M8 17h5M9.5 6.8h.01M14.5 6.8h.01",
     },
     // A screen with a card in its corner.
     {

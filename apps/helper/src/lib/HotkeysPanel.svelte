@@ -267,8 +267,8 @@
         </table>
       </div>
       <p class="mt-3 text-sm text-quiet">
-        Pictures of the scoreboard stay on this PC. They'll teach the helper to read your results.
-        The game needs to be borderless (Fullscreen Windowed), not exclusive fullscreen.
+        Pictures of the scoreboard stay on this PC. The Scoreboard page reads each survivor's fate
+        from them. The game needs to be borderless (Fullscreen Windowed), not exclusive fullscreen.
       </p>
       <button type="button" class="{small} mt-2" onclick={() => helper.openScoreboards()}>
         Open the pictures folder

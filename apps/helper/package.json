@@ -16,6 +16,7 @@
     "@fogroll/remote": "workspace:*",
     "@fogroll/scene": "workspace:*",
     "@fogroll/schema": "workspace:*",
+    "@fogroll/scoreboard": "workspace:*",
     "@fogroll/streak": "workspace:*",
     "@fogroll/theme": "workspace:*",
     "@tauri-apps/api": "2.13.0",

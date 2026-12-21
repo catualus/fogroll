@@ -42,8 +42,13 @@ export interface ReadFateOptions {
 /** The side of a sample's grid. The icons are about 40 px at 1440p, so this keeps their lines. */
 export const GRID = 24;
 
-/** Defaults, set from the real scoreboards (PLAN.md §8.8). */
-export const FATE = { score: 0.6, lead: 0.15, slack: 0.12 } as const;
+/**
+ * Defaults, set from the real scoreboards (PLAN.md §8.8). The score has to sit above how alike
+ * two different fates are, not just above no icon at all: until a fate is learned, nothing else
+ * stops it being read as a learned one that looks like it. The two skulls match each other at up
+ * to 0.72; a fate matched its own samples at 0.82 or more, even 6 px off and at 1080p.
+ */
+export const FATE = { score: 0.78, lead: 0.15, slack: 0.12 } as const;
 
 /** The sample `box` of `image` would make, named `fate`: what a player's naming stores. */
 export function fateSample(image: Rgba, box: Box, fate: Fate): FateSample {

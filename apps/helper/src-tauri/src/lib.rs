@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 /// The files the web side may read and write, all in the app's data folder.
-const FILES: [&str; 4] = ["streak.json", "settings.json", "data-cache.json", "sync.json"];
+const FILES: [&str; 5] = ["streak.json", "settings.json", "data-cache.json", "sync.json", "fates.json"];
 
 struct Shared {
     hotkeys: Mutex<hotkeys::Hotkeys>,
@@ -66,6 +66,39 @@ async fn save_scoreboard(app: AppHandle) -> Result<capture::Saved, String> {
     tauri::async_runtime::spawn_blocking(move || capture::save_game_window(&dir))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// The newest saved scoreboard's file name, or None when there isn't one yet.
+#[tauri::command]
+fn latest_scoreboard(app: AppHandle) -> Result<Option<String>, String> {
+    let entries = match std::fs::read_dir(scoreboards(&app)?) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    // The names carry the date and time, so the newest sorts last.
+    Ok(entries
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| is_scoreboard_name(name))
+        .max())
+}
+
+/// A saved scoreboard's PNG bytes, by file name; only pictures this helper saved can be read.
+#[tauri::command]
+fn scoreboard_picture(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    if !is_scoreboard_name(&name) {
+        return Err(format!("Not a saved scoreboard: {name}"));
+    }
+    std::fs::read(scoreboards(&app)?.join(&name))
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether `name` is one this helper gives its pictures: scoreboard-<digits and dashes>.png.
+fn is_scoreboard_name(name: &str) -> bool {
+    name.strip_prefix("scoreboard-")
+        .and_then(|rest| rest.strip_suffix(".png"))
+        .is_some_and(|stamp| !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit() || c == '-'))
 }
 
 /// Opens the saved scoreboards' folder in File Explorer.
@@ -246,6 +279,8 @@ pub fn run() {
             load_text,
             save_text,
             save_scoreboard,
+            latest_scoreboard,
+            scoreboard_picture,
             open_scoreboards,
             game_status,
             hotkey_status,
@@ -275,4 +310,24 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_scoreboard_name;
+
+    #[test]
+    fn reads_only_its_own_pictures() {
+        assert!(is_scoreboard_name("scoreboard-2026-12-21-153819.png"));
+        for name in [
+            "scoreboard-.png",
+            "scoreboard-2026.png.png",
+            "scoreboard-../streak.json",
+            "scoreboard-..\\..\\secret.png",
+            "other-2026-12-21.png",
+            "scoreboard-2026-12-21.jpg",
+        ] {
+            assert!(!is_scoreboard_name(name), "{name}");
+        }
+    }
 }

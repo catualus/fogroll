@@ -10,6 +10,7 @@
   import OverlayPage from "./lib/pages/OverlayPage.svelte";
   import PhonePage from "./lib/pages/PhonePage.svelte";
   import RunPage from "./lib/pages/RunPage.svelte";
+  import ScoreboardPage from "./lib/pages/ScoreboardPage.svelte";
   import StreakPage from "./lib/pages/StreakPage.svelte";
   import SyncPage from "./lib/pages/SyncPage.svelte";
   import Rail, { type Page } from "./lib/Rail.svelte";
@@ -150,6 +151,8 @@
           <RunPage {helper} onhistory={() => go("history")} />
         {:else if page === "streak"}
           <StreakPage {helper} />
+        {:else if page === "scoreboard"}
+          <ScoreboardPage {helper} />
         {:else if page === "overlay"}
           <OverlayPage {helper} />
         {:else if page === "phone"}

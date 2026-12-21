@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { OverlayView } from "./view.ts";
 
-export type HelperFile = "streak.json" | "settings.json" | "data-cache.json" | "sync.json";
+export type HelperFile =
+  "streak.json" | "settings.json" | "data-cache.json" | "sync.json" | "fates.json";
 
 export type HotkeyAction =
   | "win"
@@ -50,6 +51,11 @@ export interface SavedScoreboard {
 /** Rejects with a message for the player when the game can't be captured. */
 export const saveScoreboard = () => invoke<SavedScoreboard>("save_scoreboard");
 export const openScoreboards = () => invoke<void>("open_scoreboards");
+/** The newest saved scoreboard's file name, or null when none has been saved. */
+export const latestScoreboard = () => invoke<string | null>("latest_scoreboard");
+/** A saved scoreboard's PNG, by file name. */
+export const scoreboardPicture = (name: string) =>
+  invoke<ArrayBuffer>("scoreboard_picture", { name });
 export const hotkeyStatus = () => invoke<HotkeyStatus[]>("hotkey_status");
 export const pauseHotkeys = () => invoke<void>("pause_hotkeys");
 export const resumeHotkeys = () => invoke<HotkeyStatus[]>("resume_hotkeys");

@@ -1,0 +1,77 @@
+import type { FateRow, FateSample } from "@fogroll/scoreboard";
+import { describe, expect, it } from "vitest";
+import {
+  counts,
+  describeFates,
+  KEEP,
+  parseSamples,
+  serializeSamples,
+  withSample,
+} from "../src/lib/fate-samples.ts";
+
+const sample = (fate: FateSample["fate"], n = 0.5): FateSample => ({
+  fate,
+  signature: [n, -n, 0.123456789],
+});
+const row = (read?: FateSample["fate"], marked = true): FateRow => ({
+  row: 0,
+  box: { x: 0, y: 0, w: 48, h: 48 },
+  marked,
+  read: read && { fate: read, score: 0.95, lead: 0.3 },
+});
+
+describe("fates.json", () => {
+  it("keeps the samples through saving and loading, to four decimals", () => {
+    const back = parseSamples(serializeSamples([sample("escaped"), sample("killed", 0.25)]));
+    expect(back.map((s) => s.fate)).toEqual(["escaped", "killed"]);
+    expect(back[0]!.signature).toEqual([0.5, -0.5, 0.1235]);
+  });
+
+  it("starts empty with no file, a broken one, or one that isn't samples", () => {
+    expect(parseSamples(null)).toEqual([]);
+    expect(parseSamples("{not json")).toEqual([]);
+    expect(parseSamples('{"samples": 3}')).toEqual([]);
+  });
+
+  it("drops samples that aren't well formed", () => {
+    const text = JSON.stringify({
+      samples: [
+        sample("escaped"),
+        { fate: "won", signature: [1] },
+        { fate: "killed", signature: [1, "x"] },
+        { fate: "killed", signature: [1, null] },
+        null,
+      ],
+    });
+    expect(parseSamples(text).map((s) => s.fate)).toEqual(["escaped"]);
+  });
+});
+
+describe("withSample", () => {
+  it(`keeps at most ${KEEP} of a fate, dropping the oldest`, () => {
+    let samples: FateSample[] = [sample("killed")];
+    for (let i = 1; i <= KEEP + 2; i++) samples = withSample(samples, sample("escaped", i));
+    expect(counts(samples)).toEqual({ escaped: KEEP, sacrificed: 0, killed: 1, disconnected: 0 });
+    expect(samples.at(-1)!.signature[0]).toBe(KEEP + 2);
+    expect(samples.filter((s) => s.fate === "escaped")[0]!.signature[0]).toBe(3);
+  });
+});
+
+describe("describeFates", () => {
+  it("counts each fate read", () => {
+    expect(describeFates([row("escaped"), row("sacrificed"), row("killed"), row("killed")])).toBe(
+      "1 escaped, 1 sacrificed and 2 killed.",
+    );
+  });
+
+  it("says how many are left to name", () => {
+    expect(describeFates([row("escaped"), row(), row(), row(undefined, false)])).toBe(
+      "1 escaped. 2 fates to name on the Scoreboard page.",
+    );
+    expect(describeFates([row()])).toBe("1 fate to name on the Scoreboard page.");
+  });
+
+  it("says when there are none", () => {
+    expect(describeFates([row(undefined, false)])).toBe("No fates shown.");
+  });
+});

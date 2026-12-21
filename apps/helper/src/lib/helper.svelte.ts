@@ -67,6 +67,7 @@ import {
 } from "./bridge.ts";
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { describeFates, Fates } from "./fates.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadGameData, type GameData } from "./data.ts";
@@ -181,6 +182,8 @@ export class Helper {
   prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
   /** Sync with the website and other PCs (see sync.svelte.ts). */
   sync = new HelperSync(this);
+  /** Each survivor's fate, read from saved scoreboards and learned from the player. */
+  fates = new Fates();
   data = $state.raw<GameData | null>(null);
   dataError = $state<string | null>(null);
   game = $state.raw<GameStatus>({ running: false, store: null, fullscreenMode: null });
@@ -335,6 +338,7 @@ export class Helper {
     if (!this.#stopped) void this.sync.start();
     this.game = game;
     this.hotkeys = hotkeys;
+    void this.fates.load();
     this.#listeners.push(
       await onGame((status) => (this.game = status)),
       await onHotkey((action) => this.#onHotkey(action)),
@@ -742,7 +746,10 @@ export class Helper {
   async saveScoreboard() {
     try {
       const saved = await saveScoreboard();
-      this.announcement = `Saved a picture of the scoreboard (${saved.width} × ${saved.height}).`;
+      const board = await this.fates.read(saved.path.split(/[\\/]/).pop());
+      this.announcement = board?.scoreboard
+        ? `Saved the scoreboard. ${describeFates(board.rows)}`
+        : `Saved a picture of the game (${saved.width} × ${saved.height}). It isn't the end scoreboard, so there are no fates to read.`;
     } catch (error) {
       this.announcement = `Couldn't save the scoreboard. ${String(error)}`;
     }
