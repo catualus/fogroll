@@ -24,19 +24,34 @@
     { value: 0.85, label: "Small" },
     { value: 1, label: "Medium" },
     { value: 1.2, label: "Large" },
+    { value: 1.5, label: "Extra large" },
   ];
+  /** The size shown as chosen: the nearest, for a saved value between them. */
+  const chosenSize = $derived(
+    SIZES.reduce((best, size) =>
+      Math.abs(size.value - helper.overlay.scale) < Math.abs(best.value - helper.overlay.scale)
+        ? size
+        : best,
+    ).value,
+  );
 
   /** The preview is a screen 1600 points wide, drawn at whatever width fits here. */
   let width = $state(0);
   const zoom = $derived(width / 1600);
 
-  const status = $derived(
-    helper.overlayShowing
-      ? "Showing now, over the game."
-      : helper.overlay.enabled
-        ? "Appears when Dead by Daylight starts."
-        : "Turned off.",
-  );
+  const status = $derived.by(() => {
+    const { game, overlay } = helper;
+    if (helper.peeking) return "Showing on screen for a few seconds.";
+    if (!overlay.enabled) return "Turned off.";
+    if (game.running && game.fullscreenMode === 0) {
+      return "The game is in exclusive fullscreen, so the card can't show over it.";
+    }
+    if (helper.overlayShowing)
+      return overlay.autoHide ? "Showing now, over the game." : "Showing now.";
+    return game.running
+      ? "Hidden while another window is in front of the game."
+      : "Appears over Dead by Daylight once it starts.";
+  });
 </script>
 
 {#snippet toggle(label: string, checked: boolean, disabled: boolean, change: (on: boolean) => void)}
@@ -78,7 +93,7 @@
           helper.updateOverlay({ enabled: on }),
         )}
         {@render toggle(
-          "Only while the game runs",
+          "Only over the game",
           helper.overlay.autoHide,
           !helper.overlay.enabled,
           (on) => helper.updateOverlay({ autoHide: on }),
@@ -88,7 +103,7 @@
           <legend class="font-display text-lg font-medium">Size</legend>
           <div class="mt-2 flex rounded-lg border border-rule bg-sunk/60 p-1">
             {#each SIZES as size (size.value)}
-              {@const selected = helper.overlay.scale === size.value}
+              {@const selected = chosenSize === size.value}
               <label
                 class={[
                   "flex-1 cursor-pointer rounded-md py-1 text-center font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
@@ -110,7 +125,7 @@
 
         <label class="mt-5 block">
           <span class="flex items-baseline justify-between font-display text-lg font-medium">
-            Opacity
+            Background
             <span class="text-base text-quiet tabular-nums">
               {Math.round(helper.overlay.opacity * 100)}%
             </span>
@@ -122,11 +137,24 @@
             step="0.05"
             class="mt-2 block w-full accent-[var(--accent)]"
             value={helper.overlay.opacity}
+            aria-describedby="background-note"
             oninput={(e) => helper.updateOverlay({ opacity: Number(e.currentTarget.value) })}
           />
+          <span id="background-note" class="mt-1 block text-sm text-quiet">
+            How solid the card is behind its text. The streak and icons stay sharp.
+          </span>
         </label>
 
-        <p class="mt-5 flex items-center gap-2 font-display text-base text-quiet" role="status">
+        <button
+          type="button"
+          class="mt-5 rounded-md border border-rule px-3 py-1.5 font-display text-base text-ink transition-[color,background-color,border-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.97] disabled:opacity-50"
+          disabled={helper.peeking}
+          onclick={() => helper.peek()}
+        >
+          Show it for 10 seconds
+        </button>
+
+        <p class="mt-3 flex items-center gap-2 font-display text-base text-quiet" role="status">
           <span
             class={[
               "size-2 rounded-full",

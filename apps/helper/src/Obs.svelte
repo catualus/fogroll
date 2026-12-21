@@ -37,12 +37,13 @@
 {#if view && piece && !(piece.id === "results" && view.recent.length === 0)}
   <div class="origin-top-left" style:zoom aria-hidden="true">
     {#if piece.id === "card"}
-      <OverlayCard view={{ ...view, opacity: 1, scale: 1 }} />
+      <!-- Hotkey notices are for the player, not the stream. -->
+      <OverlayCard view={{ ...view, opacity: 1, scale: 1, notice: null }} />
     {:else}
       <div class="p-1">
         <div
           class={[
-            "fogroll-panel flex rounded-xl border border-rule bg-paper shadow-[0_8px_30px_rgb(0_0_0/0.5)] [&>*]:flex-1",
+            "fogroll-panel flex rounded-xl border border-rule bg-paper shadow-[0_0_0_1px_rgb(0_0_0/0.55),0_1px_3px_rgb(0_0_0/0.4)] [&>*]:flex-1",
             piece.id === "results" ? "px-2 py-[7px]" : "p-3",
           ]}
           style:width="{piece.width - 8}px"

@@ -20,6 +20,23 @@ function saved(): Choice {
   }
 }
 
+/**
+ * For the overlay window: follows the main window's Motion switch, which both windows see in
+ * local storage (and hear about through its storage event when it changes).
+ */
+export function followMotion() {
+  const root = document.documentElement;
+  const apply = () => {
+    const choice = saved();
+    if (choice) root.dataset.motion = choice;
+    else delete root.dataset.motion;
+  };
+  apply();
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) apply();
+  });
+}
+
 export class Motion {
   choice = $state<Choice>(saved());
   #reduced = $state(false);

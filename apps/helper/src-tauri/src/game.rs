@@ -25,6 +25,9 @@ pub struct GameStatus {
     pub store: Option<&'static str>,
     /// From GameUserSettings.ini: 0 exclusive fullscreen, 1 borderless, 2 windowed.
     pub fullscreen_mode: Option<u8>,
+    /// Whether the game's window is the one in front (the one taking the keyboard), so the
+    /// overlay can step aside when the player switches to another program.
+    pub in_front: bool,
     /// The top-left corner of the screen the game's window is on, in physical pixels, so the
     /// overlay can go on the same screen. None before the game's window opens.
     #[serde(skip)]
@@ -37,9 +40,80 @@ pub fn status() -> GameStatus {
         running: game.is_some(),
         store: game.map(|(store, _)| store),
         fullscreen_mode: fullscreen_mode(),
+        in_front: game.is_some_and(|(_, id)| foreground_process() == Some(id)),
         screen: game.and_then(|(_, id)| screen_of(id)),
     }
 }
+
+/// The process owning the window in front, from the window list.
+#[cfg(windows)]
+fn foreground_process() -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: asks which window is in front and which process owns it; nothing is opened.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut owner = 0;
+        GetWindowThreadProcessId(hwnd, &mut owner);
+        (owner != 0).then_some(owner)
+    }
+}
+
+#[cfg(not(windows))]
+fn foreground_process() -> Option<u32> {
+    None
+}
+
+/// Calls `changed` whenever another window comes to the front, anywhere, so the overlay can
+/// follow at once rather than at the next check. An out-of-context event hook: Windows posts the
+/// event to this app's own message loop; no code goes into any other program. Must be called on
+/// a thread that runs a message loop (Tauri's main thread).
+#[cfg(windows)]
+pub fn on_foreground_change(changed: fn()) {
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT,
+    };
+
+    static CHANGED: OnceLock<fn()> = OnceLock::new();
+    if CHANGED.set(changed).is_err() {
+        return;
+    }
+    unsafe extern "system" fn event(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        _hwnd: HWND,
+        _object: i32,
+        _child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        if let Some(changed) = CHANGED.get() {
+            changed();
+        }
+    }
+    // SAFETY: an out-of-context hook on this thread, kept for the life of the app.
+    unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            std::ptr::null_mut(),
+            Some(event),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn on_foreground_change(_changed: fn()) {}
 
 /// The game's store and process id, if it's running.
 #[cfg(windows)]

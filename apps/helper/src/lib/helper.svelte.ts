@@ -198,7 +198,12 @@ export class Helper {
   fates = new Fates();
   data = $state.raw<GameData | null>(null);
   dataError = $state<string | null>(null);
-  game = $state.raw<GameStatus>({ running: false, store: null, fullscreenMode: null });
+  game = $state.raw<GameStatus>({
+    running: false,
+    store: null,
+    fullscreenMode: null,
+    inFront: false,
+  });
   hotkeys = $state.raw<HotkeyStatus[]>([]);
   /** Why the last roll failed, if it did. */
   problem = $state<string | null>(null);
@@ -285,6 +290,7 @@ export class Helper {
       challenge: shown?.challenge ?? null,
       recent: recentMatches(this.streak, 6).map((m) => m.result),
       last: this.#lastResult,
+      notice: this.notice,
       opacity: this.overlay.opacity,
       scale: this.overlay.scale,
       corner: this.overlay.corner,
@@ -331,8 +337,42 @@ export class Helper {
     };
   });
 
-  /** Whether the overlay window should be showing now. */
-  overlayShowing = $derived(this.overlay.enabled && (!this.overlay.autoHide || this.game.running));
+  /** True for a few seconds after "Show it for 10 seconds", to check the card on screen. */
+  peeking = $state(false);
+  #peekTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Whether the overlay window should be showing now. With "Only over the game", that's while
+   * the game's window is the one in front: switching to Discord or a browser hides it.
+   */
+  overlayShowing = $derived(
+    this.peeking ||
+      (this.overlay.enabled &&
+        (!this.overlay.autoHide || (this.game.running && this.game.inFront))),
+  );
+
+  /** Shows the card on screen for ten seconds, game or not, to check its size and place. */
+  peek() {
+    clearTimeout(this.#peekTimer);
+    this.peeking = true;
+    this.#peekTimer = setTimeout(() => (this.peeking = false), 10_000);
+  }
+
+  /** A short line the overlay shows in place of the results after a hotkey; null otherwise. */
+  notice = $state.raw<{ text: string; id: number } | null>(null);
+  #noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  #notices = 0;
+
+  /** Shows `text` on the overlay for a few seconds: what a hotkey did, read without alt-tab. */
+  #flash(text: string) {
+    if (!text) return;
+    clearTimeout(this.#noticeTimer);
+    const id = ++this.#notices;
+    this.notice = { text, id };
+    this.#noticeTimer = setTimeout(() => {
+      if (this.notice?.id === id) this.notice = null;
+    }, 3000);
+  }
 
   async start() {
     // The game is listened for first, so it starting while the rest loads isn't missed (the
@@ -836,7 +876,19 @@ export class Helper {
     this.#onHotkey(action);
   }
 
+  /** Does what a hotkey asked, and shows what came of it on the overlay. */
   #onHotkey(action: HotkeyAction) {
+    if (action === "scoreboard") {
+      void this.saveScoreboard().then(() => this.#flash(this.announcement));
+      return;
+    }
+    const said = this.announced;
+    this.#act(action);
+    if (this.announced !== said) this.#flash(this.announcement);
+    else if (this.problem && action === "reroll") this.#flash(this.problem);
+  }
+
+  #act(action: HotkeyAction) {
     switch (action) {
       case "win":
       case "loss":

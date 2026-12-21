@@ -4,6 +4,7 @@
 //! never activated: shown and raised with the Win32 "no activate" flags, not Tauri's own show(),
 //! which would bring it to the foreground.
 
+use crate::game::GameStatus;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
@@ -54,10 +55,12 @@ impl Default for Placement {
     }
 }
 
-/// Sizes the overlay and puts it in a corner of the work area of `screen` (the top-left corner
-/// of the screen the game is on), or of the main screen if that's unknown or gone.
-pub fn place(app: &AppHandle, placement: Placement, screen: Option<(i32, i32)>) -> Result<(), String> {
+/// Sizes the overlay and puts it in a corner of the screen the game is on, or of the main
+/// screen if that's unknown or gone. Over a fullscreen game (borderless or exclusive) that's the
+/// whole screen, as the game covers the taskbar; otherwise the screen less the taskbar.
+pub fn place(app: &AppHandle, placement: Placement, game: &GameStatus) -> Result<(), String> {
     let Placement { corner, scale } = placement;
+    let screen = game.screen;
     let overlay = window(app)?;
     let on_game_screen = screen.and_then(|(x, y)| {
         overlay
@@ -66,6 +69,7 @@ pub fn place(app: &AppHandle, placement: Placement, screen: Option<(i32, i32)>) 
             .into_iter()
             .find(|m| m.position().x == x && m.position().y == y)
     });
+    let covers_taskbar = on_game_screen.is_some() && game.fullscreen_mode != Some(2);
     let monitor = match on_game_screen {
         Some(monitor) => monitor,
         None => overlay
@@ -75,7 +79,11 @@ pub fn place(app: &AppHandle, placement: Placement, screen: Option<(i32, i32)>) 
     };
     let dpi = monitor.scale_factor();
     let scale = scale.clamp(0.75, 1.5);
-    let area = monitor.work_area();
+    let area = if covers_taskbar {
+        tauri::PhysicalRect { position: *monitor.position(), size: *monitor.size() }
+    } else {
+        *monitor.work_area()
+    };
     let (w, h) = (WIDTH * scale * dpi, HEIGHT * scale * dpi);
     let margin = MARGIN * dpi;
     // Screens can have different scaling, and Windows rescales a window that crosses to one.

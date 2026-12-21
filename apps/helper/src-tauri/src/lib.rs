@@ -9,7 +9,7 @@ mod overlay;
 mod stream;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
@@ -225,8 +225,8 @@ fn place_overlay(
 ) -> Result<(), String> {
     let placement = overlay::Placement { corner, scale };
     *state.placement.lock().unwrap() = placement;
-    let screen = state.game.lock().unwrap().screen;
-    overlay::place(&app, placement, screen)
+    let game = state.game.lock().unwrap().clone();
+    overlay::place(&app, placement, &game)
 }
 
 #[tauri::command]
@@ -255,8 +255,28 @@ fn stream_new_token(
     state.stream.new_token(&app)
 }
 
-/// Checks the game every few seconds and tells every window when that changes.
+/// Set when another window comes to the front, to check the game at once.
+static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn wake_watch() {
+    let (woken, signal) = &WAKE;
+    *woken.lock().unwrap() = true;
+    signal.notify_one();
+}
+
+/// Waits `most`, or until another window comes to the front.
+fn wait_watch(most: Duration) {
+    let (woken, signal) = &WAKE;
+    let guard = woken.lock().unwrap();
+    let (mut guard, _) = signal.wait_timeout_while(guard, most, |woken| !*woken).unwrap();
+    *guard = false;
+}
+
+/// Checks the game and tells every window when that changes: at once when another window comes
+/// to the front (the game starting, or the player switching away and back), and otherwise
+/// every few seconds while it runs, less often while it doesn't.
 fn watch_game(app: AppHandle) {
+    game::on_foreground_change(wake_watch);
     std::thread::spawn(move || loop {
         let now = game::status();
         let shared = app.state::<Shared>();
@@ -264,19 +284,20 @@ fn watch_game(app: AppHandle) {
             let mut last = shared.game.lock().unwrap();
             let changed = *last != now;
             // Follow the game to another screen; when its window closes, stay put.
-            let moved = now.screen.is_some() && now.screen != last.screen;
+            let moved = now.screen.is_some() && now.screen != last.screen
+                || now.fullscreen_mode != last.fullscreen_mode;
             *last = now.clone();
             (changed, moved)
         };
         if moved {
             let placement = *shared.placement.lock().unwrap();
-            let _ = overlay::place(&app, placement, now.screen);
+            let _ = overlay::place(&app, placement, &now);
         }
         if changed {
-            let _ = app.emit("game", now);
+            let _ = app.emit("game", now.clone());
         }
         overlay::keep_on_top(&app);
-        std::thread::sleep(Duration::from_secs(3));
+        wait_watch(Duration::from_secs(if now.running { 3 } else { 10 }));
     });
 }
 

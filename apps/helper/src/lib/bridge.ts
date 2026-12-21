@@ -33,6 +33,8 @@ export interface GameStatus {
   store: "steam" | "epic" | "microsoft" | null;
   /** 0 exclusive fullscreen, 1 borderless, 2 windowed; null if the settings file wasn't found. */
   fullscreenMode: number | null;
+  /** Whether the game's window is the one in front. */
+  inFront: boolean;
 }
 
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade } from "svelte/transition";
   import LoadoutPiece from "./overlay/LoadoutPiece.svelte";
   import ResultsPiece from "./overlay/ResultsPiece.svelte";
   import StreakPiece from "./overlay/StreakPiece.svelte";
@@ -13,18 +14,32 @@
   window's size; the window keeps it in its corner). Drawn in the overlay window, which is
   click-through and never focused, so nothing here is interactive: it's read at a glance
   mid-match. The OBS browser source draws the same card, and its pieces on their own.
+
+  Its panel (.fogroll-card in app.css) keeps its shadow inside the 4 px margin, and the opacity
+  setting thins only the panel: the numbers and icons stay solid over a bright map.
 -->
-<div class="w-max origin-top-left p-1" style:zoom={view.scale} style:opacity={view.opacity}>
+<div class="w-max origin-top-left p-1" style:zoom={view.scale}>
   <div
-    class="fogroll-card fogroll-panel flex max-w-[352px] gap-3 rounded-xl border border-rule bg-paper p-3 shadow-[0_8px_30px_rgb(0_0_0/0.5)]"
+    class="fogroll-card fogroll-panel flex max-w-[352px] gap-3 rounded-xl border p-3"
+    style:--solid="{Math.round(view.opacity * 100)}%"
   >
     <div class="flex min-w-[4.25rem] shrink-0 border-r border-rule/70 pr-3 [&>*]:flex-1">
       <StreakPiece {view} {animate} />
     </div>
     <div class="flex max-w-[14rem] min-w-0 flex-col justify-center gap-2">
       <LoadoutPiece {view} />
-      <!-- Before the first result there's nothing to show, so no room is kept for it. -->
-      {#if view.recent.length > 0}
+      {#if view.notice}
+        <!-- What a hotkey just did takes the results' place for a few seconds. -->
+        {#key view.notice.id}
+          <p
+            class="fogroll-notice line-clamp-2 font-display text-sm leading-tight text-ink"
+            in:fade={{ duration: animate ? 120 : 0 }}
+          >
+            {view.notice.text}
+          </p>
+        {/key}
+      {:else if view.recent.length > 0}
+        <!-- Before the first result there's nothing to show, so no room is kept for it. -->
         <ResultsPiece {view} />
       {/if}
     </div>

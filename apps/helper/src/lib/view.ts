@@ -22,7 +22,9 @@ export interface OverlayView {
   recent: Result[];
   /** The latest result, to animate; `id` changes each time one is recorded or changed. */
   last: { result: Result; id: number } | null;
-  /** Overlay transparency, 0.4 to 1. */
+  /** What a hotkey just did, shown for a few seconds in place of the results; null otherwise. */
+  notice: { text: string; id: number } | null;
+  /** How solid the card's background is, 0.4 to 1; the text and icons stay solid. */
   opacity: number;
   /** Size, 0.75 to 1.5; the window is resized to match. */
   scale: number;
