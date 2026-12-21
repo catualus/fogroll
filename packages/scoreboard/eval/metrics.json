@@ -362,6 +362,38 @@
         "wrong": 0,
         "unread": 0
       }
+    },
+    "short title": {
+      "detector": {
+        "found": 4,
+        "missed": 0,
+        "falseAlarms": 0,
+        "rightlyIgnored": 125,
+        "byScreen": {
+          "match": {
+            "pictures": 114,
+            "flagged": 0
+          },
+          "pause": {
+            "pictures": 2,
+            "flagged": 0
+          },
+          "details": {
+            "pictures": 9,
+            "flagged": 0
+          },
+          "scoreboard": {
+            "pictures": 4,
+            "flagged": 4
+          }
+        }
+      },
+      "fates": {
+        "rows": 16,
+        "right": 16,
+        "wrong": 0,
+        "unread": 0
+      }
     }
   }
 }

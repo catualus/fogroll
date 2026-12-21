@@ -130,9 +130,9 @@ labelled screenshots kept on the maintainer's PC, in `.cache/scoreboard-eval/lab
 committed; the script's header describes the format). It prints how many end scoreboards were
 found, what else was taken for one, and how many fates were read right, learning fates only from
 other matches. `-- --variants` also tries each picture at other resolutions, with black bars,
-darker, brighter and more compressed. `-- --write` saves the numbers alone to
-`packages/scoreboard/eval/metrics.json`: commit it with any change to the reader, so the diff
-shows what the change did.
+darker, brighter, more compressed and with a shorter title, as in another game language.
+`-- --write` saves the numbers alone to `packages/scoreboard/eval/metrics.json`: commit it with
+any change to the reader, so the diff shows what the change did.
 
 ## Pausing scoreboard pictures
 

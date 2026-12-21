@@ -6,6 +6,7 @@
  */
 import {
   gameArea,
+  KEEP,
   nameFate,
   readFates,
   type Box,
@@ -84,9 +85,9 @@ export class Fates {
       full = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
       // Where the game is: inside black bars on a screen of another shape (a 21:9 monitor).
       const area = gameAreaOf(full);
-      // Only the left of the game holds the title and the fates: keeping just that (at full
-      // height, which the layout scales by) saves most of the work and memory beside the game.
-      const width = Math.min(full.width - area.x, Math.ceil(area.h * KEEP_WIDTH));
+      // Only the left of the game holds the title, the fates and the scores: keeping just that
+      // (at full height, which the layout scales by) saves work and memory beside the game.
+      const width = Math.min(full.width - area.x, Math.ceil(area.h * KEEP));
       part = await createImageBitmap(full, area.x, 0, width, full.height);
       full.close();
       full = null;
@@ -141,12 +142,6 @@ export class Fates {
     };
   }
 }
-
-/**
- * How much of a picture's width is kept, as a share of its height: the title and the fate icons
- * end by x = 400 of 1440 (packages/scoreboard/src/board.ts), and this leaves room to spare.
- */
-const KEEP_WIDTH = 480 / 1440;
 
 /** Bars are looked for on a copy this many times smaller: a few pixels' error, a small read. */
 const AREA_SCALE = 4;

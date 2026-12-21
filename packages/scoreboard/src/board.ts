@@ -5,6 +5,8 @@
  *
  * Colours are judged against the red title rather than fixed levels, so a darker picture (HDR,
  * a dimmer capture) reads like a bright one: scripts/eval.ts measures both.
+ *
+ * Everything read lies left of x = 1030 (of 2560): a caller may keep only that much (KEEP).
  */
 import { fateSample, readFate, type Fate, type FateRead, type FateSample } from "./fate.ts";
 import type { Box, Rgba } from "./image.ts";
@@ -16,16 +18,41 @@ const NAME_LINES = [396, 533, 670, 806, 943] as const;
 /** The fate icon: centred on the name line, this far across, in a box this wide. */
 const FATE_X = 290;
 const FATE_SIDE = 48;
-/** The red "SCOREBOARD" title. */
-const TITLE: Box = { x: 110, y: 152, w: 290, h: 38 };
+/**
+ * The start of the red title. Only its first 100 px are judged: "SCOREBOARD" runs on to 400, but
+ * the title is another word in another language, and any is at least this long.
+ */
+const TITLE: Box = { x: 110, y: 152, w: 100, h: 38 };
+/**
+ * Beside the title, where the end screens have no red at all: left of it, and the bands above
+ * (the white "MATCH") and below. Red in-match scenes are red there too.
+ */
+const AROUND_TITLE: readonly Box[] = [
+  { x: 60, y: 152, w: 40, h: 38 },
+  { x: 110, y: 112, w: 100, h: 34 },
+  { x: 110, y: 200, w: 100, h: 32 },
+];
 /** The title's middle red, as taken (SDR): 202–205 on every end screen measured. */
 const TITLE_RED = 204;
+/**
+ * Each player's score: right-aligned at x 1021, its digits 52–80 below the name line. Digits, so
+ * the same in every language. Light grey (170–190) but the player's own, which is white.
+ */
+const SCORE = { x: 940, w: 90, below: 50, h: 34 } as const;
+/** How far above the rest of its box a digit's pixels are, as taken (the row behind is 45–85). */
+const SCORE_LIFT = 60;
 /**
  * Where a fate icon's white starts, as taken: its brightest pixels are 248–254, the row behind it
  * under 90. Set low between them, as a dimmed picture loses more of its white than of the title's
  * red (at 60% brightness, white keeps 58% and red 72%).
  */
 const WHITE = 160;
+/**
+ * How much of the game's picture is ever read, from its left edge, as a share of its height (the
+ * layout scales by height): the scores end by x = 1030 of the measured 2560 × 1440, and this
+ * leaves room to spare. A caller reading only part of a picture to save work keeps at least this.
+ */
+export const KEEP = 1060 / MEASURED;
 /** The most a black bar's brightest channel may be (compression leaves a little). */
 const BAR = 12;
 
@@ -127,30 +154,100 @@ export function fateBox(image: Rgba, row: number, area?: Box): Box {
   return fateBoxAt(layoutOf(image, area), row);
 }
 
+const isRed = (r: number, g: number, b: number) => r >= 60 && r > 2 * Math.max(g, b);
+
 /**
  * How bright the picture is against the measured one, judged by the red title (at most 1: a
- * brighter picture's whites are white already); null when there's no title. Most of the title
- * box is strongly red on the end screens, its middle red 202–205 as taken; red scenes in a match
- * are darker, or only partly red.
+ * brighter picture's whites are white already); null when there's no title.
+ *
+ * A title is red letters with only narrow gaps: on the end screens 93% of the columns of its
+ * first 100 px hold red, and none of the area round it. Its middle red is 202–205 as taken; red
+ * scenes in a match are darker, or red round it too. scripts/eval.ts measures this.
  */
 function lightOf(image: Rgba, layout: Layout): number | null {
+  const box = place(layout, TITLE);
+  const x0 = Math.max(0, Math.round(box.x));
+  const x1 = Math.min(image.width, Math.round(box.x + box.w));
+  const y0 = Math.max(0, Math.round(box.y));
+  const y1 = Math.min(image.height, Math.round(box.y + box.h));
+  if (x1 - x0 < 4 || y1 - y0 < 4) return null;
   const reds = new Uint32Array(256);
-  let all = 0;
   let red = 0;
-  each(image, place(layout, TITLE), (r, g, b) => {
-    all++;
-    if (r >= 60 && r > 2 * Math.max(g, b)) {
-      red++;
-      reds[r]!++;
+  let lettered = 0;
+  for (let x = x0; x < x1; x++) {
+    let inColumn = 0;
+    for (let y = y0; y < y1; y++) {
+      const o = (y * image.width + x) * 4;
+      const r = image.data[o]!;
+      if (isRed(r, image.data[o + 1]!, image.data[o + 2]!)) {
+        inColumn++;
+        reds[r]!++;
+      }
     }
-  });
-  if (all === 0 || red / all < 0.5) return null;
+    red += inColumn;
+    if (inColumn >= 3) lettered++;
+  }
+  if (lettered / (x1 - x0) < 0.75) return null;
+  if (AROUND_TITLE.some((around) => redShare(image, place(layout, around)) > 0.05)) return null;
   let middle = 0;
   for (let seen = 0; middle < 256; middle++) {
     seen += reds[middle]!;
     if (seen * 2 >= red) break;
   }
   return middle < TITLE_RED / 2 ? null : Math.min(1, middle / TITLE_RED);
+}
+
+/** The share of `box` that is strongly red. */
+function redShare(image: Rgba, box: Box): number {
+  let all = 0;
+  let red = 0;
+  each(image, box, (r, g, b) => {
+    all++;
+    if (isRed(r, g, b)) red++;
+  });
+  return all ? red / all : 0;
+}
+
+/**
+ * Whether player `row` (0–4) shows a score: digits standing out from the rest of their box. On
+ * the real scoreboards every row does, 18–23% of the box; no other screen measured had more than
+ * two such rows. Judged against the box's own middle, so it holds on any background.
+ */
+function scored(image: Rgba, layout: Layout, row: number, light: number): boolean {
+  const box = place(layout, {
+    x: SCORE.x,
+    y: NAME_LINES[row]! + SCORE.below,
+    w: SCORE.w,
+    h: SCORE.h,
+  });
+  const counts = new Uint32Array(256);
+  let all = 0;
+  each(image, box, (r, g, b) => {
+    all++;
+    counts[Math.min(r, g, b)]!++;
+  });
+  if (all === 0) return false;
+  let middle = 0;
+  for (let seen = 0; middle < 256; middle++) {
+    seen += counts[middle]!;
+    if (seen * 2 >= all) break;
+  }
+  let lifted = 0;
+  for (let v = Math.ceil(middle + SCORE_LIFT * light); v < 256; v++) lifted += counts[v]!;
+  const share = lifted / all;
+  return share > 0.06 && share < 0.45;
+}
+
+/**
+ * Whether the picture is laid out as the scoreboard: a score on at least 4 of the 5 rows (one may
+ * be odd, as a player who left could be).
+ */
+function laidOut(image: Rgba, layout: Layout, light: number): boolean {
+  let rows = 0;
+  for (let row = 0; row < NAME_LINES.length; row++) {
+    if (scored(image, layout, row, light)) rows++;
+  }
+  return rows >= 4;
 }
 
 /**
@@ -177,15 +274,16 @@ function marked(image: Rgba, box: Box, light: number): boolean {
 }
 
 /**
- * Whether `image` is the end scoreboard: the red title is there and at least one survivor row
- * has a fate. The match-details page before it has the title but no fates. scripts/eval.ts
- * measures it on labelled screenshots. `area` is the game's picture (gameArea), found here when
- * left out.
+ * Whether `image` is the end scoreboard: the red title is there, the rows show scores, and at
+ * least one survivor row has a fate. Each is independent evidence; none relies on the title's
+ * words, so any game language reads. The match-details page before it has the title but neither
+ * scores nor fates. scripts/eval.ts measures it on labelled screenshots. `area` is the game's
+ * picture (gameArea), found here when left out.
  */
 export function isEndScoreboard(image: Rgba, area?: Box): boolean {
   const layout = layoutOf(image, area);
   const light = lightOf(image, layout);
-  if (light === null) return false;
+  if (light === null || !laidOut(image, layout, light)) return false;
   return [0, 1, 2, 3].some((row) => marked(image, fateBoxAt(layout, row), light));
 }
 
@@ -196,7 +294,7 @@ export function isEndScoreboard(image: Rgba, area?: Box): boolean {
 export function readFates(image: Rgba, samples: readonly FateSample[], area?: Box): FateRow[] {
   const layout = layoutOf(image, area);
   const light = lightOf(image, layout);
-  if (light === null) return [];
+  if (light === null || !laidOut(image, layout, light)) return [];
   const rows = [0, 1, 2, 3].map((row) => {
     const box = fateBoxAt(layout, row);
     return { row, box, marked: marked(image, box, light) };

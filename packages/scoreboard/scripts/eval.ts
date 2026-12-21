@@ -78,7 +78,25 @@ const pictures = Object.entries(labels.images).map(([file, label]) => {
 /** A screen as the game might show it on another PC: the picture, changed. */
 interface Variant {
   name: string;
-  change: (picture: Sharp) => Sharp;
+  change: (picture: Sharp) => Sharp | Promise<Sharp>;
+}
+
+/**
+ * The picture with the title cut to its first 105 px, as a short title in another language is:
+ * the rest of the title's band painted the fog's slate. Scaled by height, as the layout is.
+ */
+async function shortTitle(picture: Sharp): Promise<Sharp> {
+  const { height = 1440 } = await picture.metadata();
+  const k = height / 1440;
+  const [width, tall] = [Math.round(220 * k), Math.round(50 * k)];
+  const slate = await sharp({
+    create: { width, height: tall, channels: 3, background: { r: 46, g: 58, b: 70 } },
+  })
+    .png()
+    .toBuffer();
+  return sharp(await picture.toBuffer()).composite([
+    { input: slate, left: Math.round(215 * k), top: Math.round(146 * k) },
+  ]);
 }
 const VARIANTS: Variant[] = [
   { name: "as taken", change: (p) => p },
@@ -105,13 +123,14 @@ const VARIANTS: Variant[] = [
         { name: "darker 60%", change: (p: Sharp) => p.modulate({ brightness: 0.6 }) },
         { name: "brighter", change: (p: Sharp) => p.modulate({ brightness: 1.3 }) },
         { name: "JPEG 40", change: (p: Sharp) => p.jpeg({ quality: 40 }) },
+        { name: "short title", change: shortTitle },
       ]
     : []),
 ];
 
 async function load(file: string, variant: Variant): Promise<Rgba> {
   // Changed, then decoded again, so a resize or a JPEG pass is really applied.
-  const changed = await variant.change(sharp(join(dir, file))).toBuffer();
+  const changed = await (await variant.change(sharp(join(dir, file)))).toBuffer();
   const { data, info } = await sharp(changed)
     .ensureAlpha()
     .raw()

@@ -1,12 +1,14 @@
 /**
  * The end scoreboard's layout and the check that a picture is one, on a scoreboard drawn here at
- * 1280 × 720 (half the measured size): a red title and white fate icons, none of the game's art.
+ * 1280 × 720 (half the measured size): a red title, white fate icons and grey score marks, none
+ * of the game's art.
  */
 import { describe, expect, it } from "vitest";
 import {
   fateBox,
   gameArea,
   isEndScoreboard,
+  KEEP,
   nameFate,
   readFates,
   type Fate,
@@ -21,15 +23,39 @@ const K = H / 1440;
 /** The title's red as drawn. */
 const RED = [230, 30, 40];
 
-/** A drawn scoreboard: slate rows, the title in `title`'s colour, `icons[row]` at each fate spot. */
-function board(icons: (Rgba | null)[], title: number[] | null = RED): Rgba {
+/** Each player's name line on the measured layout, as in board.ts. */
+const NAME_LINES = [396, 533, 670, 806, 943];
+
+interface Drawn {
+  /** How wide the title is drawn (measured px): "SCOREBOARD" is 290; other languages differ. */
+  titleWidth?: number;
+  /** How many rows, from the top, show a score. */
+  scores?: number;
+}
+
+/**
+ * A drawn scoreboard: slate rows, the title in `title`'s colour, `icons[row]` at each fate spot,
+ * and grey digit-like marks where each row's score is.
+ */
+function board(
+  icons: (Rgba | null)[],
+  title: number[] | null = RED,
+  { titleWidth = 290, scores = 5 }: Drawn = {},
+): Rgba {
   const data = new Uint8ClampedArray(W * H * 4);
   for (let i = 0; i < W * H; i++) data.set([46, 64, 80, 255], i * 4);
   const paint = (x0: number, y0: number, w: number, h: number, rgb: number[]) => {
     for (let y = Math.round(y0); y < y0 + h; y++)
       for (let x = Math.round(x0); x < x0 + w; x++) data.set([...rgb, 255], (y * W + x) * 4);
   };
-  if (title) paint(110 * K, 152 * K, 290 * K, 38 * K, title);
+  if (title) paint(110 * K, 152 * K, titleWidth * K, 38 * K, title);
+  // Three hollow "0"s, 16 × 28 with a stroke of 4, right-aligned as the game's scores are.
+  for (const line of NAME_LINES.slice(0, scores)) {
+    for (const x of [962, 984, 1006]) {
+      paint(x * K, (line + 52) * K, 16 * K, 28 * K, [180, 180, 180]);
+      paint((x + 4) * K, (line + 56) * K, 8 * K, 20 * K, [46, 64, 80]);
+    }
+  }
   icons.forEach((icon, row) => {
     if (!icon) return;
     const box = fateBox({ width: W, height: H, data }, row);
@@ -133,6 +159,26 @@ describe("isEndScoreboard", () => {
     expect(isEndScoreboard(board(FOUR, [80, 18, 20]))).toBe(false);
   });
 
+  it("reads a title of any length, as in another language", () => {
+    expect(isEndScoreboard(board(FOUR, RED, { titleWidth: 105 }))).toBe(true);
+    expect(isEndScoreboard(board(FOUR, RED, { titleWidth: 480 }))).toBe(true);
+  });
+
+  it("takes no red area for the title: red round it is a red scene", () => {
+    const image = board(FOUR);
+    const data = new Uint8ClampedArray(image.data);
+    for (let y = Math.round(100 * K); y < 240 * K; y++) {
+      for (let x = Math.round(40 * K); x < 420 * K; x++) data.set(RED, (y * W + x) * 4);
+    }
+    expect(isEndScoreboard({ ...image, data })).toBe(false);
+  });
+
+  it("needs the rows' scores, all but one at most", () => {
+    expect(isEndScoreboard(board(FOUR, RED, { scores: 4 }))).toBe(true);
+    expect(isEndScoreboard(board(FOUR, RED, { scores: 3 }))).toBe(false);
+    expect(readFates(board(FOUR, RED, { scores: 0 }), [])).toEqual([]);
+  });
+
   it("finds it inside black bars, as on a 16:10 or 21:9 screen", () => {
     expect(isEndScoreboard(barred(board(FOUR), 40, 0))).toBe(true);
     expect(isEndScoreboard(barred(board(FOUR), 0, 160))).toBe(true);
@@ -171,10 +217,10 @@ describe("readFates", () => {
     const plain = board(FOUR);
     const names: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
     const samples = readFates(plain, []).map((row) => nameFate(plain, row, names[row.row]!));
-    // A 21:9 screen: the game starts 160 in; the helper keeps 240 columns from there.
+    // A 21:9 screen: the game starts 160 in; the helper keeps KEEP of its height from there.
     const wide = barred(plain, 0, 160);
     const area = gameArea(wide);
-    const left = part(wide, area.x, 240);
+    const left = part(wide, area.x, Math.ceil(area.h * KEEP));
     const inPart = { ...area, x: 0 };
     expect(isEndScoreboard(left, inPart)).toBe(true);
     expect(readFates(left, samples, inPart).map((r) => r.read?.fate)).toEqual(names);

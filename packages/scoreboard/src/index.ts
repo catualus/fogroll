@@ -1,4 +1,12 @@
-export { fateBox, gameArea, isEndScoreboard, nameFate, readFates, type FateRow } from "./board.ts";
+export {
+  fateBox,
+  gameArea,
+  isEndScoreboard,
+  KEEP,
+  nameFate,
+  readFates,
+  type FateRow,
+} from "./board.ts";
 export {
   FATE,
   fateSample,
