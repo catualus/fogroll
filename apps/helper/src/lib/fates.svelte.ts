@@ -9,6 +9,7 @@ import {
   gameArea,
   KEEP,
   nameFate,
+  readFate,
   readFates,
   withoutRivals,
   type Box,
@@ -18,7 +19,7 @@ import {
   type Rgba,
 } from "@fogroll/scoreboard";
 import { latestScoreboard, loadText, saveText, scoreboardPicture } from "./bridge.ts";
-import { parseSamples, serializeSamples, withSample } from "./fate-samples.ts";
+import { fits, parseSamples, serializeSamples, withSample } from "./fate-samples.ts";
 import { readChecked, withRetries } from "./recover.ts";
 
 export * from "./fate-samples.ts";
@@ -185,6 +186,31 @@ export class Fates {
     if (!shown || !this.#image) return;
     const others = withoutRivals(this.#image, shown.box, fate, this.samples);
     await this.#save(withSample(others, nameFate(this.#image, shown, fate)));
+  }
+
+  /**
+   * Learns the last picture's icons from who escaped (`escaped`: row numbers), as "escaped" or
+   * "died"; an icon already read that way teaches nothing new. False, with nothing learned, when
+   * the answer can't be right: two rows with the same icon ticked differently.
+   */
+  async learnEscapes(escaped: readonly number[]): Promise<boolean> {
+    const image = this.#image;
+    if (!image || !this.board) return false;
+    const area = this.#area ?? undefined;
+    const rows = this.board.rows.filter((r) => r.marked);
+    let samples: FateSample[] = this.samples;
+    for (const row of rows) {
+      // Read again each time: rows often share an icon, and one sample of it is enough.
+      const now = { ...row, read: readFate(image, row.box, samples) };
+      if (fits(now, escaped)) continue;
+      const fate = escaped.includes(row.row) ? "escaped" : "died";
+      const others = withoutRivals(image, row.box, fate, samples);
+      samples = withSample(others, nameFate(image, row, fate));
+    }
+    const after = readFates(image, samples, area);
+    if (after.some((r) => r.marked && r.read && !fits(r, escaped))) return false;
+    if (samples !== this.samples) await this.#save(samples);
+    return true;
   }
 
   /** Drops every sample of `fate`; it's asked about again next time. */

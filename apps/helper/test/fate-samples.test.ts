@@ -1,6 +1,7 @@
 import type { FateRow, FateSample } from "@fogroll/scoreboard";
 import { describe, expect, it } from "vitest";
 import {
+  asTicked,
   boardTime,
   counts,
   describeFates,
@@ -53,7 +54,7 @@ describe("withSample", () => {
   it(`keeps at most ${KEEP} of a fate, dropping the oldest`, () => {
     let samples: FateSample[] = [sample("killed")];
     for (let i = 1; i <= KEEP + 2; i++) samples = withSample(samples, sample("escaped", i));
-    expect(counts(samples)).toEqual({ escaped: KEEP, sacrificed: 0, killed: 1, disconnected: 0 });
+    expect(counts(samples)).toMatchObject({ escaped: KEEP, sacrificed: 0, killed: 1 });
     expect(samples.at(-1)!.signature[0]).toBe(KEEP + 2);
     expect(samples.filter((s) => s.fate === "escaped")[0]!.signature[0]).toBe(3);
   });
@@ -66,11 +67,11 @@ describe("describeFates", () => {
     );
   });
 
-  it("says how many are left to name", () => {
+  it("says how many aren't known yet", () => {
     expect(describeFates([row("escaped"), row(), row(), row(undefined, false)])).toBe(
-      "1 escaped. 2 fates to name on the Scoreboard page.",
+      "1 escaped. 2 icons the helper doesn't know yet.",
     );
-    expect(describeFates([row()])).toBe("1 fate to name on the Scoreboard page.");
+    expect(describeFates([row("died"), row()])).toBe("1 died. 1 icon the helper doesn't know yet.");
   });
 
   it("says when there are none", () => {
@@ -79,7 +80,22 @@ describe("describeFates", () => {
 });
 
 describe("the result a scoreboard implies", () => {
-  const board = (...fates: (FateSample["fate"] | undefined)[]) => fates.map((f) => row(f));
+  const board = (...fates: (FateSample["fate"] | undefined)[]) =>
+    fates.map((f, i) => ({ ...row(f), row: i }));
+
+  it("goes by who the player ticked as escaped, keeping what's already read", () => {
+    const rows = board(undefined, undefined, "disconnected", undefined);
+    const fates = (escaped: number[]) => asTicked(rows, escaped).map((r) => r.read?.fate);
+    expect(fates([1])).toEqual(["died", "escaped", "disconnected", "died"]);
+    expect(impliedCount(asTicked(rows, [1]), "kills", 1)).toEqual({
+      count: 2,
+      label: "2 kills",
+      note: "1 disconnected, not counted.",
+    });
+    // A read the player says is wrong gives way.
+    expect(fates([2])).toEqual(["died", "died", "escaped", "died"]);
+    expect(asTicked([row(undefined, false)], [])[0]!.read).toBeUndefined();
+  });
 
   it("counts sacrifices and kills for a killer, leaving disconnects out", () => {
     const shown = impliedCount(

@@ -97,6 +97,14 @@ export const scoreboardPicture = (name: string) =>
  */
 export const setWatching = (on: boolean, keep: boolean) =>
   invoke<void>("set_watching", { on, keep });
+/** What the watcher is doing: "waiting" while the game isn't open, or is minimised. */
+export type WatchStatus =
+  | { state: "off" | "waiting" | "watching" }
+  /** Windows won't let the game be captured; tried again every minute. */
+  | { state: "refused"; why: string };
+export const watchStatus = () => invoke<WatchStatus>("watch_status");
+export const onWatch = (handler: (status: WatchStatus) => void): Promise<UnlistenFn> =>
+  listen<WatchStatus>("watch", (event) => handler(event.payload));
 /** A scoreboard the watcher saw: its picture waits, by id, for watchedPicture. */
 export interface SeenScoreboard {
   id: number;

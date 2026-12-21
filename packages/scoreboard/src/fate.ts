@@ -14,8 +14,11 @@
  */
 import { resample, type Box, type Rgba } from "./image.ts";
 
-/** The fates the scoreboard shows. A disconnect has its own icon, not yet seen. */
-export type Fate = "escaped" | "sacrificed" | "killed" | "disconnected";
+/**
+ * The fates the scoreboard shows. A disconnect has its own icon, not yet seen. "died" is an icon
+ * the player only said didn't escape, so it's one of the skulls: enough for a result.
+ */
+export type Fate = "escaped" | "sacrificed" | "killed" | "disconnected" | "died";
 
 /** One fate as the player named it: the icon's whiteness, `GRID` × `GRID`, ready to compare. */
 export interface FateSample {

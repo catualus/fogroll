@@ -33,8 +33,8 @@ export interface SeenMatch extends Playing {
 export type Offer =
   /** A count to enter. `likely`: a result entered just before it was seen is probably this one. */
   | ({ readonly kind: "enter"; readonly likely: boolean } & Implied)
-  /** Some fates are still to be named. */
-  | { readonly kind: "unnamed" }
+  /** Some icons aren't known yet: the player says who escaped, and that settles the count. */
+  | { readonly kind: "unnamed"; readonly likely: boolean }
   /** No win rules picked, or the side isn't known: nothing to judge a count by. */
   | { readonly kind: "rules" }
   /** The side or the win rules changed since: the count would be judged as another match's. */
@@ -104,17 +104,20 @@ export function offerFor(
   if (!match || match.declined || now - match.at > OFFER_FOR) return null;
   const last = lastMatchAt(streak);
   if (last >= match.at) return null;
-  if (rows.some((r) => r.marked && !r.read)) return { kind: "unnamed" };
+  if (outOf(rows).length < 4) return { kind: "playing" };
+  // What the player is asked for next is always something that brings the result closer: the
+  // icons last, once everything else about the match can be judged.
   const ask = askFor(streak.rules, side);
   if (ask === "call") return { kind: "rules" };
   // Rules or a side picked since there were none are what was asked for, not a change.
   if ((match.side && match.side !== side) || (match.rules && !same(match.rules, streak.rules))) {
     return { kind: "changed" };
   }
-  if (outOf(rows).length < 4) return { kind: "playing" };
+  if (ask === "escape") return { kind: "yours" };
+  const likely = last > 0 && match.at - last < JUST_ENTERED;
+  if (rows.some((r) => !r.read)) return { kind: "unnamed", likely };
   const count = impliedCount(rows, ask, streak.rules?.survivor.minEscapes ?? 1);
-  if (!count) return { kind: "yours" };
-  return { kind: "enter", likely: last > 0 && match.at - last < JUST_ENTERED, ...count };
+  return count ? { kind: "enter", likely, ...count } : { kind: "yours" };
 }
 
 /** What's said of an offer (after the fates read), and the overlay's few words for it. */
@@ -131,8 +134,15 @@ export function offerWords(offer: Offer): { said: string; notice: string } {
             notice: `Scoreboard: ${offer.label}? Enter it in the helper`,
           };
     case "unnamed":
-      // The fates' own sentence says how many are left to name.
-      return { said: "", notice: "Scoreboard seen: name its fates in the helper" };
+      return offer.likely
+        ? {
+            said: "It looks like the match you just entered. Tick who escaped on the Run page, and the helper reads the next one by itself.",
+            notice: "Scoreboard seen: looks already entered",
+          }
+        : {
+            said: "Tick who escaped on the Run page to enter the result.",
+            notice: "Scoreboard seen: tick who escaped in the helper",
+          };
     case "rules":
       return {
         said: "Pick win rules on the Streak page, and the result is offered to you.",

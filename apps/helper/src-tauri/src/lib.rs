@@ -153,6 +153,12 @@ fn set_watching(on: bool, keep: bool) {
     watcher::WATCH.set(on, keep);
 }
 
+/// What the watcher is doing now; its "watch" event says each change after that.
+#[tauri::command]
+fn watch_status() -> watcher::Status {
+    watcher::WATCH.status()
+}
+
 /// The picture of the scoreboard the watcher last saw, `id` from its "scoreboard" event: the
 /// left of the game's picture, RGBA. Handed over once, and never saved.
 #[tauri::command]
@@ -515,7 +521,7 @@ pub fn run() {
             }
             desktop::tray(&handle)?;
             show.listen(handle.clone());
-            let (tell, kept) = (handle.clone(), handle.clone());
+            let (tell, kept, say) = (handle.clone(), handle.clone(), handle.clone());
             watcher::start(
                 &watcher::WATCH,
                 move |seen| {
@@ -525,6 +531,9 @@ pub fn run() {
                     if let Ok(dir) = scoreboards(&kept) {
                         let _ = capture::keep_seen(&dir.join("seen"), width, height, rgba, k);
                     }
+                },
+                move |status| {
+                    let _ = say.emit_to("main", "watch", status);
                 },
             );
             watch_game(handle);
@@ -538,6 +547,7 @@ pub fn run() {
             save_scoreboard,
             capture_capabilities,
             set_watching,
+            watch_status,
             watched_picture,
             latest_scoreboard,
             scoreboard_picture,

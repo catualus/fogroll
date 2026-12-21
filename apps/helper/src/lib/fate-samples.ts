@@ -4,7 +4,10 @@
  */
 import type { Fate, FateRow, FateSample } from "@fogroll/scoreboard";
 
+/** The fates an icon can be named, one icon each. */
 export const FATES: readonly Fate[] = ["escaped", "sacrificed", "killed", "disconnected"];
+/** Every fate a sample can have: "died" comes from ticking who escaped, which doesn't say how. */
+export const LEARNED: readonly Fate[] = [...FATES, "died"];
 
 /** How a fate is named to the player. */
 export const FATE_WORD: Record<Fate, string> = {
@@ -12,6 +15,7 @@ export const FATE_WORD: Record<Fate, string> = {
   sacrificed: "Sacrificed",
   killed: "Killed",
   disconnected: "Disconnected",
+  died: "Died",
 };
 /** What each fate's icon looks like, to help name it. */
 export const FATE_HINT: Record<Fate, string> = {
@@ -19,6 +23,7 @@ export const FATE_HINT: Record<Fate, string> = {
   sacrificed: "a screaming skull with a spike, from the hook",
   killed: "a plain skull, from a mori or bleeding out",
   disconnected: "left the match",
+  died: "you said they didn't escape, not how they died",
 };
 
 /** The most samples kept for one fate; naming another drops its oldest. */
@@ -34,7 +39,7 @@ export function parseSamples(text: string | null): FateSample[] {
       (s): s is FateSample =>
         typeof s === "object" &&
         s !== null &&
-        FATES.includes((s as FateSample).fate) &&
+        LEARNED.includes((s as FateSample).fate) &&
         Array.isArray((s as FateSample).signature) &&
         (s as FateSample).signature.every((n) => typeof n === "number" && Number.isFinite(n)),
     );
@@ -59,9 +64,9 @@ export function withSample(samples: readonly FateSample[], added: FateSample): F
   return [...samples.filter((s) => !drop.has(s)), added];
 }
 
-/** The rows as one sentence: "1 escaped, 2 sacrificed and 1 killed." plus any left to name. */
+/** The rows as one sentence: "1 escaped, 2 sacrificed and 1 killed." plus any not known yet. */
 export function describeFates(rows: readonly FateRow[]): string {
-  const known = FATES.flatMap((fate) => {
+  const known = LEARNED.flatMap((fate) => {
     const n = rows.filter((r) => r.read?.fate === fate).length;
     return n ? [`${n} ${FATE_WORD[fate].toLowerCase()}`] : [];
   });
@@ -71,7 +76,7 @@ export function describeFates(rows: readonly FateRow[]): string {
   const ask =
     unknown === 0
       ? ""
-      : `${unknown} ${unknown === 1 ? "fate" : "fates"} to name on the Scoreboard page.`;
+      : `${unknown} ${unknown === 1 ? "icon" : "icons"} the helper doesn't know yet.`;
   return [read, ask].filter(Boolean).join(" ") || "No fates shown.";
 }
 
@@ -81,6 +86,25 @@ export function boardTime(name: string): number | null {
   if (!m) return null;
   const [, y, mo, d, h, mi, s] = m.map(Number) as number[];
   return new Date(y!, mo! - 1, d!, h!, mi!, s!).getTime();
+}
+
+/** Whether a row's read fits the player saying who escaped (`escaped`: row numbers). */
+export const fits = (row: FateRow, escaped: readonly number[]) =>
+  row.read !== undefined && (row.read.fate === "escaped") === escaped.includes(row.row);
+
+/**
+ * The rows as the player says they are, having ticked who escaped: a read that fits is kept, as
+ * it can say more (a disconnect isn't a kill), and any other becomes escaped or died.
+ */
+export function asTicked(rows: readonly FateRow[], escaped: readonly number[]): FateRow[] {
+  return rows.map((row) =>
+    !row.marked || fits(row, escaped)
+      ? row
+      : {
+          ...row,
+          read: { fate: escaped.includes(row.row) ? "escaped" : "died", score: 1, lead: 1 },
+        },
+  );
 }
 
 /** A count the scoreboard shows, offered as the result to enter. */
@@ -93,8 +117,8 @@ export interface Implied {
 }
 
 /**
- * The count the fates on a scoreboard give for the result being asked: kills (sacrificed or
- * killed) for a killer, or how many escaped for a survivor's team rule. Null unless all four
+ * The count the fates on a scoreboard give for the result being asked: kills (however they
+ * died) for a killer, or how many escaped for a survivor's team rule. Null unless all four
  * fates show and are named (while someone still plays, the count isn't the match's), or when the
  * count can't settle it: the reader can't tell which survivor is you, so with "you or the team"
  * only no escapes, or enough of them, decide the match alone. Disconnects are left out of both
@@ -110,7 +134,7 @@ export function impliedCount(
   const left = n("disconnected");
   const note = left ? `${left} disconnected, not counted.` : "";
   if (ask === "kills") {
-    const count = n("sacrificed", "killed");
+    const count = n("sacrificed", "killed", "died");
     return { count, label: `${count} ${count === 1 ? "kill" : "kills"}`, note };
   }
   const count = n("escaped");
@@ -122,7 +146,7 @@ export function impliedCount(
 
 /** How many samples each fate has. */
 export function counts(samples: readonly FateSample[]): Record<Fate, number> {
-  const out = { escaped: 0, sacrificed: 0, killed: 0, disconnected: 0 };
+  const out = { escaped: 0, sacrificed: 0, killed: 0, disconnected: 0, died: 0 };
   for (const s of samples) out[s.fate]++;
   return out;
 }

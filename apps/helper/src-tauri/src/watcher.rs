@@ -19,6 +19,83 @@ const STEADY: Duration = Duration::from_millis(500);
 const GONE: Duration = Duration::from_secs(10);
 /// How often to look while the game is open.
 const EVERY: Duration = Duration::from_millis(700);
+/// How often to look for the game, or try again, while there's no capture open.
+const IDLE: Duration = Duration::from_secs(3);
+/// The longest a capture that keeps failing waits before it's opened again.
+const LONGEST: Duration = Duration::from_secs(60);
+/// How long without a new frame before the capture is opened afresh: the game draws all the time.
+const QUIET: Duration = Duration::from_secs(10);
+/// The most that grows to, for a window that really isn't drawing.
+const LONGEST_QUIET: Duration = Duration::from_secs(120);
+/// How many failures in a row before the player is told the watcher can't work.
+const TELL_AFTER: u32 = 3;
+
+/// What the watcher is doing, for the player.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Status {
+    /// Turned off, or paused by the site.
+    #[default]
+    Off,
+    /// The game isn't open, or is minimised.
+    Waiting,
+    Watching,
+    /// Windows won't let the game be captured; tried again every minute.
+    Refused { why: String },
+}
+
+/// When to open the capture again: soon after the first failure, later and later while it goes
+/// on failing, and afresh when no frames come though nothing failed.
+#[derive(Debug, Default)]
+struct Pace {
+    /// Failures since frames last came steadily.
+    fails: u32,
+    /// Times it went quiet since then.
+    quiet: u32,
+    /// Not before this.
+    again: Option<Instant>,
+    /// When it was opened, or last had a frame, and how many frames it's had.
+    last: Option<Instant>,
+    frames: u32,
+}
+
+impl Pace {
+    fn may_open(&self, now: Instant) -> bool {
+        self.again.is_none_or(|at| now >= at)
+    }
+
+    fn opened(&mut self, now: Instant) {
+        self.last = Some(now);
+        self.frames = 0;
+    }
+
+    /// A frame came. A capture always starts with one, so only the second says it works.
+    fn frame(&mut self, now: Instant) {
+        self.last = Some(now);
+        self.frames += 1;
+        if self.frames > 1 {
+            self.fails = 0;
+            self.quiet = 0;
+        }
+    }
+
+    /// No new frame at `now`: whether it's been long enough to open the capture afresh.
+    fn stalled(&mut self, now: Instant) -> bool {
+        let most = QUIET.saturating_mul(1 << self.quiet.min(8)).min(LONGEST_QUIET);
+        let stalled = self.last.is_some_and(|at| now.duration_since(at) >= most);
+        if stalled {
+            self.quiet += 1;
+        }
+        stalled
+    }
+
+    /// It couldn't be opened, or broke. True once that's worth telling the player.
+    fn failed(&mut self, now: Instant) -> bool {
+        self.again = Some(now + IDLE.saturating_mul(1 << self.fails.min(8)).min(LONGEST));
+        self.fails += 1;
+        self.fails >= TELL_AFTER
+    }
+}
 
 /// What a look at the game finds, and what to do about it.
 #[derive(Debug, PartialEq)]
@@ -114,6 +191,7 @@ pub struct Watch {
     ids: AtomicU32,
     /// The last scoreboard's picture, RGBA, until the window takes it.
     picture: Mutex<Option<(u32, Vec<u8>)>>,
+    status: Mutex<Status>,
     wake: (Mutex<bool>, Condvar),
 }
 
@@ -127,8 +205,24 @@ impl Watch {
             keep: AtomicBool::new(false),
             ids: AtomicU32::new(0),
             picture: Mutex::new(None),
+            status: Mutex::new(Status::Off),
             wake: (Mutex::new(false), Condvar::new()),
         }
+    }
+
+    /// What the watcher is doing now.
+    pub fn status(&self) -> Status {
+        self.status.lock().unwrap().clone()
+    }
+
+    /// Notes what the watcher is doing; true when that's a change.
+    fn now(&self, status: &Status) -> bool {
+        let mut last = self.status.lock().unwrap();
+        let changed = *last != *status;
+        if changed {
+            *last = status.clone();
+        }
+        changed
     }
 
     /// Turns the watcher on or off (the player's setting, unless the site has paused captures),
@@ -171,11 +265,13 @@ impl Watch {
 
 /// Starts the watcher's thread: it sleeps while turned off, and `tell` hands each scoreboard
 /// seen to the window. `keep` saves one (width, height, RGBA, scale) when the player keeps them.
+/// `say` hears what the watcher is doing, each time that changes.
 #[cfg(windows)]
 pub fn start(
     watch: &'static Watch,
     tell: impl Fn(Seen) + Send + 'static,
     keep: impl Fn(u32, u32, &[u8], f64) + Send + 'static,
+    say: impl Fn(Status) + Send + 'static,
 ) {
     use crate::session::Session;
     std::thread::spawn(move || {
@@ -188,8 +284,12 @@ pub fn start(
         }
         let mut session: Option<Session> = None;
         let mut steps = Steps::default();
-        // A session that wouldn't open isn't tried again for a while.
-        let mut refused: Option<Instant> = None;
+        let mut pace = Pace::default();
+        let say = |status: Status| {
+            if watch.now(&status) {
+                say(status);
+            }
+        };
         loop {
             // The process list is read only to find the game; once watching, the window alone
             // says whether it's still there and not minimised.
@@ -203,22 +303,34 @@ pub fn start(
             let Some(hwnd) = window else {
                 session = None;
                 steps.reset();
-                watch.wait(Duration::from_secs(if watch.on.load(Ordering::SeqCst) { 3 } else { 60 }));
+                pace = Pace::default();
+                let on = watch.on.load(Ordering::SeqCst);
+                say(if on { Status::Waiting } else { Status::Off });
+                watch.wait(if on { IDLE } else { Duration::from_secs(60) });
                 continue;
             };
             if session.as_ref().is_some_and(|s| s.window() != hwnd) {
                 session = None;
                 steps.reset();
             }
-            if session.is_none() && refused.is_none_or(|at| at.elapsed() > Duration::from_secs(60)) {
+            if session.is_none() && pace.may_open(Instant::now()) {
                 match Session::open(hwnd) {
-                    Ok(opened) => session = Some(opened),
-                    Err(_) => refused = Some(Instant::now()),
+                    Ok(opened) => {
+                        session = Some(opened);
+                        pace.opened(Instant::now());
+                    }
+                    Err(why) => {
+                        if pace.failed(Instant::now()) {
+                            say(Status::Refused { why });
+                        }
+                    }
                 }
             }
             if let Some(live) = session.as_mut() {
                 match live.look() {
                     Ok(Some(look)) => {
+                        pace.frame(Instant::now());
+                        say(Status::Watching);
                         let act = steps.after(Instant::now(), look.found.map(|(_, rows)| rows));
                         if let (Act::Offer(marked), Some((layout, _))) = (act, look.found) {
                             if let Ok(strip) = live.strip(layout) {
@@ -230,18 +342,28 @@ pub fn start(
                                 if let Some(rgba) = kept {
                                     keep(strip.width, strip.height, &rgba, layout.k);
                                 }
+                            } else {
+                                // It never reached the window: offered once it can be read.
+                                steps.reset();
                             }
                         }
                     }
-                    Ok(None) => {}
-                    // The window closed or changed under it: open a new one, in a while.
-                    Err(_) => {
+                    // The scoreboard may stay up across a new capture, so `steps` is kept.
+                    Ok(None) => {
+                        if pace.stalled(Instant::now()) {
+                            session = None;
+                        }
+                    }
+                    // The window closed or the graphics driver restarted: open a new one.
+                    Err(why) => {
                         session = None;
-                        refused = Some(Instant::now());
+                        if pace.failed(Instant::now()) {
+                            say(Status::Refused { why });
+                        }
                     }
                 }
             }
-            watch.wait(EVERY);
+            watch.wait(if session.is_some() { EVERY } else { IDLE });
         }
     });
 }
@@ -259,6 +381,7 @@ pub fn start(
     _watch: &'static Watch,
     _tell: impl Fn(Seen) + Send + 'static,
     _keep: impl Fn(u32, u32, &[u8], f64) + Send + 'static,
+    _say: impl Fn(Status) + Send + 'static,
 ) {
 }
 
@@ -321,6 +444,60 @@ mod tests {
         steps.after(at(t, 17_000), None);
         steps.after(at(t, 600_000), Some(ALL));
         assert_eq!(steps.after(at(t, 600_700), Some(ALL)), Act::Offer(ALL));
+    }
+
+    #[test]
+    fn opens_a_broken_capture_again_soon_then_less_and_less_often() {
+        let t = Instant::now();
+        let mut pace = Pace::default();
+        assert!(pace.may_open(t));
+        assert!(!pace.failed(t));
+        assert!(!pace.may_open(at(t, 2900)) && pace.may_open(at(t, 3000)));
+        assert!(!pace.failed(at(t, 3000)));
+        assert!(!pace.may_open(at(t, 8900)) && pace.may_open(at(t, 9000)));
+        // The third in a row is worth telling the player.
+        assert!(pace.failed(at(t, 9000)));
+        for _ in 0..40 {
+            pace.failed(at(t, 9000));
+        }
+        assert!(!pace.may_open(at(t, 68_900)) && pace.may_open(at(t, 69_000)));
+        // Working again: the next failure is a first one. One frame isn't working yet.
+        pace.opened(at(t, 69_000));
+        pace.frame(at(t, 69_100));
+        assert_eq!(pace.fails, 43);
+        pace.frame(at(t, 69_800));
+        assert!(!pace.failed(at(t, 70_000)));
+        assert!(pace.may_open(at(t, 73_000)));
+    }
+
+    #[test]
+    fn opens_the_capture_afresh_when_no_frames_come() {
+        let t = Instant::now();
+        let mut pace = Pace::default();
+        pace.opened(t);
+        pace.frame(at(t, 500));
+        assert!(!pace.stalled(at(t, 10_400)) && pace.stalled(at(t, 10_500)));
+        // A window that isn't drawing gives its one frame each time: twice as long the next time.
+        pace.opened(at(t, 11_000));
+        pace.frame(at(t, 11_000));
+        assert!(!pace.stalled(at(t, 30_900)) && pace.stalled(at(t, 31_000)));
+        for _ in 0..40 {
+            pace.stalled(at(t, 1_000_000));
+        }
+        pace.opened(at(t, 1_000_000));
+        assert!(!pace.stalled(at(t, 1_119_900)) && pace.stalled(at(t, 1_120_000)));
+    }
+
+    #[test]
+    fn says_what_it_is_doing_once_for_each_change() {
+        let watch = Watch::new();
+        assert!(!watch.now(&Status::Off));
+        assert!(watch.now(&Status::Watching));
+        assert!(!watch.now(&Status::Watching));
+        assert!(watch.now(&Status::Refused { why: "No".into() }));
+        let sent = serde_json::to_string(&watch.status()).unwrap();
+        assert_eq!(sent, r#"{"state":"refused","why":"No"}"#);
+        assert_eq!(serde_json::to_string(&Status::Waiting).unwrap(), r#"{"state":"waiting"}"#);
     }
 
     #[test]

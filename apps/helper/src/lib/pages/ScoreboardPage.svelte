@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Fate } from "@fogroll/scoreboard";
   import { onMount } from "svelte";
-  import { counts, FATE_HINT, FATE_WORD, FATES, type ShownRow } from "../fates.svelte.ts";
+  import { counts, FATE_HINT, FATE_WORD, FATES, LEARNED, type ShownRow } from "../fates.svelte.ts";
   import { captureCapabilities } from "../bridge.ts";
   import type { Helper } from "../helper.svelte.ts";
   import { formatKeys } from "../keys.ts";
@@ -13,6 +13,22 @@
     (c) => c.borderless,
     () => null,
   );
+
+  /** What the watcher is doing, by what it says. "off" shows only while it's starting. */
+  const WATCH_SAYS = {
+    off: { title: "Starting…", more: "", dot: "bg-quiet" },
+    waiting: {
+      title: "Waiting for the game",
+      more: "It starts watching once Dead by Daylight is open and not minimised.",
+      dot: "bg-quiet",
+    },
+    watching: {
+      title: "Watching the game",
+      more: "The end scoreboard will be noticed by itself.",
+      dot: "bg-win",
+    },
+    refused: { title: "Windows won't let it watch", more: "", dot: "bg-stain" },
+  } as const;
 
   const fates = $derived(helper.fates);
   const board = $derived(fates.board);
@@ -94,8 +110,8 @@
     <h1 class="font-display text-4xl leading-none font-bold">Scoreboard</h1>
     <p class="mt-1.5 max-w-prose text-quiet">
       At the end of a match, press {keys ? formatKeys(keys) : "the scoreboard hotkey"} on the scoreboard.
-      The helper reads what happened to each survivor. The first time it sees a fate, you name it here,
-      once.
+      The helper reads what happened to each survivor. Icons it hasn't seen yet are asked about once:
+      on the Run page, by ticking who escaped, or here, by naming each one.
     </p>
   </header>
 
@@ -200,6 +216,23 @@
               the whole time the helper watches it.
             </p>
           {/if}
+          {#if helper.watching}
+            {@const now = WATCH_SAYS[helper.watchStatus.state]}
+            <p class="flex items-baseline gap-2.5">
+              <span
+                aria-hidden="true"
+                class={["size-2.5 shrink-0 -translate-y-px rounded-full", now.dot]}
+              ></span>
+              <span>
+                <span class="font-display text-lg font-medium">{now.title}</span>
+                <span class="block text-sm text-quiet">
+                  {helper.watchStatus.state === "refused"
+                    ? `${helper.watchStatus.why} It tries again every minute.`
+                    : now.more}
+                </span>
+              </span>
+            </p>
+          {/if}
           <div class="space-y-2 rounded-xl border border-rule bg-raised/60 px-4 py-3">
             <label class="flex cursor-pointer items-baseline gap-2.5">
               <input
@@ -250,7 +283,7 @@
           Kept on this PC as numbers, not pictures. Forget one if it's being read wrong.
         </p>
         <ul class="overflow-hidden rounded-xl border border-rule bg-raised/60">
-          {#each FATES as fate (fate)}
+          {#each LEARNED.filter((f) => FATES.includes(f) || learned[f] > 0) as fate (fate)}
             <li class="flex items-center gap-3 border-t border-rule/60 px-4 py-3 first:border-t-0">
               <span class="min-w-0 flex-1">
                 <span class="block font-display text-lg font-medium">{FATE_WORD[fate]}</span>

@@ -107,15 +107,28 @@ impl Session {
     }
 
     /// Looks for the end scoreboard on the newest frame; None when there's no new frame (the
-    /// window hasn't changed, or has just changed size).
+    /// window hasn't changed, or has just changed size). An error ends the session's use: after
+    /// the graphics driver restarts, nothing made on the old device works again.
     pub fn look(&mut self) -> Result<Option<Look>, String> {
         let mut newest = None;
-        while let Ok(frame) = self.pool.TryGetNextFrame() {
-            if let Some(older) = newest.replace(frame) {
-                let _ = older.Close();
+        loop {
+            match self.pool.TryGetNextFrame() {
+                Ok(frame) => {
+                    if let Some(older) = newest.replace(frame) {
+                        let _ = older.Close();
+                    }
+                }
+                // No frame waiting comes as an error that says "OK".
+                Err(e) if e.code().is_ok() => break,
+                Err(e) => return Err(fail("Windows stopped the capture")(e)),
             }
         }
-        let Some(frame) = newest else { return Ok(None) };
+        let Some(frame) = newest else {
+            // SAFETY: asks this session's own device whether it still works.
+            unsafe { self.device.GetDeviceRemovedReason() }
+                .map_err(fail("The graphics driver restarted"))?;
+            return Ok(None);
+        };
         let content = frame.ContentSize().map_err(fail("No picture"))?;
         if content != self.size {
             let _ = frame.Close();

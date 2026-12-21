@@ -107,8 +107,24 @@ describe("a scoreboard's offer", () => {
   it("waits for every survivor's fate", () => {
     const partial = rows("sacrificed", "playing", "killed", "playing");
     expect(offer(seen(), ready(), T, partial)).toEqual({ kind: "playing" });
+    const both = rows("sacrificed", "unnamed", "killed", "playing");
+    expect(offer(seen(), ready(), T, both)).toEqual({ kind: "playing" });
+  });
+
+  it("asks who escaped when it doesn't know an icon, and says if the match is probably in", () => {
     const unnamed = rows("sacrificed", "unnamed", "killed", "escaped");
-    expect(offer(seen(), ready(), T, unnamed)).toEqual({ kind: "unnamed" });
+    const ask = (state: StreakState) => offer(seen(), state, T, unnamed);
+    expect(ask(ready())).toEqual({ kind: "unnamed", likely: false });
+    expect(ask(kills(ready(), 3, T - 5000))).toEqual({ kind: "unnamed", likely: true });
+  });
+
+  it("asks about icons only once the answer gives a result", () => {
+    const unnamed = rows("sacrificed", "unnamed", "killed", "escaped");
+    // No rules, or a rule about your own escape: knowing the icon settles nothing.
+    expect(offer(seen(), initialState(), T, unnamed)).toEqual({ kind: "rules" });
+    const survivor: Playing = { side: "survivor", rules: COMMUNITY, loadout: null };
+    const matches = noteBoard([], { mark: mark(1, 2, 3, 4, 5), rows: unnamed }, survivor, T);
+    expect(offerFor(matches[0], unnamed, ready(), "survivor", T)).toEqual({ kind: "yours" });
   });
 
   it("knows a scoreboard that filled in, though the others' scores went on changing", () => {

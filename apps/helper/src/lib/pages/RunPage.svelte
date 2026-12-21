@@ -92,7 +92,7 @@
         <ShrineCard {helper} />
       </div>
       <div class="self-start @3xl:col-start-1 @3xl:row-start-2">
-        <ResultEntry {helper} />
+        <ResultEntry {helper} {ongo} />
         <div class="mt-4"><BansPanel {helper} /></div>
       </div>
     </div>

@@ -67,6 +67,7 @@ import {
   onGame,
   onHotkey,
   onScoreboard,
+  onWatch,
   openScoreboards,
   placeOverlay,
   saveScoreboard,
@@ -75,16 +76,25 @@ import {
   setWatching,
   steamAchievements,
   watchedPicture,
+  watchStatus,
   type Corner,
   type GameStatus,
   type HotkeyAction,
   type HotkeyStatus,
   type SeenScoreboard,
+  type WatchStatus,
 } from "./bridge.ts";
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import { readChecked, versioned, withRetries } from "./recover.ts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { boardTime, describeFates, Fates } from "./fates.svelte.ts";
+import {
+  asTicked,
+  boardTime,
+  describeFates,
+  Fates,
+  impliedCount,
+  type Implied,
+} from "./fates.svelte.ts";
 import { noteBoard, offerFor, offerWords, type Offer, type SeenMatch } from "./offer.ts";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
@@ -381,6 +391,34 @@ export class Helper {
     if (match && this.implied) this.enter({ count: this.implied.count }, match.loadout);
   }
 
+  /** The result the last scoreboard shows if these survivors (row numbers) escaped, or null. */
+  impliedBy(escaped: readonly number[]): Implied | null {
+    if (this.offer?.kind !== "unnamed") return null;
+    const rows = asTicked(this.fates.board?.rows ?? [], escaped);
+    return impliedCount(rows, this.ask, this.streak.rules?.survivor.minEscapes ?? 1);
+  }
+
+  /**
+   * The player said which survivors (row numbers) escaped on the last scoreboard: enters the
+   * result that gives, unless it's `entered` already, and learns the icons for next time.
+   */
+  async answerFates(escaped: readonly number[], entered: boolean) {
+    const match = this.#matches[0];
+    const implied = this.impliedBy(escaped);
+    if (match && implied && !entered) this.enter({ count: implied.count }, match.loadout);
+    const said = entered || !implied ? "" : `${this.announcement} `;
+    try {
+      const learned = await this.fates.learnEscapes(escaped);
+      if (!learned) {
+        this.announcement = `${said}Two of those icons look the same but were ticked differently, so the helper will ask again.`;
+      } else if (!said) {
+        this.announcement = "Learned those icons. The helper reads them from now on.";
+      }
+    } catch (error) {
+      this.announcement = `${said}Couldn't save what those icons mean. ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+
   /** Stops offering the last scoreboard's result. */
   declineImplied() {
     this.#matches = this.#matches.map((m, i) => (i === 0 ? { ...m, declined: true } : m));
@@ -571,6 +609,12 @@ export class Helper {
     void this.fates.load().then((note) => this.tell(note));
     this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
     this.#listeners.push(await onScoreboard((seen) => void this.#onSeen(seen)));
+    this.#listeners.push(await onWatch((status) => this.#onWatch(status)));
+    // Changes only are sent: a window opened again asks how things stand.
+    void watchStatus().then(
+      (status) => this.#onWatch(status),
+      () => {},
+    );
     if (this.#stopped) this.stop();
     await this.reloadData();
     if (!this.#stopped) {
@@ -1320,6 +1364,17 @@ export class Helper {
    * captures. Main.svelte tells the Rust side (syncWatcher).
    */
   watching = $derived(this.loaded && this.watch.on && !this.capturePaused);
+
+  /** What the watcher is doing, as it last said. */
+  watchStatus = $state.raw<WatchStatus>({ state: "off" });
+
+  #onWatch(status: WatchStatus) {
+    this.watchStatus = status;
+    // Without this, a watcher that can't work looks the same as a match nobody finished.
+    if (status.state === "refused") {
+      this.announcement = `The helper can't watch for the scoreboard right now, so enter results yourself. ${status.why}`;
+    }
+  }
 
   /** Tells the watcher whether to run and keep pictures, to match the settings. */
   syncWatcher() {
