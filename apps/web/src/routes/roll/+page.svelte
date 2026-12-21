@@ -286,8 +286,9 @@
           // From the perk browser: this perk locked, the rest rolled.
           pickPerk(perk);
         } else {
-          // From the landing page's two doors.
-          if (side === "survivor" || side === "killer") settings.setRole(side);
+          // From the landing page's two doors, or its link that leaves the side to the fog.
+          const door = roles.find((r) => r.value === side);
+          if (door) settings.setRole(door.value);
           rollAll();
         }
       },
@@ -657,6 +658,7 @@
     if (slot === null) return;
     const next = new Set(pinned);
     if (!next.delete(slot)) next.add(slot);
+    else notice = null; // It may say to unlock this.
     pinned = next;
   }
 
@@ -733,7 +735,10 @@
       else rollAll();
     } else if (/^[1-4]$/.test(key) && loadout?.perkIds[Number(key) - 1]) {
       if (reveal.active) reveal.finish();
-      rerollOne(Number(key) - 1);
+      const slot = Number(key) - 1;
+      if (fixedPerks) notice = "Adept’s perks come with the character, so they can’t be re-rolled.";
+      else if (pinned.has(slot)) notice = `Perk ${key} is locked. Unlock it to re-roll it.`;
+      else rerollOne(slot);
     } else if (key === "c") {
       picker?.open(loadout?.role);
     } else if (key === "h") {

@@ -91,7 +91,9 @@ describe("challenges", () => {
       expect(loadout.perkIds).toEqual([...character.perkIds, null]);
       expect(loadout.challenge).toEqual({ kind: "adept" });
 
+      // Another character, but never of the other side, though nothing locked says which it is.
       const other = ok(rerollSlot(index, settings("adept"), loadout, "character", seed + 1));
+      expect(other.role).toBe(loadout.role);
       expect(other.perkIds).toEqual([...snapshot.characters[other.characterId]!.perkIds, null]);
     }
   });

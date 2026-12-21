@@ -583,7 +583,8 @@ function valueAt(loadout: Loadout, slot: Slot): string | null {
  *
  * Add-ons belong to the item, or to the killer's power, so re-rolling the item or a killer
  * re-rolls the add-ons too, except those in `pinned` (the slots the person locked). A pinned
- * power add-on keeps its killer, so the character can't change then.
+ * power add-on keeps its killer, so the character can't change then. The side never changes, not
+ * even when nothing left in the loadout says which it is (Adept's perks go with the character).
  */
 export function rerollSlot(
   index: EngineIndex,
@@ -604,12 +605,13 @@ export function rerollSlot(
   if ((current.challenge?.kind ?? "none") === (settings.challenge ?? "none")) {
     locks.challenge = current.challenge ?? null;
   }
+  const sameSide: RollSettings = { ...settings, role: current.role };
   const currentValue = valueAt(current, slot);
   if (currentValue !== null) {
-    const changed = roll(index, settings, seed, locks, { exclude: new Set([currentValue]) });
+    const changed = roll(index, sameSide, seed, locks, { exclude: new Set([currentValue]) });
     if (changed.ok) return changed;
   }
-  return roll(index, settings, seed, locks);
+  return roll(index, sameSide, seed, locks);
 }
 
 /** A short, human explanation of why a roll couldn't be made. */

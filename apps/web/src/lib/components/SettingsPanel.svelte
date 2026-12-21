@@ -86,6 +86,24 @@
     { id: "sync", label: "Sync" },
   ]);
 
+  /** What the last "Own all" or "Own none" changed, and on which tab, to offer an undo. */
+  let marked = $state.raw<{ tab: string; ids: string[]; owned: boolean } | null>(null);
+  let undone = $state(false);
+
+  /** Marks many characters at once, remembering the ones that changed. */
+  function markMany(ids: readonly string[], owned: boolean) {
+    const changed = ids.filter((id) => settings.isOwned(id) !== owned);
+    undone = false;
+    marked = changed.length > 0 ? { tab, ids: changed, owned } : null;
+    if (marked) settings.setOwned(changed, owned, allIds);
+  }
+
+  function undoMany() {
+    if (!marked) return;
+    settings.setOwned(marked.ids, !marked.owned, allIds);
+    undone = true;
+  }
+
   function setIndeterminate(value: boolean) {
     return (node: HTMLInputElement) => {
       node.indeterminate = value;
@@ -188,6 +206,25 @@
   const smallButton =
     "rounded-md border border-rule px-2.5 py-1 font-display text-base text-quiet transition-colors hover:border-quiet hover:text-ink";
 </script>
+
+{#snippet undoMarked()}
+  <div role="status">
+    {#if marked?.tab === tab}
+      <p class="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
+        {#if undone}
+          Undone: they’re as they were before.
+        {:else}
+          Marked {marked.ids.length}
+          {marked.ids.length === 1 ? "character" : "characters"} as
+          {marked.owned ? "owned" : "not owned"}.
+          <button type="button" class="text-accent underline underline-offset-2" onclick={undoMany}>
+            Undo
+          </button>
+        {/if}
+      </p>
+    {/if}
+  </div>
+{/snippet}
 
 {#snippet idGroups(
   groups: { title: string; entries: { id: string; name: string }[] }[],
@@ -385,8 +422,9 @@
         </div>
       {:else if tab === "survivor" || tab === "killer"}
         {const role = $derived(tab)}
-        {const ids = $derived(sides[role].map((e) => e.character.id))}
         {const shown = $derived(sides[role].filter((e) => matches(e, query)))}
+        {const ids = $derived(shown.map((e) => e.character.id))}
+        {const searching = $derived(shown.length < sides[role].length)}
         <div role="tabpanel" id="settings-panel-{role}" aria-labelledby="settings-tab-{role}">
           <p class="text-sm text-quiet">
             Tap a portrait to mark it owned or not. The randomizer only picks characters you own.
@@ -403,18 +441,22 @@
             </label>
             <button
               type="button"
-              class={smallButton}
-              onclick={() => settings.setOwned(ids, true, allIds)}
+              class={[smallButton, "disabled:opacity-50"]}
+              disabled={shown.length === 0}
+              onclick={() => markMany(ids, true)}
             >
-              Own all
+              {searching && shown.length > 0 ? `Own these ${shown.length}` : "Own all"}
             </button>
-            <ConfirmButton
-              label="Own none"
-              ask="Unmark every {role}?"
-              class={smallButton}
-              onconfirm={() => settings.setOwned(ids, false, allIds)}
-            />
+            {#if !searching || shown.length > 0}
+              <ConfirmButton
+                label={searching ? "Own none of these" : "Own none"}
+                ask={searching ? `Unmark these ${shown.length}?` : `Unmark every ${role}?`}
+                class={smallButton}
+                onconfirm={() => markMany(ids, false)}
+              />
+            {/if}
           </div>
+          {@render undoMarked()}
           <div class="mt-4">
             <CharacterGrid
               entries={shown}
@@ -468,21 +510,18 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="text-sm text-quiet">Tick a chapter to own everyone in it.</p>
             <div class="flex gap-2">
-              <button
-                type="button"
-                class={smallButton}
-                onclick={() => settings.setOwned(allIds, true, allIds)}
-              >
+              <button type="button" class={smallButton} onclick={() => markMany(allIds, true)}>
                 Own all
               </button>
               <ConfirmButton
                 label="Own none"
                 ask="Unmark everyone?"
                 class={smallButton}
-                onconfirm={() => settings.setOwned(allIds, false, allIds)}
+                onconfirm={() => markMany(allIds, false)}
               />
             </div>
           </div>
+          {@render undoMarked()}
 
           <section aria-labelledby="steam-title" class="mt-4 rounded-lg border border-rule p-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
