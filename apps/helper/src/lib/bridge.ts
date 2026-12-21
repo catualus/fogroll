@@ -63,6 +63,12 @@ export async function flushSaves(): Promise<void> {
 
 /** Saves what the Rust side keeps (the window's place) before an update ends the helper. */
 export const prepareUpdate = () => invoke<void>("prepare_update");
+/**
+ * A Steam profile's public Dead by Daylight stats page, as XML (steam-profile.ts reads it), from
+ * a profile link, SteamID64 or custom name. Rejects with a message for the player.
+ */
+export const steamAchievements = (profile: string) =>
+  invoke<string>("steam_achievements", { profile });
 export const gameStatus = () => invoke<GameStatus>("game_status");
 
 /** A picture of the game's window, saved for the scoreboard reader to learn from. */

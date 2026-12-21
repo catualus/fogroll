@@ -7,6 +7,7 @@ mod desktop;
 mod game;
 mod hotkeys;
 mod overlay;
+mod steam;
 mod stream;
 
 use std::path::{Path, PathBuf};
@@ -269,6 +270,12 @@ fn stream_new_token(
     state.stream.new_token(&app)
 }
 
+/// A Steam profile's public Dead by Daylight stats page (steam.rs), when the player asks.
+#[tauri::command(async)]
+fn steam_achievements(profile: String) -> Result<String, String> {
+    steam::achievements_xml(&profile)
+}
+
 /// Whether closing keeps the helper in the tray, and whether it starts with Windows.
 #[tauri::command]
 fn desktop_status(app: AppHandle) -> desktop::DesktopStatus {
@@ -470,6 +477,7 @@ pub fn run() {
             stream_new_token,
             desktop_status,
             prepare_update,
+            steam_achievements,
             set_close_to_tray,
             set_start_with_windows
         ])

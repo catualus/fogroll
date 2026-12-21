@@ -40,6 +40,22 @@ describe("steamOwnedApps", () => {
     expect(steamOwnedApps(page([]))).toEqual(new Set());
   });
 
+  it("reads a copy of a browser's JSON viewer, one app per line", () => {
+    const viewer = [
+      "rgWishlist\t[]",
+      "rgOwnedPackages\t[…]",
+      "rgOwnedApps\t",
+      "0\t381210",
+      "1:\t530920",
+      "2: 7",
+      "rgFollowedApps\t",
+      "0\t999",
+    ].join("\n");
+    expect(steamOwnedApps(viewer)).toEqual(new Set([381210, 530920, 7]));
+    expect(steamOwnedApps("rgOwnedApps\t[]\nrgFollowedApps\t[]")).toEqual(new Set());
+    expect(steamOwnedApps("rgOwnedApps\nnothing here")).toBeNull();
+  });
+
   it("refuses text that isn't Steam's page", () => {
     expect(steamOwnedApps("")).toBeNull();
     expect(steamOwnedApps("381210, 530920")).toBeNull();
@@ -59,11 +75,19 @@ describe("steamOwnership", () => {
 });
 
 describe("ownedFromSteam", () => {
-  it("owns the base game and Steam's chapters, and keeps what Steam can't tell about", () => {
+  it("owns the base game and Steam's chapters, and keeps everyone owned before", () => {
     const result = steamOwnership(snapshot, list, new Set([530920]));
     const before = new Set(["ghost", "rin"]);
+    // Ghost Face isn't on Steam's list, but may have been bought in the game: kept.
     expect(ownedFromSteam(list, result, (id) => before.has(id)).sort()).toEqual(
-      ["dwight", "laurie", "myers", "rin", "trapper"].sort(),
+      ["dwight", "ghost", "laurie", "myers", "rin", "trapper"].sort(),
     );
+  });
+
+  it("unticks chapters Steam sells but doesn't list, only when asked", () => {
+    const result = steamOwnership(snapshot, list, new Set([530920]));
+    const before = new Set(["ghost", "rin"]);
+    const owned = ownedFromSteam(list, result, (id) => before.has(id), { untickMissing: true });
+    expect(owned.sort()).toEqual(["dwight", "laurie", "myers", "rin", "trapper"].sort());
   });
 });

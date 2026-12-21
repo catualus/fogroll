@@ -5,6 +5,7 @@
   import { iconUrl } from "../data.ts";
   import { detailLabel, type Helper } from "../helper.svelte.ts";
   import StatsPanel from "../StatsPanel.svelte";
+  import SteamPanel from "../SteamPanel.svelte";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -77,7 +78,10 @@
   </header>
 
   <div class="grid gap-8 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @4xl:items-start @4xl:gap-10">
-    <StatsPanel {helper} />
+    <div class="space-y-8">
+      <StatsPanel {helper} />
+      <SteamPanel {helper} />
+    </div>
 
     <div class="space-y-8">
       <div>

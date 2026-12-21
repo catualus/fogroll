@@ -70,6 +70,7 @@ import {
   saveScoreboard,
   saveText,
   setOverlayVisible,
+  steamAchievements,
   type Corner,
   type GameStatus,
   type HotkeyAction,
@@ -83,6 +84,7 @@ import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadCachedData, loadGameData, type GameData } from "./data.ts";
 import { askFor, missedBy, ruleLabel } from "./labels.ts";
+import { parseAchievements, readSteamStats, type SteamAchievements } from "./steam-profile.ts";
 import type { OverlayView } from "./view.ts";
 
 export interface OverlaySettings {
@@ -109,7 +111,42 @@ interface SettingsV1 {
   prefs?: string;
   /** Added with the first-run guide: true once it's been put away. */
   welcomed?: boolean;
+  /** Added with Steam achievements; missing until a profile is read. */
+  steam?: SteamSaved;
 }
+
+/** The Steam profile whose achievements were read (steam-profile.ts), and what they said. */
+export interface SteamSaved {
+  /** As the player typed it: a profile link, SteamID64 or custom name. */
+  profile: string;
+  achievements: SteamAchievements;
+  /** When it was read, in ms. */
+  checkedAt: number;
+  /** In the Adept challenge, leave out characters whose Adept is earned while others remain. */
+  skipAdepts: boolean;
+}
+
+function parseSteam(raw: string | null): SteamSaved | null {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<SettingsV1> | null;
+    const s = v?.version === 1 ? (v.steam as Partial<SteamSaved> | undefined) : undefined;
+    const achievements = parseAchievements(s?.achievements);
+    if (typeof s?.profile !== "string" || !achievements || typeof s.checkedAt !== "number") {
+      return null;
+    }
+    return {
+      profile: s.profile,
+      achievements,
+      checkedAt: s.checkedAt,
+      skipAdepts: s.skipAdepts !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** How old a Steam read may get before starting the helper reads it again. */
+const STEAM_STALE = 6 * 60 * 60 * 1000;
 
 function parseWelcomed(raw: string | null): boolean {
   try {
@@ -215,6 +252,10 @@ export class Helper {
   prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
   /** Ids skipped for now: left out while there's anything else, until the helper closes. */
   avoided = $state.raw<ReadonlySet<string>>(new Set());
+  /** Achievements from the player's public Steam profile; null until they give one. */
+  steam = $state.raw<SteamSaved | null>(null);
+  /** True while Steam is being asked. */
+  steamBusy = $state(false);
   /** What was just banned or skipped from a slot, to offer an undo. */
   lastDrop = $state<{ id: string; name: string; how: "ban" | "skip" } | null>(null);
   /** The loadouts shown before this one this session, newest first, for "no repeats". */
@@ -463,6 +504,7 @@ export class Helper {
     this.overlay = overlay;
     this.phoneSettings = parsePhoneSettings(settings);
     this.prefs = parseSavedPrefs(settings);
+    this.steam = parseSteam(settings);
     // Someone updating with results already entered knows their way around.
     this.welcomed = parseWelcomed(settings) || this.streak.log.length > 0;
     if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
@@ -473,6 +515,10 @@ export class Helper {
     this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
     if (this.#stopped) this.stop();
     await this.reloadData();
+    // New Adepts since last time; quietly, keeping the last read if Steam doesn't answer.
+    if (this.steam && Date.now() - this.steam.checkedAt > STEAM_STALE && !this.#stopped) {
+      void this.readSteam(this.steam.profile);
+    }
     this.#started = true;
     if (this.#startNotes.length) this.announcement = this.#startNotes.join(" ");
     this.#startNotes = [];
@@ -743,10 +789,49 @@ export class Helper {
       phone: this.phoneSettings,
       prefs: serializePrefs(this.prefs),
       ...(this.welcomed ? { welcomed: true } : {}),
+      ...(this.steam ? { steam: this.steam } : {}),
     } satisfies SettingsV1);
     this.#settingsSaved = this.#settingsSaved
       .catch(() => {})
       .then(() => saveText("settings.json", text));
+  }
+
+  /**
+   * Reads a Steam profile's achievements (steam-profile.ts) and keeps them. Says what went wrong,
+   * or null when it worked; a failed read keeps the last one.
+   */
+  async readSteam(profile: string): Promise<string | null> {
+    const characters = this.data ? Object.values(this.data.index.snapshot.characters) : null;
+    if (!characters) return "The game data isn't loaded yet. Try again in a moment.";
+    this.steamBusy = true;
+    try {
+      const read = readSteamStats(await steamAchievements(profile), characters);
+      if (!read.ok) return read.message;
+      this.steam = {
+        profile: profile.trim(),
+        achievements: read.achievements,
+        checkedAt: Date.now(),
+        skipAdepts: this.steam?.skipAdepts ?? true,
+      };
+      this.#saveSettings();
+      return null;
+    } catch (e) {
+      return typeof e === "string" ? e : "Couldn't reach Steam. Try again later.";
+    } finally {
+      this.steamBusy = false;
+    }
+  }
+
+  setSkipAdepts(on: boolean) {
+    if (!this.steam) return;
+    this.steam = { ...this.steam, skipAdepts: on };
+    this.#saveSettings();
+  }
+
+  /** Forgets the Steam profile and what it said. */
+  forgetSteam() {
+    this.steam = null;
+    this.#saveSettings();
   }
 
   /** The roll settings for a side: the synced preferences, plus what's skipped or recent. */
@@ -754,7 +839,12 @@ export class Helper {
     const recent = this.prefs.noRepeats
       ? recentIds([this.streak.loadout, ...this.#recent].map((c) => (c ? decodeLoadout(c) : null)))
       : new Set<string>();
-    return rollSettingsFrom(this.prefs, role, new Set([...this.avoided, ...recent]));
+    // Earned Adepts give way like anything avoided: when everyone's is earned, anyone rolls.
+    const adepts =
+      this.prefs.challenge === "adept" && this.steam?.skipAdepts
+        ? this.steam.achievements.adepts
+        : [];
+    return rollSettingsFrom(this.prefs, role, new Set([...this.avoided, ...recent, ...adepts]));
   }
 
   /** Shows a new loadout, remembering the one it replaces for "no repeats". */

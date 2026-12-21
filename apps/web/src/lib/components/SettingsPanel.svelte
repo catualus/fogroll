@@ -151,20 +151,37 @@
   );
   const chaptersWord = (n: number) => `${n} ${n === 1 ? "chapter" : "chapters"}`;
 
+  /** Also untick chapters Steam sells but doesn't list (off: they may be bought in the game). */
+  let steamUntick = $state(false);
+  /** Who was owned before the last fill-in, for Undo. */
+  let steamBefore = $state.raw<string[] | null>(null);
+
   function toggleSteam() {
     steamOpen = !steamOpen;
     steamText = "";
     steamDone = "";
+    steamBefore = null;
   }
 
   function applySteam() {
     if (!steamResult) return;
-    const ids = ownedFromSteam(chapterList, steamResult, (id) => settings.isOwned(id));
+    steamBefore = allIds.filter((id) => settings.isOwned(id));
+    const ids = ownedFromSteam(chapterList, steamResult, (id) => settings.isOwned(id), {
+      untickMissing: steamUntick,
+    });
     settings.setOwnedExactly(ids, allIds);
     steamDone = `Done: you own the base game and ${chaptersWord(steamResult.owned.length)} from Steam.`;
     steamText = "";
     steamOpen = false;
     // The button that was pressed is gone; put focus back where the box opened.
+    void tick().then(() => steamToggle?.focus());
+  }
+
+  function undoSteam() {
+    if (!steamBefore) return;
+    settings.setOwnedExactly(steamBefore, allIds);
+    steamBefore = null;
+    steamDone = "Undone: your characters are as they were before.";
     void tick().then(() => steamToggle?.focus());
   }
 
@@ -484,10 +501,21 @@
             {#if !steamOpen}
               <p class="mt-1 text-sm text-quiet">
                 Tick every chapter you bought on Steam in one go, from a page Steam already has for
-                you.
+                you. On Epic or the Microsoft Store, tick your chapters below by hand.
               </p>
             {/if}
-            <p class={["text-sm text-ink", steamDone && "mt-1"]} role="status">{steamDone}</p>
+            <div class={["flex flex-wrap items-center gap-x-3", steamDone && "mt-1"]}>
+              <p class="text-sm text-ink" role="status">{steamDone}</p>
+              {#if steamBefore}
+                <button
+                  type="button"
+                  class="text-sm text-accent underline underline-offset-2"
+                  onclick={undoSteam}
+                >
+                  Undo
+                </button>
+              {/if}
+            </div>
             {#if steamOpen}
               <div id="steam-fill">
                 <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm">
@@ -501,7 +529,8 @@
                     >
                       Steam's list of what you own
                     </a>
-                    in this browser, signed in to the Steam store. It's a page of plain text.
+                    in this browser, signed in to the Steam store. It's a page of plain text. (Firefox
+                    shows it as a tree: choose Raw Data first.)
                   </li>
                   <li>Select all of it and copy it (Ctrl+A, then Ctrl+C).</li>
                   <li>Paste it below.</li>
@@ -519,7 +548,8 @@
                   class="mt-1 block w-full resize-y rounded-md border border-rule bg-raised px-3 py-2 font-mono text-xs text-ink"
                 ></textarea>
                 <p id="steam-privacy" class="mt-1 text-xs text-quiet">
-                  Only the game and DLC numbers in it are read. It isn't kept or sent anywhere.
+                  Only the game and DLC numbers in it are read; the rest, your wishlist included, is
+                  ignored. It isn't kept or sent anywhere.
                 </p>
 
                 {#if steamApps === null}
@@ -539,18 +569,27 @@
                       yours.
                     </p>
                     <p class="mt-1 text-quiet">
-                      Using it owns the base game and those chapters, and unticks the other {chaptersWord(
-                        r.missing.length,
-                      )}.
+                      Using it ticks the base game and those chapters.
+                      {#if steamUntick}
+                        It unticks the other {chaptersWord(r.missing.length)}, characters bought in
+                        the game with shards or Auric Cells included.
+                      {:else}
+                        Everyone you've ticked already stays ticked, as characters bought in the
+                        game with shards or Auric Cells aren't on Steam's list.
+                      {/if}
                       {#if r.unknown.length}
                         Steam doesn't sell {r.unknown.map((c) => c.name).join(" or ")}, so {r
                           .unknown.length === 1
                           ? "it stays"
                           : "they stay"} as before.
                       {/if}
-                      Characters bought in the game with shards or Auric Cells aren't on Steam's list:
-                      tick those afterwards.
                     </p>
+                    {#if r.missing.length}
+                      <label class="mt-2 flex cursor-pointer items-center gap-2 text-ink">
+                        <input type="checkbox" bind:checked={steamUntick} class="size-4" />
+                        Also untick the {chaptersWord(r.missing.length)} Steam doesn't list
+                      </label>
+                    {/if}
                     {#if !r.ownsGame}
                       <p class="mt-1 text-quiet">
                         Dead by Daylight itself isn't on this Steam account, so this may be someone
