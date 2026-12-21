@@ -129,7 +129,8 @@ export class Phone {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       const link = this.#link;
-      if (!link || this.status !== "open") return;
+      // With no phone there, nothing is sent: one joining is sent the state then (see onChange).
+      if (!link || this.status !== "open" || this.peers.phones === 0) return;
       const { opacity: _opacity, scale: _scale, ...view } = this.#helper.view;
       const message: StateMessage = {
         type: "state",

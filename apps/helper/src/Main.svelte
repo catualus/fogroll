@@ -36,8 +36,14 @@
   });
 
   // Keep the overlay window and the OBS sources in step: what they draw, and whether it shows.
+  // The view is worked out afresh on any change, often the same as before: only a real
+  // change is sent.
+  let sentView = "";
   $effect(() => {
     const view = helper.view;
+    const text = JSON.stringify(view);
+    if (text === sentView) return;
+    sentView = text;
     void sendView(view);
     sendStreamView(view).catch(() => {});
   });

@@ -195,9 +195,23 @@ export function initialState(): StreakState {
   };
 }
 
+/**
+ * Loadout codes already decoded: the summary walks the whole log after every change, and the
+ * codes in it never change.
+ */
+const decoded = new Map<string, string | null>();
+
 /** The character a loadout code names. */
-export const characterOf = (loadout: string | null): string | null =>
-  (loadout ? decodeLoadout(loadout)?.characterId : null) ?? null;
+export function characterOf(loadout: string | null): string | null {
+  if (!loadout) return null;
+  let id = decoded.get(loadout);
+  if (id === undefined) {
+    if (decoded.size >= 5000) decoded.clear();
+    id = decodeLoadout(loadout)?.characterId ?? null;
+    decoded.set(loadout, id);
+  }
+  return id;
+}
 
 function step(acc: Carry, entry: Entry): Carry {
   if (entry.kind === "reset") return { ...EMPTY_CARRY, best: acc.best };

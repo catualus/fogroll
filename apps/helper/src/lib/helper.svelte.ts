@@ -72,7 +72,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { describeFates, Fates } from "./fates.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
-import { iconUrl, loadGameData, type GameData } from "./data.ts";
+import { iconUrl, loadCachedData, loadGameData, type GameData } from "./data.ts";
 import { askFor, missedBy, ruleLabel } from "./labels.ts";
 import type { OverlayView } from "./view.ts";
 
@@ -480,13 +480,28 @@ export class Helper {
     this.sync.stop();
   }
 
+  /** When the Run page's shrine card last looked for a new week's shrine (ms). */
+  shrineCheckedAt = 0;
+
+  /**
+   * Loads the game data. At start the saved copy is used straight away, so a slow or missing
+   * connection never holds up the loadout; the site's copy replaces it when it arrives.
+   */
   async reloadData() {
     this.dataError = null;
+    if (!this.data) {
+      const cached = await loadCachedData().catch(() => null);
+      if (cached && !this.data) {
+        this.data = cached;
+        if (!this.shown) this.reroll();
+      }
+    }
     try {
-      this.data = await loadGameData();
+      this.data = await loadGameData(this.data);
       if (!this.shown) this.reroll();
     } catch (error) {
-      this.dataError = error instanceof Error ? error.message : String(error);
+      // With a saved copy showing, being offline is fine; it's only said without one.
+      if (!this.data) this.dataError = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -559,9 +574,18 @@ export class Helper {
   #setStreak(next: StreakState) {
     if (next === this.streak) return;
     this.streak = next;
-    this.#saveStreak(next, true);
+    // A result also rolls the next loadout, a second change: both go to disk as one write.
+    if (!this.#streakDue) {
+      this.#streakDue = true;
+      queueMicrotask(() => {
+        this.#streakDue = false;
+        this.#saveStreak(this.streak, true);
+      });
+    }
     this.sync.soon();
   }
+
+  #streakDue = false;
 
   /** Saves the streak; a failed save is said, and tried once more a few seconds later. */
   #saveStreak(state: StreakState, retry: boolean) {

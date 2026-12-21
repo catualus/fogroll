@@ -20,10 +20,11 @@
 
   // The site gets each week's shrine soon after it changes; a helper left open through the change
   // looks again once an hour until it has the new one.
-  let lastCheck = 0;
+  // The time of that last look is kept on the helper, not here, so coming back to the Run page
+  // doesn't look again.
   $effect(() => {
-    if (shrine || !helper.data || now - lastCheck < HOUR) return;
-    lastCheck = now;
+    if (shrine || !helper.data || now - helper.shrineCheckedAt < HOUR) return;
+    helper.shrineCheckedAt = now;
     void helper.reloadData();
   });
 </script>

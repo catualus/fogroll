@@ -1,0 +1,49 @@
+name: Helper (Rust)
+
+# The helper's Rust side: clippy and its tests, on Windows (it calls the Windows API). Only runs
+# when that code changes, as a Windows runner is slower than the main check.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/helper/src-tauri/**"
+      - ".github/workflows/helper-rust.yml"
+  pull_request:
+    paths:
+      - "apps/helper/src-tauri/**"
+      - ".github/workflows/helper-rust.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helper-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Clippy and tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/helper/src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/helper/src-tauri
+
+      # The app embeds its built pages; the tests don't use them, so a stand-in page will do.
+      - name: Stand in for the built pages
+        run: |
+          New-Item -ItemType Directory -Force ../dist | Out-Null
+          Set-Content ../dist/index.html '<!doctype html><title>Fogroll Helper</title>'
+
+      - run: cargo clippy --tests --locked -- -D warnings
+
+      - run: cargo test --locked

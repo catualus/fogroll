@@ -56,6 +56,9 @@ export class HelperSync {
     this.#syncer = new Syncer({
       relay: `${SITE}/relay`,
       sides: [streak, settings],
+      // No looking for other devices' changes while the game runs; this PC's own still go out
+      // a moment after each result (soon), and the looking picks up again after the game.
+      awake: () => !helper.game.running,
       load: () => loadText("sync.json"),
       // Leaving deletes nothing on disk: an empty file reads as "not syncing".
       save: (text) => saveText("sync.json", text ?? ""),

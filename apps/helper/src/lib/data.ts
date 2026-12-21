@@ -78,11 +78,24 @@ function build(meta: DataMeta, text: string, source: GameData["source"]): GameDa
   };
 }
 
-async function fetchLive(cache: Cache | null): Promise<GameData> {
-  const response = await fetch(`${SITE}/helper/latest.json`, { cache: "no-store" });
+async function fetchLive(cache: Cache | null, current: GameData | null): Promise<GameData> {
+  const response = await fetch(`${SITE}/helper/latest.json`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(8_000),
+  });
   if (!response.ok) throw new Error(`The site answered HTTP ${response.status}.`);
   const meta: unknown = await response.json();
   if (!isMeta(meta)) throw new Error("The site's data pointer isn't in the expected format.");
+  if (current?.meta.snapshotFile === meta.snapshotFile) {
+    // The game data in use is current: nothing is parsed or rebuilt, only the shrine updated.
+    if (JSON.stringify(current.meta) === JSON.stringify(meta) && current.source === "live") {
+      return current;
+    }
+    if (cache && JSON.stringify(cache.meta) !== JSON.stringify(meta)) {
+      await saveText("data-cache.json", JSON.stringify({ ...cache, meta } satisfies Cache));
+    }
+    return { ...current, meta, source: "live" };
+  }
   if (cache?.meta.snapshotFile === meta.snapshotFile) {
     // Same game data; the shrine may still be new, so keep the saved copy's up to date.
     if (JSON.stringify(cache.meta) !== JSON.stringify(meta)) {
@@ -90,7 +103,9 @@ async function fetchLive(cache: Cache | null): Promise<GameData> {
     }
     return build(meta, cache.snapshot, "live");
   }
-  const snapshot = await fetch(`${SITE}/${meta.snapshotFile}`);
+  const snapshot = await fetch(`${SITE}/${meta.snapshotFile}`, {
+    signal: AbortSignal.timeout(60_000),
+  });
   if (!snapshot.ok) throw new Error(`The site answered HTTP ${snapshot.status} for the data.`);
   const text = await snapshot.text();
   const data = build(meta, text, "live");
@@ -98,12 +113,22 @@ async function fetchLive(cache: Cache | null): Promise<GameData> {
   return data;
 }
 
-/** Fetches the current data, or falls back to the saved copy when offline. */
-export async function loadGameData(): Promise<GameData> {
+/** The saved copy of the game data, or null without one. */
+export async function loadCachedData(): Promise<GameData | null> {
+  const cache = await readCache();
+  return cache ? build(cache.meta, cache.snapshot, "cache") : null;
+}
+
+/**
+ * Fetches the current data, or falls back to the saved copy when offline. `current`, the data in
+ * use, is handed back as it is when the site's is the same.
+ */
+export async function loadGameData(current: GameData | null = null): Promise<GameData> {
   const cache = await readCache();
   try {
-    return await fetchLive(cache);
+    return await fetchLive(cache, current);
   } catch (error) {
+    if (current) return current;
     if (cache) return build(cache.meta, cache.snapshot, "cache");
     throw new Error(
       `Couldn't download the game data from ${new URL(SITE).host}, and there's no saved copy yet. ` +
