@@ -322,19 +322,26 @@ Per NightLight's docs (Uploading Stats, NightLight Desktop, Auto-capture):
   - It correlates edges rather than colours, so the tile's rarity colour, its glow and the game's brightness don't decide the answer.
   - For each candidate icon, it estimates the tile colour from the parts of the slot the icon leaves bare.
   - Each candidate is tried at a grid of positions around the slot (half size first, then the best few at full size), because a box even a sixth of a slot off makes every icon look alike.
-- **Results on practice scoreboards** (`node packages/scoreboard/scripts/synth.ts`): icons 26–64 px across, on rarity tiles, blurred and JPEG-compressed, with the slot box up to a quarter of a slot off.
+- **Rarity.** Some icons share a drawing and differ only in rarity, such as Faint vs Murky Reagent and Toolbox vs Worn-Out Tools. Each match reports the tile's colour where that icon leaves it bare. Its hue (in OKLab, which holds steady as a tile darkens) says the rarity, and that settles candidates that tie on the drawing.
+- **Results on practice scoreboards** (`node packages/scoreboard/scripts/synth.ts`). The practice icons:
+  - are the helper's own 128 px icons, on a tile of their real rarity;
+  - are 26–64 px across, blurred and JPEG-compressed;
+  - have the slot box up to an eighth of a slot off (a sixth for perks).
 
-  | Icon kind | Read correctly | Time per slot |
+  | Icon kind | Read correctly, rarity included | Time per slot |
   |---|---|---|
-  | Perks | 100% | about 50–100 ms |
-  | Add-ons | 99.5% | |
-  | Offerings | 99.8% | |
-  | Items | 99.5% | |
+  | Perks | 100% | about 70 ms |
+  | Add-ons (all 963) | 100% | about 120 ms |
+  | Add-ons (one killer's or item's) | 100% | about 45 ms |
+  | Offerings | 100% | about 40 ms |
+  | Items | 100% | about 35 ms |
 
   With the box exactly placed, perks score 100%. When it's a sixth of a slot off and only that one spot is tried, perks drop to 57%.
-- **What still gets missed.** The only misses are icons that share a drawing and differ in rarity, such as Faint vs Murky Reagent and Toolbox vs Worn-Out Tools. Reading the tile's colour will separate them.
 - **Narrowing the candidates.** In a real scoreboard, killer and survivor rows each take only their own perks, and add-ons narrow to the killer's power or the item. That makes each slot's bank far smaller.
-- **Still to do:** measure the real layout, read the fate icons and the killer portrait, read rarity, and capture the scoreboard in the helper.
+- **Still to do:**
+  - measure the real layout and the real tile colours (`TILE_COLOURS` are the site's own until then);
+  - read the fate icons and the killer portrait;
+  - capture the scoreboard in the helper.
 
 ### 8.9 Reading hooks from the HUD (decided December 2026, not built)
 The end-of-match scoreboard shows each survivor's fate but no hook count and nothing about the

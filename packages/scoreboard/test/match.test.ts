@@ -3,7 +3,15 @@
  * icons are checked by scripts/synth.ts, on a machine that has them.
  */
 import { describe, expect, it } from "vitest";
-import { highpass, identify, resample, template, type Box, type Rgba } from "../src/index.ts";
+import {
+  highpass,
+  identify,
+  rarityOf,
+  resample,
+  template,
+  type Box,
+  type Rgba,
+} from "../src/index.ts";
 
 /** A small seeded random, so every run draws the same icons. */
 function random(seed: number) {
@@ -104,6 +112,14 @@ describe("identify", () => {
       const [best] = identify(scene(icons[7]!, tile, 48), iconBox(48), bank);
       expect(best?.id).toBe("icon 7");
     }
+  });
+
+  it("reports the tile's colour, which reads as its rarity", () => {
+    const named = ["common", "rare", "veryrare", "visceral"] as const;
+    tiles.forEach((tile, i) => {
+      const [best] = identify(scene(icons[9]!, tile, 40), iconBox(40), bank);
+      expect(rarityOf(best!.tile)?.rarity).toBe(named[i]);
+    });
   });
 
   it("finds the icon when the box is a little off", () => {

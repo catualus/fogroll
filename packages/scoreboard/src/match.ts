@@ -179,6 +179,25 @@ function likeness(s: Slot, t: Level): number {
 export interface Match {
   readonly id: string;
   readonly score: number;
+  /**
+   * The tile's colour behind this candidate (sRGB 0–255): the slot's average where this icon
+   * would leave the tile bare, where it fit best. What its rarity is read from.
+   */
+  readonly tile: [number, number, number];
+}
+
+/** The slot's colour where `t` is bare, back from the cut's planes to sRGB 0–255. */
+function tileColour(s: Slot, t: Level): [number, number, number] {
+  const n = t.size * t.size;
+  const [l, a, b] = [0, 1, 2].map((c) => {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += t.bare[i]! * s.color[c * n + i]!;
+    return sum;
+  }) as [number, number, number];
+  // The planes are luminance, red less green, and blue less yellow: undone, that's this.
+  const g = l - 0.356 * a - 0.114 * b;
+  const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+  return [clamp(g + a), clamp(g), clamp(b + g + a / 2)];
 }
 
 export interface IdentifyOptions {
@@ -262,7 +281,11 @@ export function identify(
   return near
     .sort((a, b) => b.score - a.score)
     .slice(0, top)
-    .map(({ t, score }) => ({ id: t.id, score }));
+    .map(({ t, score, box: b }) => ({
+      id: t.id,
+      score,
+      tile: tileColour(at(SIZE, b), t.fine),
+    }));
 }
 
 /**
