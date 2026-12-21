@@ -56,6 +56,10 @@ export function normalizeVersions(raw: RawData["versions"]): Snapshot["upstreamV
   );
 }
 
+export function normalizeDisabled(raw: RawData["killswitch"]): DisabledEntry[] {
+  return raw.map((k) => ({ id: k.item, type: k.type })).sort((a, b) => byNaturalKey(a.id, b.id));
+}
+
 export function normalize(
   raw: RawData,
   overrides: Overrides,
@@ -336,16 +340,12 @@ export function normalize(
   });
   const gameVersion = gameVersions.sort(compareVersions).at(-1) ?? "unknown";
 
-  const disabled: DisabledEntry[] = raw.killswitch
-    .map((k) => ({ id: k.item, type: k.type }))
-    .sort((a, b) => byNaturalKey(a.id, b.id));
-
   const snapshot: Snapshot = {
     schemaVersion: SCHEMA_VERSION,
     gameVersion,
     generatedAt: now.toISOString(),
     upstreamVersions,
-    disabled,
+    disabled: normalizeDisabled(raw.killswitch),
     characters: sortedRecord(characters),
     perks: sortedRecord(perks),
     items: sortedRecord(items),

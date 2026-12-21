@@ -128,8 +128,14 @@ for (const name of iconFiles) {
 }
 if (!iconIndex) console.warn("No generated/icons/index.json; run `pnpm icons` for icons.");
 
+// When the data last changed at its source, not when this copy was built: every deploy builds it
+// again, and with that time in it the file got a new name, for every visitor to download again.
+const generatedAt = new Date(
+  Math.max(...Object.values(snapshot.upstreamVersions).map((v) => v.lastUpdate)) * 1000,
+).toISOString();
+
 // The site's data file: the snapshot plus where each icon is.
-const content = JSON.stringify({ ...snapshot, icons });
+const content = JSON.stringify({ ...snapshot, generatedAt, icons });
 const hash = createHash("sha256").update(content).digest("hex").slice(0, 12);
 const file = `snapshot.${hash}.json`;
 
@@ -152,7 +158,7 @@ await mkdir(META_DIR, { recursive: true });
 const meta = {
   snapshotFile: `data/${file}`,
   gameVersion: manifest.gameVersion,
-  generatedAt: manifest.generatedAt,
+  generatedAt,
   sources: iconIndex ? [...manifest.sources, iconIndex.source] : manifest.sources,
   shrine,
 };

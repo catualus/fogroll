@@ -2,7 +2,7 @@
  * `pnpm sync`: download game data, check it, and write generated/snapshot.json.
  *
  *   --offline   build from the raw responses cached by the last online run (no network)
- *   --force     rebuild even if upstream versions and overrides are unchanged
+ *   --force     rebuild even if nothing changed upstream or in the overrides (see current.ts)
  *
  * Exit codes: 0 written or already up to date, 1 blocked by errors (previous snapshot kept),
  * 2 crashed (network down, bad arguments, ...).
@@ -13,12 +13,13 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { COLLECTIONS, Manifest, SCHEMA_VERSION, Snapshot } from "@fogroll/schema";
+import { isCurrent } from "./current.ts";
 import { fetchJson } from "./fetch.ts";
 import { checkIntegrity } from "./integrity.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 import { IssueLog } from "./issues.ts";
 import { buildLock } from "./lock.ts";
-import { normalize, normalizeVersions } from "./normalize.ts";
+import { normalize } from "./normalize.ts";
 import { loadOverrides } from "./overrides.ts";
 import { buildReport } from "./report.ts";
 import { DATASETS, RawData } from "./upstream.ts";
@@ -94,16 +95,15 @@ async function main(): Promise<number> {
     for (const name of DATASETS) raw[name] = await readCached(name);
   } else {
     raw.versions = await download("versions");
+    await sleep(DELAY_BETWEEN_REQUESTS_MS);
+    raw.killswitch = await download("killswitch");
   }
 
-  // Skip the other eight requests when nothing upstream or in the overrides changed.
-  const versions = RawData.shape.versions.safeParse(raw.versions);
-  if (!flags.force && versions.success && previous.snapshot && previous.manifest) {
-    const unchanged =
-      JSON.stringify(normalizeVersions(versions.data)) ===
-        JSON.stringify(previous.snapshot.upstreamVersions) &&
-      previous.manifest.overridesHash === overridesHash;
-    if (unchanged) {
+  // Skip the other seven requests when nothing upstream or in the overrides changed.
+  const small = RawData.pick({ versions: true, killswitch: true }).safeParse(raw);
+  if (!flags.force && small.success && previous.snapshot && previous.manifest) {
+    const { snapshot, manifest } = previous;
+    if (isCurrent(small.data, { snapshot, manifest }, overridesHash)) {
       // Still write the lock, so a checkout whose lock is behind (a sync PR closed unmerged,
       // say) shows the difference.
       await writeFileAtomic(LOCK_FILE, toJson(buildLock(previous.snapshot, previous.manifest)));
@@ -115,7 +115,7 @@ async function main(): Promise<number> {
   }
 
   if (!flags.offline) {
-    for (const name of DATASETS.slice(1)) {
+    for (const name of DATASETS.filter((name) => !(name in raw))) {
       await sleep(DELAY_BETWEEN_REQUESTS_MS);
       raw[name] = await download(name);
     }

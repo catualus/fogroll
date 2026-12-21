@@ -14,8 +14,11 @@
  * or changed since the last run. Converted icons are cached too, so a run where nothing changed
  * only reads files.
  *
+ * With the wiki down, or a page or image failing, the copies from earlier runs are used.
+ *
  * Exit codes: 0 every perk and character resolved (other kinds may have gaps, listed in the
- * report), 1 a perk or character is missing (the rest is still written), 2 crashed.
+ * report), 1 a few perks or characters are missing (the rest is still written), 2 crashed,
+ * 3 too many are missing to publish (more than MOST_MISSING of them).
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -55,6 +58,11 @@ const DELAY_BETWEEN_REQUESTS_MS = 750;
  * a pause on each is about 5 requests a second, well inside that.
  */
 const DOWNLOAD_CONNECTIONS = 4;
+/**
+ * A new chapter's few icons can be missing for days, and a site without them is still worth
+ * publishing. More than this share of perks and characters means something is broken instead.
+ */
+const MOST_MISSING = 0.1;
 /** Output sizes, at 2x the largest CSS size each is shown at. */
 const SIZE: Record<IconKind, number> = {
   perks: 128,
@@ -104,17 +112,21 @@ const OriginalsCache = z.record(z.string(), z.string());
 
 async function indexPage(page: string, offline: boolean): Promise<string> {
   const path = join(CACHE_DIR, "pages", `${page}.html`);
+  const cached = await readFile(path, "utf8").catch(() => null);
   if (offline) {
-    try {
-      return await readFile(path, "utf8");
-    } catch {
-      throw new Error(`No cached ${page} page; run once without --offline first.`);
-    }
+    if (cached !== null) return cached;
+    throw new Error(`No cached ${page} page; run once without --offline first.`);
   }
   log(`Reading the wiki's ${page} page...`);
-  const html = await fetchText(`${WIKI}/wiki/${page}`, fetchOptions);
-  await writeFileAtomic(path, html);
-  return html;
+  try {
+    const html = await fetchText(`${WIKI}/wiki/${page}`, fetchOptions);
+    await writeFileAtomic(path, html);
+    return html;
+  } catch (error) {
+    if (cached === null) throw error;
+    log(`Couldn't read it (${String(error)}); using the copy from an earlier run.`);
+    return cached;
+  }
 }
 
 function originalPath(name: string): string {
@@ -215,10 +227,18 @@ async function main(): Promise<number> {
     if (!pending) {
       pending = limit(async () => {
         const query = file.version ? `?${file.version}` : "";
-        const bytes = await fetchBytes(
-          `${WIKI}/images/${encodeURIComponent(file.name)}${query}`,
-          fetchOptions,
-        );
+        let bytes: Uint8Array;
+        try {
+          bytes = await fetchBytes(
+            `${WIKI}/images/${encodeURIComponent(file.name)}${query}`,
+            fetchOptions,
+          );
+        } catch (error) {
+          // The version before this one, if there is one; the next run tries again.
+          if (!(file.name in cache)) throw error;
+          log(`  ${file.name}: ${String(error)}; using its older version`);
+          return readFile(originalPath(file.name));
+        }
         await writeFile(originalPath(file.name), bytes);
         cache[file.name] = file.version;
         downloads += 1;
@@ -290,7 +310,10 @@ async function main(): Promise<number> {
       (gaps.length === 0 ? "." : `; ${gaps.length} missing or failed (${required} required).`) +
       " See generated/icons-report.md.",
   );
-  return required === 0 ? 0 : 1;
+  if (required === 0) return 0;
+  return required > requests.filter((r) => REQUIRED_KINDS.has(r.kind)).length * MOST_MISSING
+    ? 3
+    : 1;
 }
 
 /**
@@ -356,8 +379,8 @@ export function buildIconReport(input: {
     lines.push(
       "## Missing",
       "",
-      "No wiki file matched these (perks and characters first: the job fails until they're",
-      "fixed; the rest show without an icon). Find the file on deadbydaylight.wiki.gg and add its",
+      "No wiki file matched these (perks and characters first); the site shows them without an",
+      "icon. Find the file on deadbydaylight.wiki.gg and add its",
       "name to `packages/sync/overrides/images.json` under the kind and id shown.",
       "",
       "| Kind | Id | Name | Game asset |",

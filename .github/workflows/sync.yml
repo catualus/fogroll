@@ -1,8 +1,13 @@
 name: Data sync
 
-# Once a day, checks dbd.tricky.lol for new game data (one request when nothing changed). When
+# Once a day, checks dbd.tricky.lol for new game data (two requests when nothing changed). When
 # the data changes, opens a pull request that updates data/lock.json, with the sync report as
 # its description. Merging it deploys the new data (deploy.yml).
+#
+#   sync ── propose
+#
+# sync runs the project's packages and can only read the repository. propose may push a branch
+# and open the pull request, and runs none of them: it gets the lock, title and text as files.
 
 on:
   schedule:
@@ -24,11 +29,13 @@ jobs:
     # With no icon cache, downloading every image takes about 7 minutes.
     timeout-minutes: 30
     permissions:
-      contents: write # push the sync/data branch
-      pull-requests: write # open or update its PR
+      contents: read
+      pull-requests: read # see whether a PR is open, and whose commits it has
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      pr: ${{ steps.plan.outputs.pr }}
+      seen: ${{ steps.plan.outputs.seen }}
     steps:
-      # The token isn't left in .git/config while packages run; the PR step hands it to git
-      # just for its push.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,7 +57,7 @@ jobs:
           path: .cache/raw
           key: lock-${{ hashFiles('data/lock.json') }}
 
-      # The last snapshot lets the sync stop after one request when nothing changed, and is
+      # The last snapshot lets the sync stop after two requests when nothing changed, and is
       # the baseline its integrity checks compare against. .cache holds the raw responses and
       # the original icon images, so icons aren't downloaded again.
       - name: Restore the last data
@@ -64,7 +71,7 @@ jobs:
           restore-keys: data-
 
       # The newest original icon images (shared with deploy.yml), for when the data changed and
-      # the PR step fetches icons: only new or changed images are downloaded.
+      # its icons are fetched below: only new or changed images are downloaded.
       - name: Restore the icon images
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -101,12 +108,34 @@ jobs:
           path: .cache/raw
           key: lock-${{ hashFiles('data/lock.json') }}
 
-      - name: Open or update the pull request
+      - name: Decide what the pull request needs
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/sync-pr.sh
+        run: bash .github/scripts/sync-plan.sh
 
-      # A new entry only when the PR step fetched icons and the set of images changed.
+      # Only now, with something new to propose, read the wiki for icons of the new content. The
+      # PR opens without the icons it can't find, and lists them.
+      - name: Fetch icons and write the pull request
+        if: steps.plan.outputs.action == 'propose'
+        run: |
+          pnpm icons || echo "::warning::Some icons are missing; the pull request lists them."
+          git show HEAD:data/lock.json >"$RUNNER_TEMP/previous-lock.json"
+          node packages/sync/src/pr-cli.ts "$RUNNER_TEMP/previous-lock.json" pull-request
+
+      - name: Hand it on
+        if: steps.plan.outputs.action != 'none'
+        run: mkdir -p pull-request && cp data/lock.json pull-request/
+
+      - if: steps.plan.outputs.action != 'none'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pull-request
+          path: pull-request
+          if-no-files-found: error
+          retention-days: 1
+
+      # A new entry only when icons were fetched and the set of images changed.
       - name: Look for this set of icon images
         id: iconcache
         if: hashFiles('.cache/icons/originals.json') != ''
@@ -134,9 +163,36 @@ jobs:
             .cache
           key: data-${{ github.run_id }}
 
+  propose:
+    name: Open or update the pull request
+    needs: sync
+    if: needs.sync.outputs.action == 'propose' || needs.sync.outputs.action == 'comment'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the sync/data branch
+      pull-requests: write # open, update or comment on its PR
+    steps:
+      # The token isn't left in .git/config; the script hands it to git just for its push.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ needs.sync.outputs.action }}
+          PR: ${{ needs.sync.outputs.pr }}
+          SEEN: ${{ needs.sync.outputs.seen }}
+        run: bash .github/scripts/sync-pr.sh "$RUNNER_TEMP/pull-request"
+
   alert:
     name: Raise an issue after 3 failures
-    needs: sync
+    needs: [sync, propose]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5

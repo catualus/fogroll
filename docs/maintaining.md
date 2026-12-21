@@ -14,8 +14,8 @@ turns it into Fogroll's own format and writes three files to `generated/`:
 | `manifest.json` | Game version, generation time and counts, for the app to show cheaply                                                                            |
 | `report.md`     | What changed since the last snapshot, plus errors and warnings to look at                                                                        |
 
-It is polite to the API: it asks for the version list first and stops there if nothing changed,
-sends one request at a time, and backs off when rate limited.
+It is polite to the API: it asks for the version list and what the game has switched off first, and
+stops there if nothing changed. It sends one request at a time and backs off when rate limited.
 
 It **fails closed**. If upstream data looks broken (a missing field, a character without three
 perks, a killer without a power, a collection that shrank by more than 5%), it writes the report
@@ -46,7 +46,8 @@ pages (Perks, Survivors, Killers, Items, Add-ons, Offerings, Powers) to learn th
 downloads one image at a time, and only files that are new or changed since the last run. Some
 add-ons share a name across killers (Mirror Shards, Begrimed Chains); for those the match also
 needs the power's name, so one killer never shows another's art. `pnpm icons:offline` rebuilds
-from the cached originals in `.cache/icons/`.
+from the cached originals in `.cache/icons/`, and a normal run uses them too for anything the wiki
+doesn't answer for, so the site deploys while the wiki is down.
 
 Licensed characters (Michael Myers, Ghost Face, Leon, ...) get their portraits too, with a credit
 to their owners in the footer. They belong to other companies, so Behaviour's fan-content
@@ -58,8 +59,9 @@ guidelines don't cover them. If a rights holder ever asks, set `SHOW_LICENSED_PO
 The daily sync opens a PR titled like "Data 10.4.0: +2 characters, +6 perks, 3 icons missing".
 Its description is the sync report, with a checklist; the warnings say what needs a hand. To fix
 something, check out the `sync/data` branch, change the overrides, run `pnpm sync`, and push the
-new `data/lock.json`. Merging deploys. All fixes go in
-[`packages/sync/overrides/`](../packages/sync/overrides):
+new `data/lock.json`. From then on the sync leaves the branch alone and comments when the data
+changes again. Merging deploys; closing the PR instead means that data isn't proposed again. All
+fixes go in [`packages/sync/overrides/`](../packages/sync/overrides):
 
 - **`licensing.json`**: add each new DLC to `licensedDlc` (third-party IP) or `originalDlc`
   (Behaviour's own). Until then its characters are treated as licensed.
@@ -67,8 +69,9 @@ new `data/lock.json`. Merging deploys. All fixes go in
   Check them in-game or on the wiki; never guess.
 - **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
   couldn't match, find the file on the wiki and add its exact file name under its id, in the
-  section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Missing
-  perk icons and portraits fail the run; the others are only listed.
+  section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Until
+  then the site shows them without an icon. A deploy fails only when more than a tenth of the perk
+  icons and portraits are missing.
 
 Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm sync`.
 

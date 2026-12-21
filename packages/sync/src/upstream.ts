@@ -106,7 +106,7 @@ export type RawData = z.infer<typeof RawData>;
 export type RawCharacter = z.infer<typeof RawCharacter>;
 export type RawPerk = z.infer<typeof RawPerk>;
 
-/** Endpoint names, in download order. `versions` first: it decides whether anything changed. */
+/** Endpoint names. `versions` and `killswitch` are fetched first: they decide whether anything changed. */
 export const DATASETS = [
   "versions",
   "characters",

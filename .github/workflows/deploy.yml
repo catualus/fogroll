@@ -14,14 +14,19 @@ name: Deploy
 on:
   push:
     branches: [main]
-    # Files the site isn't built from: docs, the server's files (installed by hand) and the
-    # other workflows.
+    # Files the site isn't built from: docs, the other apps, the server's files (installed by
+    # hand) and the other workflows. Check runs for all of them.
     paths-ignore:
       - "**/*.md"
       - LICENSE
+      - apps/helper/**
+      - apps/relay/**
+      - apps/setup/**
       - deploy/**
       - .github/scripts/**
       - .github/workflows/check.yml
+      - .github/workflows/helper-release.yml
+      - .github/workflows/helper-rust.yml
       - .github/workflows/sync.yml
   # The Shrine of Secrets changes on Tuesdays at 15:00 UTC: rebuild with the new one, and again a
   # few hours later in case upstream hadn't caught up yet.
@@ -108,9 +113,18 @@ jobs:
       - name: Shrine of Secrets
         run: pnpm shrine
 
-      # Misses in perk icons or portraits fail here; other kinds only warn.
+      # With the wiki down, the images from earlier runs are used. A new chapter's few missing
+      # icons only warn (exit code 1): the site shows those without one. Anything worse fails.
       - name: Icons
-        run: pnpm icons
+        run: |
+          code=0
+          pnpm icons || code=$?
+          if [ "$code" = 1 ]; then
+            echo "::warning::Some perk icons or portraits are missing; the run's summary lists them."
+            cat generated/icons-report.md >>"$GITHUB_STEP_SUMMARY"
+            code=0
+          fi
+          exit "$code"
 
       # Saved straight away, so a failure further on doesn't throw the downloads away. Keyed by
       # the list of images and their versions: a new entry only when that list changed.
