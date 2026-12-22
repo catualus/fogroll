@@ -3,13 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Reads the end-of-match scoreboard from a picture of the game's window: which perk, add-on, offering or item sits in each slot. Pure, no DOM and no network; the helper hands it the picture.",
+  "description": "Reads the end-of-match scoreboard from a picture of the game's window: what happened to each survivor, and which row is the player's own. Pure, no DOM and no network; the helper hands it the picture.",
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
-    "synth": "node scripts/synth.ts",
     "eval": "node scripts/eval.ts",
     "fixtures": "node scripts/fixtures.ts"
   },
