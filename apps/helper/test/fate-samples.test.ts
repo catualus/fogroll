@@ -5,7 +5,6 @@ import {
   boardTime,
   counts,
   describeFates,
-  impliedCount,
   KEEP,
   parseSamples,
   serializeSamples,
@@ -79,61 +78,19 @@ describe("describeFates", () => {
   });
 });
 
-describe("the result a scoreboard implies", () => {
-  const board = (...fates: (FateSample["fate"] | undefined)[]) =>
-    fates.map((f, i) => ({ ...row(f), row: i }));
-
+describe("asTicked", () => {
   it("goes by who the player ticked as escaped, keeping what's already read", () => {
-    const rows = board(undefined, undefined, "disconnected", undefined);
+    const rows = [row(), row(), row("disconnected"), row()].map((r, i) => ({ ...r, row: i }));
     const fates = (escaped: number[]) => asTicked(rows, escaped).map((r) => r.read?.fate);
     expect(fates([1])).toEqual(["died", "escaped", "disconnected", "died"]);
-    expect(impliedCount(asTicked(rows, [1]), "kills", 1)).toEqual({
-      count: 2,
-      label: "2 kills",
-      note: "1 disconnected, not counted.",
-    });
     // A read the player says is wrong gives way.
     expect(fates([2])).toEqual(["died", "died", "escaped", "died"]);
     expect(asTicked([row(undefined, false)], [])[0]!.read).toBeUndefined();
   });
+});
 
-  it("counts sacrifices and kills for a killer, leaving disconnects out", () => {
-    const shown = impliedCount(
-      board("sacrificed", "killed", "escaped", "disconnected"),
-      "kills",
-      1,
-    );
-    expect(shown).toEqual({ count: 2, label: "2 kills", note: "1 disconnected, not counted." });
-    const one = board("sacrificed", "escaped", "escaped", "escaped");
-    expect(impliedCount(one, "kills", 1)?.label).toBe("1 kill");
-  });
-
-  it("counts escapes for a team rule", () => {
-    const two = board("escaped", "escaped", "sacrificed", "killed");
-    expect(impliedCount(two, "escapes", 3)?.count).toBe(2);
-  });
-
-  it("offers nothing until all four fates show and are named", () => {
-    const three = ["sacrificed", "killed", "killed"] as const;
-    expect(impliedCount(board(...three, undefined), "kills", 1)).toBeNull();
-    // The last survivor is still playing: three kills so far isn't the match's count.
-    expect(impliedCount([...board(...three), row(undefined, false)], "kills", 1)).toBeNull();
-    expect(impliedCount(board(...three), "kills", 1)).toBeNull();
-    expect(impliedCount([], "kills", 1)).toBeNull();
-  });
-
-  it("with 'you or the team', offers only a count that settles it without knowing which is you", () => {
-    const none = board("sacrificed", "killed", "killed", "sacrificed");
-    const one = board("escaped", "killed", "killed", "sacrificed");
-    const two = board("escaped", "escaped", "killed", "sacrificed");
-    expect(impliedCount(none, "either", 2)?.count).toBe(0);
-    expect(impliedCount(two, "either", 2)?.count).toBe(2);
-    expect(impliedCount(one, "either", 2)).toBeNull();
-    expect(impliedCount(one, "escape", 1)).toBeNull();
-    expect(impliedCount(one, "call", 1)).toBeNull();
-  });
-
-  it("reads when a picture was saved from its name", () => {
+describe("boardTime", () => {
+  it("is when a picture was saved, from its name", () => {
     expect(boardTime("scoreboard-2026-12-21-153819.png")).toBe(
       new Date(2026, 11, 21, 15, 38, 19).getTime(),
     );

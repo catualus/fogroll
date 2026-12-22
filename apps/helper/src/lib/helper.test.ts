@@ -171,7 +171,7 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     const helper = await started();
     await see(board(FOUR));
     expect(helper.offer).toEqual({ kind: "unnamed", likely: false });
-    expect(helper.impliedBy([0])).toMatchObject({ count: 3, label: "3 kills" });
+    expect(helper.impliedBy([0])).toMatchObject({ details: { kills: 3 }, label: "3 kills" });
     await helper.answerFates([0], false);
     expect(helper.summary).toMatchObject({ current: 1, wins: 1 });
     expect(helper.offer).toBeNull();
@@ -484,21 +484,68 @@ describe("a survivor rule of you or the team", () => {
     expect(stats(helper.streak).survivor.escaped).toBe(0.5);
   });
 
-  it("doesn't say whether you escaped when the count is from a scoreboard", async () => {
+  it("doesn't say whether you escaped when a scoreboard doesn't", async () => {
     const helper = await started();
     helper.setRules(EITHER);
     helper.setRole("survivor");
-    await see(board(FOUR));
+    await see(board(FOUR, { me: null }));
     // Two rows ticked: enough of the team for a win, whichever survivor was you.
     await helper.answerFates([1, 2], false);
     expect(helper.recent[0]).toMatchObject({ result: "win", details: { escapes: 2 } });
     expect(helper.recent[0]!.details.escaped).toBeUndefined();
     // Nobody got out, or everybody did: that includes you.
-    for (const count of [0, 4]) {
+    for (const [count, icon, scores] of [
+      [0, ICONS[0]!, "110"],
+      [4, ICONS[1]!, "011"],
+    ] as const) {
       await nextMatch();
-      helper.enter({ count, read: true });
+      await see(board([icon, icon, icon, icon], { me: null, scores: alike(5, scores) }));
+      helper.enterImplied();
       expect(helper.recent[0]!.details).toMatchObject({ escapes: count, escaped: count === 4 });
     }
+  });
+});
+
+describe("a survivor's scoreboard", () => {
+  it("has your own escape or death on offer, even while the others play on", async () => {
+    const helper = await started();
+    helper.setRole("survivor");
+    await see(board(FOUR, { me: 1 }));
+    expect(helper.offer).toEqual({ kind: "unnamed", likely: false });
+    expect(helper.impliedBy([0])).toMatchObject({ entry: "your death" });
+    expect(helper.impliedBy([1, 2])).toMatchObject({ entry: "your escape" });
+    await helper.answerFates([1, 2], false);
+    const details = { side: "survivor", escaped: true };
+    expect(helper.recent[0]).toMatchObject({ result: "win", details });
+
+    await vi.advanceTimersByTimeAsync(20 * MINUTE);
+    const key = { action: "loss", keys: "control+alt+KeyL", typing: false } as const;
+    helper.hotkeys = [{ ...key, registered: true }];
+    await see(board([null, null, ICONS[0]!, null], { me: 2, scores: alike(5, "110") }));
+    expect(helper.offer).toMatchObject({ kind: "enter", label: "you died" });
+    expect(helper.notice?.text).toBe("Scoreboard: you died? Ctrl+Alt+L enters it");
+    helper.enterImplied();
+    expect(helper.offer).toBeNull();
+    // The key for the same, a moment later, is a second press of it.
+    press("loss");
+    expect(helper.announcement).toMatch(/Pressed twice, counted once\.$/);
+    expect(helper.summary).toMatchObject({ wins: 1, losses: 1 });
+    expect(helper.recent[0]!.details).toEqual({ side: "survivor", escaped: false });
+  });
+
+  it("isn't taken for the killer's on show, and is offered once Survivor is chosen", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    expect(helper.shown!.character.role).toBe("killer");
+    await see(board(FOUR, { me: 0 }));
+    expect(helper.offer).toEqual({ kind: "side", played: "survivor", fixed: false });
+    expect(helper.announcement).toContain("That was a survivor match. If it counts, choose");
+    helper.setRole("survivor");
+    expect(helper.offer).toEqual({ kind: "unnamed", likely: false });
+    await helper.answerFates([0], false);
+    // For no loadout: the one on show then was a killer's, and this one came after.
+    expect(helper.recent[0]).toMatchObject({ result: "win", loadout: null });
+    expect(helper.shown!.character.role).toBe("survivor");
   });
 });
 

@@ -97,15 +97,15 @@ import {
 import { isSecret, type RemotePad } from "@fogroll/remote";
 import { dayName, readChecked, versioned, withRetries } from "./recover.ts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { asTicked, boardTime, describeFates, Fates } from "./fates.svelte.ts";
 import {
-  asTicked,
-  boardTime,
-  describeFates,
-  Fates,
-  impliedCount,
+  noteBoard,
+  offerFor,
+  offerWords,
   type Implied,
-} from "./fates.svelte.ts";
-import { noteBoard, offerFor, offerWords, type Offer, type SeenMatch } from "./offer.ts";
+  type Offer,
+  type SeenMatch,
+} from "./offer.ts";
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadCachedData, loadGameData, type GameData } from "./data.ts";
@@ -397,25 +397,25 @@ export class Helper {
     return offerFor(this.#matches[0], board.rows, this.streak, this.side, this.#clock);
   });
 
-  /** The result the last scoreboard shows, to enter; null when it doesn't settle one. */
-  implied = $derived(this.offer?.kind === "enter" ? this.offer : null);
-
   /** When the last scoreboard was first seen (ms). */
   seenAt = $derived(this.#matches[0]?.at ?? null);
 
-  /** Enters the result the scoreboard shows, for the loadout that match was played with. */
+  /** Enters the result the scoreboard shows. */
   enterImplied() {
-    const match = this.#matches[0];
-    if (match && this.implied) {
-      this.enter({ count: this.implied.count, read: true }, match.loadout);
-    }
+    if (this.offer?.kind === "enter") this.#enterSeen(this.offer);
+  }
+
+  /** Enters a result read from the last scoreboard, for the loadout that match was played with. */
+  #enterSeen({ details, action, label }: Implied) {
+    this.#record(details, this.#matches[0]?.loadout ?? null, action ?? label);
   }
 
   /** The result the last scoreboard shows if these survivors (row numbers) escaped, or null. */
   impliedBy(escaped: readonly number[]): Implied | null {
     if (this.offer?.kind !== "unnamed") return null;
     const rows = asTicked(this.fates.board?.rows ?? [], escaped);
-    return impliedCount(rows, this.ask, this.streak.rules?.survivor.minEscapes ?? 1);
+    const offer = offerFor(this.#matches[0], rows, this.streak, this.side, this.#clock);
+    return offer?.kind === "enter" ? offer : null;
   }
 
   /**
@@ -423,11 +423,8 @@ export class Helper {
    * result that gives, unless it's `entered` already, and learns the icons for next time.
    */
   async answerFates(escaped: readonly number[], entered: boolean) {
-    const match = this.#matches[0];
     const implied = this.impliedBy(escaped);
-    if (match && implied && !entered) {
-      this.enter({ count: implied.count, read: true }, match.loadout);
-    }
+    if (implied && !entered) this.#enterSeen(implied);
     const said = entered || !implied ? "" : `${this.announcement} `;
     try {
       const learned = await this.fates.learnEscapes(escaped);
@@ -1200,15 +1197,10 @@ export class Helper {
   }
 
   /**
-   * Records a match from what was entered, played with `loadout` (the one on show). `read`: the
-   * count is from a scoreboard, which doesn't say which survivor is you. `ago`: how long ago it
-   * was entered (ms), for a hotkey pressed while the helper was starting.
+   * Records a match from what the player entered, for the loadout on show. `ago`: how long ago
+   * that was (ms), for a hotkey pressed while the helper was starting.
    */
-  enter(
-    input: { outcome: "win" | "loss" } | { count: number; read?: boolean },
-    loadout: string | null = this.streak.loadout,
-    ago = 0,
-  ) {
+  enter(input: { outcome: "win" | "loss" } | { count: number }, ago = 0) {
     const side = this.side;
     const ask = this.ask;
     let details: MatchDetails;
@@ -1221,14 +1213,12 @@ export class Helper {
           : { side, judged: input.outcome };
     } else if (ask === "kills") {
       details = { side, kills: input.count };
-      // Kept when the rules need it or some were counted, so a count of 0 isn't noise.
-      if (this.hooksNeeded || this.hooks > 0) details.hooks = this.hooks;
-    } else if (ask === "escapes" || ask === "either") {
-      const { count, read } = input;
-      details = { side, escapes: count };
-      // Under "you or the team" a count is entered "if you died", which the escape rate needs to
-      // know. A scoreboard says so only when nobody escaped; when all four did, you did too.
-      if (ask === "either" && (!read || count === 0 || count === 4)) details.escaped = count === 4;
+    } else if (ask === "escapes") {
+      details = { side, escapes: input.count };
+    } else if (ask === "either") {
+      // A count is entered "if you died", which the escape rate needs to know. When all four
+      // escaped, so did you.
+      details = { side, escapes: input.count, escaped: input.count === 4 };
     } else {
       this.announcement =
         ask === "escape"
@@ -1238,8 +1228,20 @@ export class Helper {
             : "Pick win rules first to enter kills or escapes; until then, press Win or Loss.";
       return;
     }
-    if (this.#tooSoon("outcome" in input ? input.outcome : `count-${input.count}`, ago)) return;
-    const next = record({ ...this.streak, loadout }, details, Date.now() - ago);
+    const what = "outcome" in input ? input.outcome : `count-${input.count}`;
+    this.#record(details, this.streak.loadout, what, ago);
+  }
+
+  /**
+   * Records a match played with `loadout`, `ago` ms ago. `what` was entered: the action of the
+   * hotkey for it, so that and a button for the same count as one result pressed twice.
+   */
+  #record(details: MatchDetails, loadout: string | null, what: string, ago = 0) {
+    if (this.#tooSoon(what, ago)) return;
+    // Kept when the rules need it or some were counted, so a count of 0 isn't noise.
+    const hooked = details.kills !== undefined && (this.hooksNeeded || this.hooks > 0);
+    const full = hooked ? { ...details, hooks: this.hooks } : details;
+    const next = record({ ...this.streak, loadout }, full, Date.now() - ago);
     if (!next) return;
     this.#afterResult({ ...next, loadout: this.streak.loadout });
   }
@@ -1589,10 +1591,10 @@ export class Helper {
     }
   }
 
-  /** The hotkey that enters `offer`'s count without leaving the game; null when none does. */
+  /** The hotkey that enters `offer`'s result without leaving the game; null when none does. */
   #keysFor(offer: Offer): string | null {
     if (offer.kind !== "enter") return null;
-    const key = this.hotkeys.find((h) => h.action === `count-${offer.count}`);
+    const key = this.hotkeys.find((h) => h.action === offer.action);
     return key?.keys && key.registered ? formatKeys(key.keys) : null;
   }
 
@@ -1622,7 +1624,7 @@ export class Helper {
     switch (action) {
       case "win":
       case "loss":
-        this.enter({ outcome: action }, undefined, ago);
+        this.enter({ outcome: action }, ago);
         break;
       case "hatch":
         this.toggleHatch();
@@ -1652,7 +1654,7 @@ export class Helper {
         void this.saveScoreboard();
         break;
       default:
-        this.enter({ count: Number(action.slice("count-".length)) }, undefined, ago);
+        this.enter({ count: Number(action.slice("count-".length)) }, ago);
     }
   }
 }

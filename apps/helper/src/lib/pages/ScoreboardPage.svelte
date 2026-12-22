@@ -110,8 +110,8 @@
     <h1 class="font-display text-4xl leading-none font-bold">Scoreboard</h1>
     <p class="mt-1.5 max-w-prose text-quiet">
       At the end of a match, press {keys ? formatKeys(keys) : "the scoreboard hotkey"} on the scoreboard.
-      The helper reads what happened to each survivor. Icons it hasn't seen yet are asked about once:
-      on the Run page, by ticking who escaped, or here, by naming each one.
+      The helper reads what happened to each survivor, and which of them was you. Icons it hasn't seen
+      yet are asked about once: on the Run page, by ticking who escaped, or here, by naming each one.
     </p>
   </header>
 
@@ -150,7 +150,8 @@
       {:else}
         <p class="text-sm text-quiet">
           {board.name.startsWith("seen-") ? "Seen" : "Saved"}
-          {savedAt(board.name)}. Survivors from top to bottom.
+          {savedAt(board.name)}.{board.me === 4 ? " You were the killer." : ""}
+          Survivors from top to bottom.
         </p>
         <ol class="overflow-hidden rounded-xl border border-rule bg-raised/60">
           {#each board.rows as row (row.row)}
@@ -166,7 +167,9 @@
                 class="size-[72px] shrink-0 rounded-md border border-rule bg-sunk"
               />
               <div class="min-w-0 flex-1">
-                <p class="text-sm text-quiet">Survivor {row.row + 1}</p>
+                <p class="text-sm text-quiet">
+                  Survivor {row.row + 1}{row.row === board.me ? " (you)" : ""}
+                </p>
                 {#if !row.marked}
                   <p class="font-display text-lg text-quiet">No fate shown</p>
                 {:else if row.read && !asking}

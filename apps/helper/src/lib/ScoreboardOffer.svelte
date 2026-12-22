@@ -1,10 +1,11 @@
 <!--
   What the last end scoreboard comes to, above the result buttons: its result to enter, or the one
-  thing missing before there is one (who escaped, or win rules). Nothing when only the player can
-  say, as with a rule about your own escape: the buttons below are for that.
+  thing missing before there is one (who escaped, win rules, or the side you played). Nothing when
+  only the player can say, as when it isn't clear which survivor was you: the buttons below are for
+  that.
 -->
 <script lang="ts">
-  import { FATE_WORD } from "./fates.svelte.ts";
+  import { FATE_WORD, type ShownRow } from "./fates.svelte.ts";
   import type { Helper } from "./helper.svelte.ts";
   import type { Page } from "./Rail.svelte";
 
@@ -19,7 +20,8 @@
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
   const offer = $derived(helper.offer);
-  const rows = $derived(helper.fates.board?.rows ?? []);
+  /** The survivors whose fate shows. Your own can be the only one, while the others play on. */
+  const rows = $derived(helper.fates.board?.rows.filter((r) => r.marked) ?? []);
   const from = $derived(helper.seenAt ? ` from ${clock.format(helper.seenAt)}` : "");
 
   /** The rows ticked as escaped: those read so already, until the player says otherwise. */
@@ -30,6 +32,10 @@
   function tick(row: number, on: boolean) {
     escaped = on ? [...escaped, row] : escaped.filter((r) => r !== row);
   }
+
+  /** Whose row it is: "You", or "Survivor 3" counted from the top. */
+  const who = (row: ShownRow) =>
+    row.row === helper.fates.board?.me ? "You" : `Survivor ${row.row + 1}`;
 
   async function submit(entered: boolean) {
     busy = true;
@@ -58,7 +64,7 @@
       {/if}
     </p>
     <button type="button" class={offer.likely ? quiet : main} onclick={() => helper.enterImplied()}>
-      {offer.likely ? "Enter it anyway" : `Enter ${offer.label}`}
+      {offer.likely ? "Enter it anyway" : `Enter ${offer.entry}`}
     </button>
     {@render dismiss()}
   </div>
@@ -85,6 +91,12 @@
                 on ? "border-accent bg-accent/15" : "border-rule bg-sunk/60 hover:border-quiet",
               ]}
             >
+              <span
+                aria-hidden="true"
+                class={["text-sm", who(row) === "You" ? "font-semibold" : "text-quiet"]}
+              >
+                {who(row)}
+              </span>
               <img
                 src={row.crop}
                 alt=""
@@ -97,7 +109,7 @@
                   type="checkbox"
                   class="size-4 accent-[var(--accent)]"
                   checked={on}
-                  aria-label={`Survivor ${row.row + 1} escaped`}
+                  aria-label={`${who(row)} escaped`}
                   onchange={(event) => tick(row.row, event.currentTarget.checked)}
                 />
                 <span aria-hidden="true">
@@ -120,7 +132,7 @@
         </button>
       {:else}
         <button type="button" class={main} disabled={busy} onclick={() => submit(false)}>
-          Enter {answer.label}
+          Enter {answer.entry}
         </button>
       {/if}
       {@render dismiss()}
@@ -141,6 +153,14 @@
     {#if !helper.streak.rules}
       <button type="button" class={main} onclick={() => ongo("streak")}>Pick win rules</button>
     {/if}
+    {@render dismiss()}
+  </div>
+{:else if offer?.kind === "side" && !offer.fixed}
+  <div class={box}>
+    <p class="min-w-0 flex-1">
+      The scoreboard{from} is from a {offer.played} match. If it counts, choose
+      {offer.played === "killer" ? "Killer" : "Survivor"} above to have its result offered here.
+    </p>
     {@render dismiss()}
   </div>
 {/if}

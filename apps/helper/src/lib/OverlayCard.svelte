@@ -32,7 +32,7 @@
         <!-- What a hotkey just did takes the results' place for a few seconds. -->
         {#key view.notice.id}
           <p
-            class="fogroll-notice line-clamp-2 font-display text-sm leading-tight text-ink"
+            class="fogroll-notice line-clamp-2 font-display text-sm leading-tight text-balance text-ink"
             in:fade={{ duration: animate ? 120 : 0 }}
           >
             {view.notice.text}

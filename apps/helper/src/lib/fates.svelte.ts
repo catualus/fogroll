@@ -49,6 +49,8 @@ export interface Board {
   readonly rows: readonly ShownRow[];
   /** Its scores, to know the same match's scoreboard again (boardMark); empty if it isn't one. */
   readonly mark: readonly number[];
+  /** The player's own row: a survivor's (0–3) or the killer's (4); null when it isn't clear. */
+  readonly me: number | null;
 }
 
 export class Fates {
@@ -171,6 +173,7 @@ export class Fates {
       scoreboard: found !== null,
       rows: strip ? withCrops(strip.image, strip.rows) : [],
       mark: found ? boardMark(image, found) : [],
+      me: found?.me ?? null,
     };
     if (found) this.#seen(this.board);
     return this.board;

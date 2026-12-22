@@ -52,8 +52,9 @@ one while the game is running.
 - **Three modes.** **Classic** keeps one build until you roll again. **Randomizer** rolls a new
   one after every result. **Ironman** means winning once with every killer, or every one you own if you've marked them.
 - **Scoreboard reading.** Press a key on the end-of-match scoreboard and the helper reads each
-  survivor's fate from a picture it keeps on your PC. Or let it watch for the scoreboard on its
-  own (off unless you turn it on, Windows 11): it offers the result it reads, and you enter it.
+  survivor's fate, and which of them was you, from a picture it keeps on your PC. Or let it watch
+  for the scoreboard on its own (off unless you turn it on, Windows 11). It offers the result it
+  reads, your own escape included, and you enter it.
 - **On stream.** OBS browser sources for the whole card, or for the streak, loadout and results
   on their own, styled with your own CSS.
 - **Stats.** Win rate, best streak, and results by side and by character.
@@ -82,10 +83,10 @@ to know when Dead by Daylight is running and in front. It reads the game's setti
 when the game is in exclusive fullscreen, where no overlay can show. Play in borderless windowed
 mode to see the card. Scoreboard pictures are taken through Windows Graphics Capture, the way OBS
 does, and never leave your PC. Only the end scoreboard is ever read from them, never anything that
-could help during a match. Watching for the scoreboard reads a few small boxes of each frame,
-about once a second at low priority, and saves nothing unless you ask it to keep pictures, which
-it saves with every player's name blacked out. Should Behaviour ever object, the site can pause
-all of it in every helper.
+could help during a match. Watching for the scoreboard reads a small part of each frame, about
+once a second at low priority, and saves nothing unless you ask it to keep pictures, which it
+saves with every player's name blacked out. Should Behaviour ever object, the site can pause all
+of it in every helper.
 
 ## Sync and phone control
 

@@ -107,43 +107,6 @@ export function asTicked(rows: readonly FateRow[], escaped: readonly number[]): 
   );
 }
 
-/** A count the scoreboard shows, offered as the result to enter. */
-export interface Implied {
-  count: number;
-  /** "3 kills", "1 escaped". */
-  label: string;
-  /** Anything the count leaves out, said beside it; "" when nothing. */
-  note: string;
-}
-
-/**
- * The count the fates on a scoreboard give for the result being asked: kills (however they
- * died) for a killer, or how many escaped for a survivor's team rule. Null unless all four
- * fates show and are named (while someone still plays, the count isn't the match's), or when the
- * count can't settle it: the reader can't tell which survivor is you, so with "you or the team"
- * only no escapes, or enough of them, decide the match alone. Disconnects are left out of both
- * counts and said, since rules differ on them.
- */
-export function impliedCount(
-  rows: readonly FateRow[],
-  ask: "call" | "escape" | "kills" | "escapes" | "either",
-  minEscapes: number,
-): Implied | null {
-  if (rows.length !== 4 || rows.some((r) => !r.marked || !r.read)) return null;
-  const n = (...fates: Fate[]) => rows.filter((r) => fates.includes(r.read!.fate)).length;
-  const left = n("disconnected");
-  const note = left ? `${left} disconnected, not counted.` : "";
-  if (ask === "kills") {
-    const count = n("sacrificed", "killed", "died");
-    return { count, label: `${count} ${count === 1 ? "kill" : "kills"}`, note };
-  }
-  const count = n("escaped");
-  if (ask === "escapes" || (ask === "either" && (count === 0 || count >= minEscapes))) {
-    return { count, label: `${count} escaped`, note };
-  }
-  return null;
-}
-
 /** How many samples each fate has. */
 export function counts(samples: readonly FateSample[]): Record<Fate, number> {
   const out = { escaped: 0, sacrificed: 0, killed: 0, disconnected: 0, died: 0 };
