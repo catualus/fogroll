@@ -13,6 +13,7 @@
     recentIds,
     rerollSlot,
     roll,
+    ROLES,
     type Loadout,
     type RoleChoice,
     type RollResult,
@@ -29,6 +30,7 @@
   import PerkSlot from "#lib/components/PerkSlot.svelte";
   import SettingsPanel from "#lib/components/SettingsPanel.svelte";
   import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
+  import spin from "#lib/generated/spin.json";
   import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Reveal } from "#lib/reveal.svelte.ts";
   import { motion } from "#lib/motion.svelte.ts";
@@ -204,8 +206,8 @@
   let spun = $state(false);
   /** Bumped on each spin, to send the crows up. */
   let flight = $state(0);
-  /** Per side, the faces and perk icons the spin cycles through: a few, loaded ahead. */
-  let pools: Record<"survivor" | "killer", { faces: string[]; perkIcons: string[] }> | null = null;
+  /** Per side, the pictures the spin whirls through, once loaded: kept, so no spin waits for one. */
+  const spinPictures = new Map<Loadout["role"], HTMLImageElement[]>();
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
   /**
@@ -243,7 +245,6 @@
     siteData().then(
       (loaded) => {
         data = { status: "ready", ...loaded };
-        pools = spinPools(loaded);
         const query = new URLSearchParams(location.search);
         const linked = decodeLoadout(query);
         const chosen = query.get("character");
@@ -367,36 +368,17 @@
   }
 
   /**
-   * The spin's material: per side, a handful of random portraits and perk icons, loaded now so the
-   * spin never waits on the network (all 100 portraits would be about 3 MB).
+   * Loads what a side's spin whirls through: a few small pictures the build made, about 55 kB.
+   * Only once it spins: asked for sooner, they'd hold up the first roll on a slow connection.
    */
-  function spinPools(loaded: SiteData) {
-    const pick = (urls: (string | null)[], count: number) => {
-      const shuffled = urls.filter((url): url is string => url !== null);
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
-      }
-      const chosen = shuffled.slice(0, count);
-      for (const url of chosen) new Image().src = url;
-      return chosen;
-    };
-    const { snapshot } = loaded.index;
-    const side = (role: "survivor" | "killer") => ({
-      faces: pick(
-        Object.values(snapshot.characters)
-          .filter((c) => c.role === role)
-          .map((c) => iconUrl(loaded.icons.characters[c.id])),
-        10,
-      ),
-      perkIcons: pick(
-        Object.values(snapshot.perks)
-          .filter((p) => p.role === role)
-          .map((p) => iconUrl(loaded.icons.perks[p.id])),
-        16,
-      ),
+  function loadSpin(role: Loadout["role"]) {
+    if (spinPictures.has(role)) return;
+    const pictures = [...spin[role].faces, ...spin[role].perkIcons].map((url) => {
+      const picture = new Image();
+      picture.src = url;
+      return picture;
     });
-    return { survivor: side("survivor"), killer: side("killer") };
+    spinPictures.set(role, pictures);
   }
 
   /**
@@ -407,15 +389,19 @@
     spun = false;
     clearInterval(heartbeatTimer);
     motion.load();
-    if (!loadout || !pools || !motion.on) return;
-    const pool = pools[loadout.role];
+    if (!loadout || !motion.on) return;
+    loadSpin(loadout.role);
     const started = reveal.start({
-      faces: pool.faces,
-      perkIcons: pool.perkIcons,
+      faces: spin[loadout.role].faces,
+      perkIcons: spin[loadout.role].perkIcons,
       character: !pinned.has("character"),
       perks: loadout.perkIds.map((id, slot) => id !== null && !pinned.has(slot)),
       onLand: (slot) => sound.thud(slot === "character" ? 1 : 0.75),
-      onDone: () => clearInterval(heartbeatTimer),
+      onDone: () => {
+        clearInterval(heartbeatTimer);
+        // The next roll may be the other side's.
+        if (settings.role === "any") ROLES.forEach(loadSpin);
+      },
     });
     if (!started) return;
     spun = true;

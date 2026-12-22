@@ -18,15 +18,19 @@
 <!--
   Portraits are busts on transparency, so they stand straight on the page. A character without
   art gets a generic silhouette. Always decorative: the name is written beside it.
+
+  `loading` comes before `src`, as attributes are set in this order: a picture the browser knows
+  from an earlier page starts loading the moment it has its address. The other way round, every
+  visit but the first downloaded all the portraits in panels nobody had opened.
 -->
 <span class={["grid place-items-end", className]} aria-hidden="true">
   {#if src}
     <img
+      {loading}
       {src}
       alt=""
       width="320"
       height="320"
-      {loading}
       decoding="async"
       class={["size-full object-contain object-bottom", fade && "fade-feet"]}
     />

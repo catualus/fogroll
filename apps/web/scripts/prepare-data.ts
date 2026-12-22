@@ -4,7 +4,9 @@
  * - static/data/snapshot.<hash>.json: minified, named by content hash so browsers can cache it
  *   forever and still pick up a new game version immediately.
  *   It also carries `icons`: per kind (perks, characters, items, ...), id → file in static/icons/.
- * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run.
+ * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run, and small
+ *   copies of a few for the roller's spin.
+ * - src/lib/generated/spin.json: where those copies are, per side.
  * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
  * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot,
  *   plus helper-flags.json: switches the maintainer can flip for every helper without a release.
@@ -21,7 +23,8 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createIndex, DEFAULT_PREFS, roll, rollSettingsFrom } from "@fogroll/engine";
-import { IconIndex, Manifest, Shrine, Snapshot } from "@fogroll/schema";
+import { IconIndex, Manifest, Shrine, Snapshot, type Role } from "@fogroll/schema";
+import sharp from "sharp";
 
 const APP = resolve(import.meta.dirname, "..");
 const GENERATED = resolve(APP, "../../generated");
@@ -75,6 +78,10 @@ if (allowMissing && !existsSync(join(GENERATED, "snapshot.json"))) {
       shrine: null,
     },
     "builds.json": [],
+    "spin.json": {
+      survivor: { faces: [], perkIcons: [] },
+      killer: { faces: [], perkIcons: [] },
+    },
   };
   await mkdir(META_DIR, { recursive: true });
   for (const [name, placeholder] of Object.entries(placeholders)) {
@@ -120,11 +127,44 @@ const icons = Object.fromEntries(
   }),
 );
 
+/**
+ * What the roller's spin whirls through: a few of a side's portraits and perk icons, as small
+ * copies. Each shows for a tenth of a second at most, and at full size they were most of what a
+ * visit downloaded. The choice changes by the week, not with every build, so whoever comes back
+ * has them already.
+ */
+const week = Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000));
+const spinCopies = new Map<string, Buffer>();
+async function spinPictures(kind: "characters" | "perks", role: Role, count: number, size: number) {
+  const order = (file: string) => createHash("sha256").update(`${week} ${file}`).digest("hex");
+  const files = Object.values(snapshot[kind])
+    .filter((entry) => entry.role === role)
+    .flatMap((entry) => icons[kind]?.[entry.id] ?? []);
+  const chosen = [...new Set(files)].sort((a, b) => (order(a) < order(b) ? -1 : 1)).slice(0, count);
+  return Promise.all(
+    chosen.map(async (file) => {
+      const copy = await sharp(join(GENERATED, "icons", file))
+        .resize(size, size, { fit: "inside" })
+        .webp({ quality: 55, alphaQuality: 60, effort: 6 })
+        .toBuffer();
+      const name = `${createHash("sha256").update(copy).digest("hex").slice(0, 12)}.webp`;
+      spinCopies.set(name, copy);
+      return `/icons/${name}`;
+    }),
+  );
+}
+const spinOf = async (role: Role) => ({
+  faces: await spinPictures("characters", role, 10, 128),
+  perkIcons: await spinPictures("perks", role, 16, 64),
+});
+const spin = { survivor: await spinOf("survivor"), killer: await spinOf("killer") };
+
 await mkdir(ICON_DIR, { recursive: true });
 const iconFiles = new Set(Object.values(icons).flatMap((files) => Object.values(files)));
 for (const old of await readdir(ICON_DIR)) {
-  if (!iconFiles.has(old)) await rm(join(ICON_DIR, old));
+  if (!iconFiles.has(old) && !spinCopies.has(old)) await rm(join(ICON_DIR, old));
 }
+for (const [name, copy] of spinCopies) await writeFile(join(ICON_DIR, name), copy);
 for (const name of iconFiles) {
   // Content-hashed names: an existing file is already the right one.
   if (!existsSync(join(ICON_DIR, name))) {
@@ -168,6 +208,7 @@ const meta = {
   shrine,
 };
 await writeFile(join(META_DIR, "data.json"), `${JSON.stringify(meta, null, 2)}\n`);
+await writeFile(join(META_DIR, "spin.json"), `${JSON.stringify(spin, null, 2)}\n`);
 
 /**
  * Who's on the card shown on the helper's page, in the order its Roll button goes through them.
