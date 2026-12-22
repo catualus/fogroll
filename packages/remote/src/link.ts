@@ -34,6 +34,12 @@ export interface LinkOptions {
  */
 export const SILENCE_MS = 60_000;
 
+/**
+ * How long sending may take. A request stuck on a bad network is dropped then, so it can't still
+ * arrive long after whoever sent it gave up on it.
+ */
+const SEND_MS = 8_000;
+
 export class RelayLink {
   status: LinkStatus = "connecting";
   peers: Peers = { helper: false, phones: 0 };
@@ -162,8 +168,14 @@ export class RelayLink {
     try {
       const response = await (this.#options.fetch ?? fetch)(
         `${relay}/${this.#keys.room}?to=${to}`,
-        // text/plain keeps it a simple request: no CORS preflight from the helper's window.
-        { method: "POST", headers: { "Content-Type": "text/plain" }, body },
+        {
+          method: "POST",
+          // text/plain keeps it a simple request: no CORS preflight from the helper's window.
+          headers: { "Content-Type": "text/plain" },
+          body,
+          // Missing on phones from before 2022.
+          signal: AbortSignal.timeout?.(SEND_MS),
+        },
       );
       if (response.status === 409) return "no-helper";
       return response.ok ? "sent" : "failed";

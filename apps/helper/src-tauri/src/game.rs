@@ -30,8 +30,8 @@ pub struct GameStatus {
     /// Whether the game's window is the one in front (the one taking the keyboard), so the
     /// overlay can step aside when the player switches to another program.
     pub in_front: bool,
-    /// The top-left corner of the screen the game's window is on, in physical pixels, so the
-    /// overlay can go on the same screen. None before the game's window opens.
+    /// The top-left corner of the screen the game's window is on, or was last on, in physical
+    /// pixels, so the overlay can go on the same screen. None before the game's window opens.
     #[serde(skip)]
     pub screen: Option<(i32, i32)>,
 }

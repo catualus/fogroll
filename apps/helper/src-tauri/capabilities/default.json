@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Both windows: events between them and the helper's own commands. No file, shell or network access beyond the page's own fetch.",
-  "windows": ["main", "overlay"],
+  "description": "The main window: events to and from the overlay, and the helper's own commands. No file, shell or network access beyond the page's own fetch.",
+  "windows": ["main"],
   "permissions": ["core:default"]
 }

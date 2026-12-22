@@ -157,8 +157,8 @@ export interface StreamInfo {
   base: string | null;
   /** Why it isn't running, for the player. */
   problem: string | null;
-  /** True when the remembered port was taken, so the address changed this time. */
-  moved: boolean;
+  /** True when an address given out before doesn't work now, as another program has its port. */
+  oldTaken: boolean;
 }
 export const streamInfo = () => invoke<StreamInfo>("stream_info");
 /** The old address stops working; returns the new one. */
@@ -168,6 +168,16 @@ export const sendStreamView = (view: OverlayView) => invoke<void>("stream_view",
 
 export const onHotkey = (handler: (action: HotkeyAction) => void): Promise<UnlistenFn> =>
   listen<HotkeyAction>("hotkey", (event) => handler(event.payload));
+/** A hotkey pressed while the helper was starting, `ago` ms before it was asked for. */
+export interface EarlyPress {
+  action: HotkeyAction;
+  ago: number;
+}
+/**
+ * The hotkeys pressed while the helper was starting, oldest first; given once. onHotkey only
+ * hears those pressed after this is asked, so listen first.
+ */
+export const earlyPresses = () => invoke<EarlyPress[]>("early_presses");
 export const onGame = (handler: (status: GameStatus) => void): Promise<UnlistenFn> =>
   listen<GameStatus>("game", (event) => handler(event.payload));
 

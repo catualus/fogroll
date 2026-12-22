@@ -6,7 +6,10 @@ mod capture;
 mod desktop;
 mod game;
 mod hotkeys;
+#[cfg(windows)]
+mod message;
 mod overlay;
+mod presses;
 mod scoreboard;
 #[cfg(windows)]
 mod session;
@@ -17,7 +20,8 @@ mod watcher;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::ipc::Invoke;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 /// The files the web side may read and write, all in the app's data folder.
@@ -296,6 +300,13 @@ fn hotkey_status(state: tauri::State<Shared>) -> Vec<hotkeys::HotkeyStatus> {
     state.hotkeys.lock().unwrap().statuses()
 }
 
+/// The window is ready for hotkeys: hands it those pressed while it was starting (presses.rs).
+/// Each one after that comes as a "hotkey" event.
+#[tauri::command]
+fn early_presses() -> Vec<presses::Early> {
+    presses::PRESSES.take(std::time::Instant::now())
+}
+
 /// Lets go of every hotkey while the window listens for a new one, so pressing it doesn't act.
 #[tauri::command]
 fn pause_hotkeys(app: AppHandle, state: tauri::State<Shared>) {
@@ -431,28 +442,26 @@ fn wait_watch(most: Duration) {
 fn watch_game(app: AppHandle) {
     game::on_foreground_change(wake_watch);
     std::thread::spawn(move || loop {
-        let now = game::status();
+        let mut now = game::status();
         let shared = app.state::<Shared>();
-        let (changed, moved) = {
+        let changed = {
             let mut last = shared.game.lock().unwrap();
+            // When the game's window closes, the overlay stays on the screen it was on.
+            now.screen = now.screen.or(last.screen);
             let changed = *last != now;
-            // Follow the game to another screen; when its window closes, stay put.
-            let moved = now.screen.is_some() && now.screen != last.screen
-                || now.fullscreen_mode != last.fullscreen_mode;
             *last = now.clone();
-            (changed, moved)
+            changed
         };
-        // On the main thread, as every other change of the keys is, so none waits on another.
+        // On the main thread, as every other change of the keys and the overlay's place is, so
+        // none waits on another.
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let shared = handle.state::<Shared>();
-            let playing = shared.game.lock().unwrap().in_front;
-            shared.hotkeys.lock().unwrap().set_playing(&handle, playing);
-        });
-        if moved {
+            let game = shared.game.lock().unwrap().clone();
             let placement = *shared.placement.lock().unwrap();
-            let _ = overlay::place(&app, placement, &now);
-        }
+            shared.hotkeys.lock().unwrap().set_playing(&handle, game.in_front);
+            overlay::follow(&handle, placement, &game);
+        });
         if changed {
             let _ = app.emit("game", now.clone());
         }
@@ -540,10 +549,68 @@ mod only_one {
     }
 }
 
+/// Whether this PC has Microsoft's WebView2, which draws the windows. Without it, as some
+/// clean-up tools leave a PC, says so and offers to download it.
+#[cfg(windows)]
+fn has_webview() -> bool {
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
+    };
+
+    if tauri::webview_version().is_ok() {
+        return true;
+    }
+    let text = "Fogroll Helper needs Microsoft Edge WebView2 to show its window, and this PC \
+        doesn't have it.\n\nDownload it from Microsoft now? Run the file you get, then start \
+        Fogroll Helper again.";
+    if message::show("Fogroll Helper", text, MB_YESNO | MB_ICONWARNING) == IDYES {
+        // The download the helper's own installer uses too.
+        let page: Vec<u16> =
+            "https://go.microsoft.com/fwlink/p/?LinkId=2124703\0".encode_utf16().collect();
+        // SAFETY: opens that address, which ends in a zero, in the person's browser; a zeroed
+        // struct means nothing else is asked for.
+        unsafe {
+            let mut open: SHELLEXECUTEINFOW = std::mem::zeroed();
+            open.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            // Done before it returns, as this program ends right after.
+            open.fMask = SEE_MASK_NOASYNC;
+            open.lpFile = page.as_ptr();
+            open.nShow = SW_SHOWNORMAL;
+            ShellExecuteExW(&mut open);
+        }
+    }
+    false
+}
+
+#[cfg(not(windows))]
+fn has_webview() -> bool {
+    true
+}
+
+/// `commands`, but only for the main window. The overlay shows what it's sent and calls none, so
+/// nothing that goes wrong in its page reaches the streak's files or the hotkeys.
+fn for_main<R: Runtime>(
+    commands: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() == "main" {
+            return commands(invoke);
+        }
+        invoke.resolver.reject("Only the helper's main window can ask for this.");
+        true
+    }
+}
+
 pub fn run() {
     // Started with Windows: wait in the tray rather than open the window.
     let hidden = std::env::args().any(|arg| arg == desktop::HIDDEN_ARG);
     let Some(show) = only_one::claim(hidden) else { return };
+    #[cfg(windows)]
+    message::tell_failed_start("Fogroll Helper");
+    if !has_webview() {
+        return;
+    }
     let app = tauri::Builder::default()
         // Updates come from GitHub releases (see tauri.conf.json); the window offers them.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -560,7 +627,7 @@ pub fn run() {
                         .try_state::<Shared>()
                         .and_then(|shared| shared.hotkeys.try_lock().ok()?.action_for(pressed));
                     if let Some(action) = action {
-                        let _ = app.emit_to("main", "hotkey", action);
+                        presses::press(app, action);
                     }
                 })
                 .build(),
@@ -617,9 +684,11 @@ pub fn run() {
                 },
             );
             watch_game(handle);
+            #[cfg(windows)]
+            message::started();
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(for_main(tauri::generate_handler![
             load_text,
             load_backup,
             set_aside,
@@ -635,6 +704,7 @@ pub fn run() {
             open_scoreboards,
             game_status,
             hotkey_status,
+            early_presses,
             pause_hotkeys,
             resume_hotkeys,
             set_hotkey,
@@ -649,9 +719,9 @@ pub fn run() {
             steam_achievements,
             set_close_to_tray,
             set_start_with_windows
-        ])
+        ]))
         .build(tauri::generate_context!())
-        .expect("couldn't start the Fogroll helper");
+        .unwrap_or_else(|e| panic!("{e}"));
 
     app.run(|app, event| {
         // However the helper ends (Quit, Windows signing out), the window's place is kept.

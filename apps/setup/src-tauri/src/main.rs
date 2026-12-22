@@ -3,7 +3,12 @@
 
 //! Fogroll Setup: a window of our own over the helper's installer. It carries the installer
 //! inside it, writes it to a fresh folder in Temp, runs it silently (for this user only, no
-//! administrator rights), and can start the helper afterwards.
+//! administrator rights), and can start the helper afterwards. On a PC without WebView2, which
+//! draws the window, the installer shows itself instead: it gets WebView2 first.
+
+#[cfg(windows)]
+#[path = "../../../helper/src-tauri/src/message.rs"]
+mod message;
 
 use serde::Serialize;
 use std::{
@@ -85,14 +90,10 @@ fn status() -> Status {
     }
 }
 
-/// Writes the installer to a new folder of its own in Temp, runs it silently and waits.
-fn run_installer() -> Result<(), String> {
+/// Writes the installer to a new folder of its own in Temp, runs it and waits; gives its exit
+/// code.
+fn run_installer(args: &[&str]) -> Result<Option<i32>, String> {
     if INSTALLER.is_empty() {
-        if cfg!(debug_assertions) {
-            // A build without the installer, to work on the window: pretend.
-            std::thread::sleep(std::time::Duration::from_millis(2600));
-            return Ok(());
-        }
         return Err("This copy of Fogroll Setup has nothing to install. Download it again.".into());
     }
     // A folder nobody else made: creating it fails if it already exists, so nothing can be
@@ -107,35 +108,41 @@ fn run_installer() -> Result<(), String> {
     let result = fs::write(&path, INSTALLER)
         .map_err(|e| format!("Couldn't unpack the installer: {e}"))
         .and_then(|()| {
-            let mut installer = Command::new(&path);
-            installer.arg("/S");
-            // Already installed: leave the shortcuts as the person has them.
-            if read("DisplayVersion").is_some() {
-                installer.arg("/UPDATE");
-            }
-            installer
+            Command::new(&path)
+                .args(args)
                 .status()
                 .map_err(|e| format!("The installer couldn't start: {e}"))
-        })
-        .and_then(|status| match status.code() {
-            Some(0) => Ok(()),
-            // Stopped by the installer itself: most often the helper is open and wouldn't close.
-            Some(2) => Err(
-                "The installer couldn't finish. If Fogroll Helper is open, close it and try again."
-                    .into(),
-            ),
-            code => Err(format!(
-                "The installer stopped (code {}).",
-                code.map_or("none".into(), |c| c.to_string())
-            )),
         });
     let _ = fs::remove_dir_all(&dir);
-    result
+    Ok(result?.code())
+}
+
+/// Installs the helper with nothing of the installer's showing.
+fn install_silently() -> Result<(), String> {
+    if INSTALLER.is_empty() && cfg!(debug_assertions) {
+        // A build without the installer, to work on the window: pretend.
+        std::thread::sleep(std::time::Duration::from_millis(2600));
+        return Ok(());
+    }
+    // Already installed: leave the shortcuts as the person has them.
+    let installed = read("DisplayVersion").is_some();
+    match run_installer(if installed { &["/S", "/UPDATE"] } else { &["/S"] })? {
+        Some(0) => Ok(()),
+        // Stopped by the installer itself: most often the helper is open and wouldn't close.
+        Some(2) => Err(
+            "The installer couldn't finish. If Fogroll Helper is open, close it and try again."
+                .into(),
+        ),
+        code => Err(format!(
+            "The installer stopped (code {}).",
+            code.map_or("none".into(), |c| c.to_string())
+        )),
+    }
 }
 
 #[tauri::command]
 async fn install() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(run_installer)
+    tauri::async_runtime::spawn_blocking(install_silently)
         .await
         .map_err(|e| e.to_string())?
 }
@@ -155,6 +162,18 @@ fn launch(app: AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    {
+        const NAME: &str = "Fogroll Setup";
+        message::tell_failed_start(NAME);
+        // Not as an update, which leaves WebView2 out.
+        if tauri::webview_version().is_err() {
+            if let Err(why) = run_installer(&[]) {
+                message::tell(NAME, &why);
+            }
+            return;
+        }
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![status, install, launch])
         .setup(|app| {
@@ -171,8 +190,10 @@ fn main() {
                 .background_color(tauri::window::Color(7, 9, 10, 255))
                 .data_directory(std::env::temp_dir().join("fogroll-setup-webview"))
                 .build()?;
+            #[cfg(windows)]
+            message::started();
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("Fogroll Setup failed to start");
+        .unwrap_or_else(|e| panic!("{e}"));
 }

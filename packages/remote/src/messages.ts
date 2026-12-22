@@ -26,7 +26,10 @@ export type RemoteAction = (typeof REMOTE_ACTIONS)[number];
 /** Phone → helper. */
 export interface ActionMessage {
   type: "action";
-  /** Random, so the helper can answer it and refuse to run it twice. */
+  /**
+   * Random, so the helper can answer it and refuse to run it twice. Asking again for the same
+   * thing, when no answer came, uses the same one (asking.ts).
+   */
   id: string;
   action: RemoteAction;
   /** When it was sent (ms since 1970), so an old message replayed later is refused. */

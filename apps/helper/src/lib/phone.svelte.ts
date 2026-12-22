@@ -31,6 +31,9 @@ const round = (value: number | null) => (value === null ? null : Math.round(valu
 /** The relay, on the website (in development, the local preview passes it to `pnpm relay`). */
 export const RELAY = `${SITE}/relay`;
 
+/** How many answers are kept: phones ask again within minutes, and few are paired. */
+const ANSWERS = 20;
+
 export class Phone {
   /** off: phone control isn't on. */
   status = $state<LinkStatus | "off">("off");
@@ -41,6 +44,8 @@ export class Phone {
   #attempt = 0;
   #guard = new ReplayGuard();
   #reply: StateMessage["reply"] = null;
+  /** The latest answers, by request, for a phone that asks again as it never got one. */
+  #answers = new Map<string, string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(helper: Helper) {
@@ -106,7 +111,13 @@ export class Phone {
 
   #onMessage(message: unknown) {
     const action = parseAction(message);
-    if (!action || !this.#guard.accept(action)) return;
+    if (!action) return;
+    if (!this.#guard.accept(action)) {
+      // Done already: only the answer is sent again.
+      const text = this.#answers.get(action.id);
+      if (text !== undefined) this.#answer(action.id, text);
+      return;
+    }
     const helper = this.#helper;
     const before = helper.announced;
     helper.act(action.action);
@@ -116,7 +127,15 @@ export class Phone {
         : action.action === "overlay"
           ? `Overlay ${helper.overlay.enabled ? "on" : "off"}.`
           : "Done.";
-    this.#reply = { id: action.id, text: said };
+    this.#answers.set(action.id, said);
+    if (this.#answers.size > ANSWERS) {
+      this.#answers.delete(this.#answers.keys().next().value!);
+    }
+    this.#answer(action.id, said);
+  }
+
+  #answer(id: string, text: string) {
+    this.#reply = { id, text };
     this.update();
   }
 
@@ -131,7 +150,8 @@ export class Phone {
       const link = this.#link;
       // With no phone there, nothing is sent: one joining is sent the state then (see onChange).
       if (!link || this.status !== "open" || this.peers.phones === 0) return;
-      const { opacity: _opacity, scale: _scale, ...view } = this.#helper.view;
+      // The overlay's own: how it looks, and the notice it shows for a few seconds.
+      const { opacity: _o, scale: _s, corner: _c, notice: _n, ...view } = this.#helper.view;
       const message: StateMessage = {
         type: "state",
         view,

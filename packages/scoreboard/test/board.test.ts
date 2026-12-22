@@ -5,11 +5,14 @@
 import { describe, expect, it } from "vitest";
 import {
   boardMark,
+  fateStrip,
   gameArea,
   isEndScoreboard,
   KEEP,
   nameFate,
   readFates,
+  rereadFates,
+  resample,
   sameBoard,
   withoutRivals,
   type Fate,
@@ -146,6 +149,50 @@ describe("withoutRivals", () => {
       "sacrificed",
       "killed",
     ]);
+  });
+});
+
+describe("fateStrip", () => {
+  const names: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
+  const drawn = board([ICONS[0]!, ICONS[1]!, null, ICONS[2]!]);
+  /** `drawn` 1123 wide, in whole numbers as every picture is. */
+  const resized = () => {
+    const small = resample(drawn, { x: 0, y: 0, w: W, h: H }, 1123, Math.round((1123 * 9) / 16));
+    return { ...small, data: Uint8ClampedArray.from(small.data) };
+  };
+
+  it.each([
+    ["at its drawn size", drawn],
+    // Where a box starts and ends between two pixels.
+    ["at another size", resized()],
+    ["inside black bars", barred(drawn, 40, 0)],
+  ])("names and reads the icons as the whole picture does, %s", (_, image) => {
+    const rows = readFates(image, []);
+    const strip = fateStrip(image, rows);
+    expect(strip.image.data).toHaveLength(strip.image.width * strip.image.height * 4);
+    expect(strip.image.data.length).toBeLessThan(image.data.length / 50);
+
+    const taught = rows.filter((r) => r.marked);
+    expect(taught.map((r) => r.row)).toEqual([0, 1, 3]);
+    const samples = taught.map((r) => nameFate(image, r, names[r.row]!));
+    for (const [i, row] of strip.rows.filter((r) => r.marked).entries()) {
+      const { signature } = nameFate(strip.image, row, names[row.row]!);
+      expect(signature.every((v, at) => Math.abs(v - samples[i]!.signature[at]!) < 1e-6)).toBe(
+        true,
+      );
+    }
+
+    // Two of the three are known, so one icon is left unread both ways.
+    const known = samples.slice(0, 2);
+    const again = rereadFates(strip.image, strip.rows, known);
+    for (const [i, row] of rereadFates(image, rows, known).entries()) {
+      expect(again[i]!.read?.fate).toBe(row.read?.fate);
+      expect(again[i]!.read?.score ?? 0).toBeCloseTo(row.read?.score ?? 0, 6);
+      expect(withoutRivals(strip.image, again[i]!.box, "killed", known)).toEqual(
+        withoutRivals(image, row.box, "killed", known),
+      );
+    }
+    expect(again.map((r) => r.read?.fate)).toEqual(["escaped", "sacrificed", undefined, undefined]);
   });
 });
 

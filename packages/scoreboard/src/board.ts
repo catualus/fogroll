@@ -9,6 +9,7 @@
  * Everything read lies left of x = 1030 (of 2560): a caller may keep only that much (KEEP).
  */
 import {
+  FATE,
   fateSample,
   readFate,
   whiteness,
@@ -308,12 +309,49 @@ export function readFates(image: Rgba, samples: readonly FateSample[], area?: Bo
   const layout = layoutOf(image, area);
   const light = lightOf(image, layout);
   if (light === null || !laidOut(image, layout, light)) return [];
-  const rows = [0, 1, 2, 3].map((row) => {
+  const rows = [0, 1, 2, 3].map((row): FateRow => {
     const box = fateBoxAt(layout, row);
-    return { row, box, marked: marked(image, box, light) };
+    return { row, box, marked: marked(image, box, light), read: undefined };
   });
-  if (!rows.some((r) => r.marked)) return [];
+  return rows.some((r) => r.marked) ? rereadFates(image, rows, samples) : [];
+}
+
+/** `rows` of `image` read again, with other samples than they were read with. */
+export function rereadFates<Row extends FateRow>(
+  image: Rgba,
+  rows: readonly Row[],
+  samples: readonly FateSample[],
+): Row[] {
   return rows.map((r) => ({ ...r, read: r.marked ? readFate(image, r.box, samples) : undefined }));
+}
+
+/**
+ * Only the part of `image` round the icons of `rows`, with the rows' boxes moved to where they are
+ * in it: all it takes to name an icon and to read them again (nameFate, withoutRivals,
+ * rereadFates), so the rest of a large picture needn't be kept for that.
+ */
+export function fateStrip(
+  image: Rgba,
+  rows: readonly FateRow[],
+): { readonly image: Rgba; readonly rows: FateRow[] } {
+  // An icon is looked for a little to each side of its box, and a pixel blends with the next.
+  const round = rows.map(({ box }) => ({ box, by: Math.max(2, box.w * FATE.slack) + 1 }));
+  const x = Math.max(0, Math.floor(Math.min(...round.map(({ box, by }) => box.x - by))));
+  const y = Math.max(0, Math.floor(Math.min(...round.map(({ box, by }) => box.y - by))));
+  const right = Math.ceil(Math.max(...round.map(({ box, by }) => box.x + box.w + by)));
+  const bottom = Math.ceil(Math.max(...round.map(({ box, by }) => box.y + box.h + by)));
+  const width = Math.min(image.width, right) - x;
+  const height = Math.min(image.height, bottom) - y;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const from = ((y + row) * image.width + x) * 4;
+    const to = row * width * 4;
+    for (let i = 0; i < width * 4; i++) data[to + i] = image.data[from + i]!;
+  }
+  return {
+    image: { width, height, data },
+    rows: rows.map((r) => ({ ...r, box: { ...r.box, x: r.box.x - x, y: r.box.y - y } })),
+  };
 }
 
 /**

@@ -6,7 +6,8 @@
 //! another program, or a web page in a browser, can't read it without being given the URL, and the
 //! Host header must name this server, so a web page can't reach it by pointing a domain at
 //! 127.0.0.1. The port and token are kept in stream.json, so the address pasted into OBS keeps
-//! working; a new token can be made if the old address leaks (shown on stream, say).
+//! working, also when the port has to change: the older ones are answered too, whenever they're
+//! free. A new token can be made if the old address leaks (shown on stream, say).
 
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -19,8 +20,12 @@ use tauri::{AppHandle, Manager, Runtime};
 const FILE: &str = "stream.json";
 /// What a browser source can show: the whole card, or one piece of it.
 const PIECES: [&str; 4] = ["card", "streak", "loadout", "results"];
-/// Ports to pick from: the dynamic range, which nothing claims for good.
-const PORTS: std::ops::RangeInclusive<u16> = 49152..=65535;
+/// Ports to pick from. Not from 49152 up, as versions before 0.2.7 did: Windows hands those out to
+/// programs as they ask, and Hyper-V, WSL and Docker set stretches of them aside, others at each
+/// start of the PC.
+const PORTS: std::ops::RangeInclusive<u16> = 20000..=40000;
+/// How many ports from before are remembered.
+const OLDER: usize = 3;
 /// A comment line now and then, so a closed source is noticed and dropped.
 const KEEPALIVE: Duration = Duration::from_secs(15);
 
@@ -28,18 +33,21 @@ const KEEPALIVE: Duration = Duration::from_secs(15);
 struct Saved {
     port: u16,
     token: String,
+    /// The ports of addresses given out before, newest first: OBS may still use them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    older: Vec<u16>,
 }
 
 /// The address and state, for the main window.
 #[derive(Clone, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamInfo {
-    /// The address without the piece, e.g. `http://127.0.0.1:51234/obs/<token>/`; None if stopped.
+    /// The address without the piece, e.g. `http://127.0.0.1:21234/obs/<token>/`; None if stopped.
     pub base: Option<String>,
     /// Why the server isn't running, for the player.
     pub problem: Option<String>,
-    /// True when the remembered port was taken, so the address changed this time.
-    pub moved: bool,
+    /// True when an address given out before doesn't work now, as another program has its port.
+    pub old_taken: bool,
 }
 
 enum Message {
@@ -53,71 +61,48 @@ enum Message {
 
 pub struct Stream {
     saved: Mutex<Saved>,
-    /// The port actually listened on.
-    port: Option<u16>,
-    problem: Option<String>,
-    moved: bool,
+    /// The ports listened on, the address's own first; none if it couldn't start.
+    ports: Vec<u16>,
     sender: Sender<Message>,
 }
 
 impl Stream {
-    /// Starts the server on the remembered port, or on a new one if that's taken.
+    /// Starts the server on the remembered ports, as far as they're free.
     pub fn start<R: Runtime>(app: &AppHandle<R>) -> Stream {
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || broadcast(receiver));
 
         let remembered = load(app);
-        let mut saved = remembered.clone().unwrap_or_else(|| Saved {
-            port: random_port(),
-            token: new_token(),
-        });
-        let mut listener = TcpListener::bind((Ipv4Addr::LOCALHOST, saved.port)).ok();
-        // Taken by another program: try a few others.
-        for _ in 0..20 {
-            if listener.is_some() {
-                break;
-            }
-            saved.port = random_port();
-            listener = TcpListener::bind((Ipv4Addr::LOCALHOST, saved.port)).ok();
-        }
-        let moved = remembered.as_ref().is_some_and(|r| r.port != saved.port);
-        if remembered.as_ref() != Some(&saved) {
+        let (saved, listeners) = listen(remembered.clone());
+        if !listeners.is_empty() && remembered.as_ref() != Some(&saved) {
             let _ = store(app, &saved);
         }
-
-        let (port, problem) = match listener {
-            Some(listener) => {
-                let app = app.clone();
-                let port = saved.port;
-                std::thread::spawn(move || {
-                    for conn in listener.incoming().flatten() {
-                        let app = app.clone();
-                        std::thread::spawn(move || {
-                            let _ = serve(&app, conn, port);
-                        });
-                    }
-                });
-                (Some(port), None)
-            }
-            None => (None, Some("No free port for the stream overlay on this PC.".into())),
-        };
-        Stream {
-            saved: Mutex::new(saved),
-            port,
-            problem,
-            moved,
-            sender,
+        let mut ports = Vec::new();
+        for (port, listener) in listeners {
+            ports.push(port);
+            let app = app.clone();
+            std::thread::spawn(move || {
+                for conn in listener.incoming().flatten() {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        let _ = serve(&app, conn, port);
+                    });
+                }
+            });
         }
+        Stream { saved: Mutex::new(saved), ports, sender }
     }
 
     pub fn info(&self) -> StreamInfo {
-        let token = self.saved.lock().unwrap().token.clone();
+        let saved = self.saved.lock().unwrap();
+        let port = self.ports.first();
         StreamInfo {
-            base: self
-                .port
-                .map(|port| format!("http://127.0.0.1:{port}/obs/{token}/")),
-            problem: self.problem.clone(),
-            moved: self.moved,
+            base: port.map(|port| format!("http://127.0.0.1:{port}/obs/{}/", saved.token)),
+            problem: match port {
+                Some(_) => None,
+                None => Some("No free port for the stream overlay on this PC.".into()),
+            },
+            old_taken: port.is_some() && saved.older.iter().any(|old| !self.ports.contains(old)),
         }
     }
 
@@ -125,14 +110,11 @@ impl Stream {
         let _ = self.sender.send(Message::View(view));
     }
 
-    /// Makes a new token: the old address stops working, and sources on it are closed.
+    /// Makes a new token: every address from before stops working, and sources on them are closed.
     pub fn new_token<R: Runtime>(&self, app: &AppHandle<R>) -> Result<StreamInfo, String> {
         {
             let mut saved = self.saved.lock().unwrap();
-            let next = Saved {
-                port: self.port.unwrap_or_else(random_port),
-                token: new_token(),
-            };
+            let next = Saved { port: saved.port, token: new_token(), older: Vec::new() };
             store(app, &next)?;
             *saved = next;
         }
@@ -146,6 +128,35 @@ impl Stream {
         let (a, b) = (saved.token.as_bytes(), given.as_bytes());
         a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
     }
+}
+
+/// Listens on the remembered address's port, or a new one for good when another program has it,
+/// and on the older ones that are free; returns what to remember next time, and the ports with
+/// their listeners, the address's own first. No listeners when no port at all is free.
+fn listen(remembered: Option<Saved>) -> (Saved, Vec<(u16, TcpListener)>) {
+    let open = |port: u16| {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
+        Some((port, listener))
+    };
+    let mut saved = remembered.clone().unwrap_or_else(|| Saved {
+        port: random_port(),
+        token: new_token(),
+        older: Vec::new(),
+    });
+    let mut own = PORTS.contains(&saved.port).then(|| open(saved.port)).flatten();
+    if own.is_none() {
+        own = (0..20).find_map(|_| open(random_port()));
+        let Some((port, _)) = own else { return (saved, Vec::new()) };
+        if remembered.is_some() {
+            saved.older.insert(0, saved.port);
+            saved.older.retain(|old| *old != port);
+            saved.older.truncate(OLDER);
+        }
+        saved.port = port;
+    }
+    let older = saved.older.iter().filter_map(|old| open(*old));
+    let listeners = own.into_iter().chain(older).collect();
+    (saved, listeners)
 }
 
 /// Owns the open sources: hands each the latest state, and drops the ones that went away.
@@ -312,8 +323,8 @@ fn not_found(conn: &mut TcpStream) -> std::io::Result<()> {
 fn load<R: Runtime>(app: &AppHandle<R>) -> Option<Saved> {
     let path = app.path().app_data_dir().ok()?.join(FILE);
     let saved: Saved = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    // A hand-edited file with a short token, or a port outside the range, isn't kept.
-    (saved.token.len() == 32 && PORTS.contains(&saved.port)).then_some(saved)
+    // A hand-edited file with a short token, or without a real port, isn't kept.
+    (saved.token.len() == 32 && saved.port != 0).then_some(saved)
 }
 
 fn store<R: Runtime>(app: &AppHandle<R>, saved: &Saved) -> Result<(), String> {
@@ -369,9 +380,52 @@ mod tests {
     }
 
     #[test]
-    fn ports_stay_in_the_dynamic_range() {
+    fn new_ports_are_ones_windows_leaves_alone() {
+        assert!(*PORTS.end() < 49152);
         for _ in 0..1000 {
             assert!(PORTS.contains(&random_port()));
         }
+    }
+
+    fn ports(listeners: &[(u16, TcpListener)]) -> Vec<u16> {
+        listeners.iter().map(|(port, _)| *port).collect()
+    }
+
+    #[test]
+    fn keeps_its_port_from_one_start_to_the_next() {
+        let (saved, listeners) = listen(None);
+        assert!(PORTS.contains(&saved.port) && saved.older.is_empty());
+        assert_eq!(ports(&listeners), [saved.port]);
+        drop(listeners);
+        let (again, listeners) = listen(Some(saved.clone()));
+        assert_eq!(again, saved);
+        assert_eq!(ports(&listeners), [saved.port]);
+    }
+
+    #[test]
+    fn moves_for_good_when_its_port_is_taken_and_still_answers_the_old_one_once_free() {
+        let (first, taken) = listen(None);
+        let (moved, listeners) = listen(Some(first.clone()));
+        assert_ne!(moved.port, first.port);
+        assert_eq!((&moved.token, &moved.older[..]), (&first.token, &[first.port][..]));
+        assert_eq!(ports(&listeners), [moved.port]);
+        drop((taken, listeners));
+        let (later, listeners) = listen(Some(moved.clone()));
+        assert_eq!(later, moved);
+        assert_eq!(ports(&listeners), [moved.port, first.port]);
+    }
+
+    /// The address a version before 0.2.7 gave out goes on working beside a steadier one.
+    #[test]
+    fn a_port_windows_may_hand_out_is_kept_only_as_an_older_one() {
+        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let old = free.local_addr().unwrap().port();
+        drop(free);
+        let text = format!(r#"{{"port":{old},"token":"{}"}}"#, new_token());
+        let remembered: Saved = serde_json::from_str(&text).unwrap();
+        let (saved, listeners) = listen(Some(remembered.clone()));
+        assert!(PORTS.contains(&saved.port));
+        assert_eq!((&saved.token, &saved.older[..]), (&remembered.token, &[old][..]));
+        assert_eq!(ports(&listeners), [saved.port, old]);
     }
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
+    Asking,
     isSecret,
-    newActionId,
     parseState,
     RelayLink,
     type LinkStatus,
@@ -46,10 +46,20 @@
   let peers = $state.raw<Peers>({ helper: false, phones: 0 });
   let latest = $state.raw<StateMessage | null>(null);
   let link: RelayLink | null = null;
-  /** The action waiting for its answer, and what to say meanwhile. */
-  let pending = $state<{ id: string; action: RemoteAction } | null>(null);
+  /** The action waiting for its answer, if any, and what the last one came to. */
+  let pending = $state<RemoteAction | null>(null);
   let said = $state("");
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  /** How far the PC's clock is ahead of this phone's, from the latest update. */
+  let skew = 0;
+  const asking = new Asking({
+    send: (message) => link?.send(message) ?? Promise.resolve("failed"),
+    clock: () => Date.now() + skew,
+    onChange: (waiting, text) => {
+      pending = waiting;
+      said = text;
+    },
+  });
+  const act = (action: RemoteAction) => asking.ask(action);
 
   onMount(() => {
     const fromLink = location.hash.slice(1);
@@ -72,11 +82,7 @@
         if (!next) return;
         latest = next;
         if (typeof next.clock === "number") skew = next.clock - Date.now();
-        if (next.reply && next.reply.id === pending?.id) {
-          said = next.reply.text;
-          pending = null;
-          clearTimeout(timeout);
-        }
+        asking.heard(next);
       },
       onChange: (s, p) => {
         status = s;
@@ -89,39 +95,14 @@
     return () => {
       closed = true;
       link?.close();
-      clearTimeout(timeout);
+      asking.close();
     };
   });
 
   const ready = $derived(status === "open" && peers.helper);
-  /** How far the PC's clock is ahead of this phone's, from the latest update. */
-  let skew = 0;
-
-  async function act(action: RemoteAction) {
-    if (!link || pending) return;
-    const id = newActionId();
-    pending = { id, action };
-    said = "";
-    // Stamped in the PC's time: the helper refuses actions more than a few minutes off its clock.
-    const result = await link.send({ type: "action", id, action, at: Date.now() + skew });
-    if (result !== "sent") {
-      pending = null;
-      said =
-        result === "no-helper"
-          ? "The helper isn't connected. Open Fogroll Helper on your PC."
-          : "Couldn't reach Fogroll. Check your connection and try again.";
-      return;
-    }
-    clearTimeout(timeout);
-    timeout = setTimeout(() => {
-      if (pending?.id === id) {
-        pending = null;
-        said = "No answer from the helper. Check it's running, then try again.";
-      }
-    }, 6000);
-  }
 
   function unpair() {
+    asking.close();
     link?.close();
     link = null;
     store(null);

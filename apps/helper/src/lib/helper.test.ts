@@ -1,19 +1,34 @@
 /**
  * The helper itself, with the Rust side stood in for: scoreboards drawn by the scoreboard
- * package's tests are "seen" by the watcher, and what's saved lands in `rust.files`.
+ * package's tests are "seen" by the watcher, and what's saved lands in `rust.files`. The game
+ * data is the engine tests' made-up one, or none at all, as when offline.
  */
+import { createIndex, DEFAULT_PREFS, serializePrefs } from "@fogroll/engine";
 import {
+  deriveKeys,
+  open,
+  seal,
+  type ActionMessage,
+  type RemoteAction,
+  type StateMessage,
+} from "@fogroll/remote";
+import {
+  characterOf,
   initialState,
   LOG_LIMIT,
   PRESETS,
   record,
   serializeState,
   setRules,
+  type Rules,
 } from "@fogroll/streak";
 import { parseHistory } from "@fogroll/streak/history";
+import { stats } from "@fogroll/streak/stats";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeSnapshot } from "../../../../packages/engine/test/fixture.ts";
 import { board, FOUR, ICONS } from "../../../../packages/scoreboard/test/boards.ts";
-import type { SeenScoreboard, WatchStatus } from "./bridge.ts";
+import type { EarlyPress, HotkeyAction, SeenScoreboard, WatchStatus } from "./bridge.ts";
+import type { GameData } from "./data.ts";
 
 type Picture = ReturnType<typeof board>;
 
@@ -22,6 +37,11 @@ const rust = vi.hoisted(() => ({
   /** A file that can't be read, though it's there. */
   locked: null as string | null,
   picture: null as { data: ArrayLike<number> } | null,
+  /** The hotkeys pressed while the helper starts. */
+  early: [] as unknown[],
+  /** The saved game data; null when offline with none saved. */
+  data: null as unknown,
+  hotkey: (_: string) => {},
   seen: (_: unknown) => {},
   watch: (_: unknown) => {},
 }));
@@ -44,7 +64,11 @@ vi.mock("./bridge.ts", () => {
     pauseHotkeys: nothing,
     resumeHotkeys: async () => [],
     onGame: listen,
-    onHotkey: listen,
+    onHotkey: async (handler: (action: string) => void) => {
+      rust.hotkey = handler;
+      return () => {};
+    },
+    earlyPresses: async () => rust.early.splice(0),
     onScoreboard: async (handler: (seen: unknown) => void) => {
       rust.seen = handler;
       return () => {};
@@ -63,18 +87,31 @@ vi.mock("./bridge.ts", () => {
 });
 vi.mock("./data.ts", async (original) => ({
   ...(await original<typeof import("./data.ts")>()),
-  loadCachedData: async () => null,
+  loadCachedData: async () => rust.data,
   loadGameData: async () => {
-    throw new Error("offline");
+    if (!rust.data) throw new Error("offline");
+    return rust.data;
   },
 }));
 
 const { Helper } = await import("./helper.svelte.ts");
 
 const COMMUNITY = PRESETS.find((p) => p.id === "community")!.rules;
+/** "You escape, or two of the team do." */
+const EITHER: Rules = {
+  ...COMMUNITY,
+  survivor: { need: "either", minEscapes: 2, hatchCounts: true },
+};
 const MINUTE = 60_000;
 /** A second match's icons: the same ones, as three died and one escaped. */
 const NEXT = [ICONS[1]!, ICONS[2]!, ICONS[0]!, ICONS[1]!];
+/** Three killers that can be rolled (k0, k1 and k2), six survivors and their perks. */
+const DATA: GameData = {
+  meta: { snapshotFile: "data/snapshot.0.json", gameVersion: "1.0.0", generatedAt: "" },
+  index: createIndex(makeSnapshot()),
+  icons: { perks: {}, characters: {}, items: {}, addons: {}, offerings: {}, powers: {} },
+  source: "cache",
+};
 
 async function started() {
   const helper = new Helper();
@@ -84,6 +121,10 @@ async function started() {
   helper.setWatch({ on: true });
   return helper;
 }
+
+/** Lets a match's worth of time go by, so the next result isn't a second press. */
+const nextMatch = () => vi.advanceTimersByTimeAsync(10 * MINUTE);
+const press = (action: HotkeyAction) => rust.hotkey(action);
 
 let id = 0;
 async function see(picture: Picture) {
@@ -114,6 +155,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 22, 20, 0) });
   rust.files = {};
   rust.locked = null;
+  rust.early = [];
+  rust.data = null;
   vi.stubGlobal(
     "ImageData",
     class {
@@ -124,9 +167,11 @@ beforeEach(() => {
       ) {}
     },
   );
-  vi.stubGlobal("createImageBitmap", async () => ({ close() {} }));
   vi.stubGlobal("document", {
-    createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => "" }),
+    createElement: () => ({
+      getContext: () => ({ drawImage() {}, putImageData() {} }),
+      toDataURL: () => "",
+    }),
   });
 });
 afterEach(() => {
@@ -148,8 +193,26 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     expect(saved.samples.map((s) => s.fate)).toEqual(["escaped", "died", "died"]);
 
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
+    const key = { action: "count-3", keys: "control+alt+Digit3", typing: false } as const;
+    helper.hotkeys = [{ ...key, registered: true }];
     await see(anotherMatch(board(NEXT)));
     expect(helper.offer).toMatchObject({ kind: "enter", label: "3 kills", likely: false });
+    // The key the overlay names does enter it.
+    expect(helper.notice?.text).toBe("Scoreboard: 3 kills? Ctrl+Alt+3 enters it");
+    press("count-3");
+    expect(helper.summary).toMatchObject({ current: 2, wins: 2 });
+    expect(helper.offer).toBeNull();
+  });
+
+  it("names no hotkey on the overlay that another program holds", async () => {
+    const helper = await started();
+    await see(board(FOUR));
+    await helper.answerFates([0], false);
+    await vi.advanceTimersByTimeAsync(20 * MINUTE);
+    const key = { action: "count-3", keys: "control+alt+Digit3", typing: false } as const;
+    helper.hotkeys = [{ ...key, registered: false }];
+    await see(anotherMatch(board(NEXT)));
+    expect(helper.notice?.text).toBe("Scoreboard: 3 kills? Enter it in the helper");
   });
 
   it("only learns when the match was entered already", async () => {
@@ -263,6 +326,380 @@ describe("going back to a daily copy", () => {
     helper.undoFix();
     expect(helper.summary.current).toBe(1);
     expect(helper.fixedFrom).toBeNull();
+  });
+});
+
+describe("a second result right after the first", () => {
+  it("is counted once, and that's said", async () => {
+    const helper = await started();
+    press("win");
+    expect(helper.announcement).toBe("Win recorded. Streak 1.");
+    await vi.advanceTimersByTimeAsync(700);
+    press("win");
+    press("win");
+    expect(helper.summary).toMatchObject({ current: 1, wins: 1 });
+    expect(helper.announcement).toBe("Win recorded. Streak 1. Pressed twice, counted once.");
+    // The overlay says it too.
+    expect(helper.notice?.text).toBe(helper.announcement);
+    await vi.advanceTimersByTimeAsync(800);
+    press("win");
+    expect(helper.summary).toMatchObject({ current: 2, wins: 2 });
+  });
+
+  it("isn't counted when it's another one, and says how to change the first", async () => {
+    const helper = await started();
+    press("win");
+    press("loss");
+    expect(helper.summary).toMatchObject({ wins: 1, losses: 0 });
+    expect(helper.announcement).toMatch(/^Not counted.+undo it first\.$/);
+    helper.voidMatch();
+    expect(helper.summary.voids).toBe(0);
+    expect(helper.announcement).toMatch(/^Not counted/);
+    // Undone, the right one goes straight in.
+    press("undo");
+    press("loss");
+    expect(helper.summary).toMatchObject({ wins: 0, losses: 1 });
+  });
+});
+
+describe("hotkeys pressed while the helper starts", () => {
+  const early = (...presses: [HotkeyAction, number][]) => {
+    rust.early = presses.map(([action, ago]): EarlyPress => ({ action, ago }));
+  };
+
+  it("are counted once it has started, each at the time it was pressed", async () => {
+    rust.files["streak.json"] = serializeState(setRules(initialState(), COMMUNITY, 0));
+    early(["win", 4000], ["win", 3700], ["loss", 1000]);
+    const helper = new Helper();
+    await helper.start();
+    const now = Date.now();
+    expect(helper.streak.log.map((e) => [e.kind === "match" && e.result, e.at])).toEqual([
+      ["win", now - 4000],
+      ["loss", now - 1000],
+    ]);
+    // One pressed right after the start is still too soon after the last of those.
+    press("loss");
+    expect(helper.summary.losses).toBe(1);
+    await vi.advanceTimersByTimeAsync(600);
+    press("loss");
+    expect(helper.summary.losses).toBe(2);
+  });
+
+  it("wait for the loadout, whose side says what a count means", async () => {
+    rust.data = DATA;
+    const ruled = setRules(initialState(), COMMUNITY, 0);
+    rust.files["streak.json"] = serializeState({ ...ruled, loadout: "c=k1&p=kg0.kg1.kg2.kg3" });
+    early(["count-3", 900]);
+    const helper = new Helper();
+    await helper.start();
+    expect(helper.recent[0]).toMatchObject({
+      result: "win",
+      details: { side: "killer", kills: 3 },
+    });
+    expect(helper.notice?.text).toBe("Win recorded. Streak 1.");
+  });
+
+  it("say to choose a side when there's no telling which was played", async () => {
+    rust.files["streak.json"] = serializeState(setRules(initialState(), COMMUNITY, 0));
+    early(["count-3", 900]);
+    const helper = new Helper();
+    await helper.start();
+    expect(helper.streak.log).toEqual([]);
+    expect(helper.notice?.text).toMatch(/^Choose Survivor or Killer first/);
+  });
+});
+
+describe("what's said when a loadout is asked for", () => {
+  it("is why there isn't one, without the game data", async () => {
+    const helper = await started();
+    press("reroll");
+    expect(helper.announcement).toBe(
+      "The game data isn't loaded yet, so there's nothing to roll from.",
+    );
+    expect(helper.notice?.text).toBe(helper.announcement);
+  });
+
+  it("is why there isn't one, when nothing can be rolled", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    helper.setPrefs({ ...helper.prefs, banned: ["k0", "k1", "k2"] });
+    press("reroll");
+    expect(helper.announcement).toMatch(/^No killer can be rolled\./);
+  });
+
+  it("is nothing when nobody asked and it can't be done, as when looking for new data", async () => {
+    rust.data = DATA;
+    const { killer, survivor } = DATA.index.characters;
+    const banned = [...killer, ...survivor].map((c) => c.id);
+    const prefs = serializePrefs({ ...DEFAULT_PREFS, banned });
+    rust.files["settings.json"] = JSON.stringify({ version: 1, prefs });
+    const helper = new Helper();
+    await helper.start();
+    expect(helper.shown).toBeNull();
+    expect(helper.problem).toMatch(/can be rolled\./);
+    expect(helper.announcement).toBe("");
+    await helper.reloadData();
+    expect(helper.announcement).toBe("");
+  });
+
+  it("is what one part came to, when only that is rolled again", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    press("reroll");
+    const perk = () => helper.shown!.perks[0]!.name;
+    const before = perk();
+    helper.rerollSlot(0);
+    expect(perk()).not.toBe(before);
+    expect(helper.announcement).toBe(`Rolled ${perk()} instead of ${before}.`);
+
+    const offering = () => helper.shown!.extras.find((e) => e.slot === "offering")!;
+    const { id, name } = offering();
+    helper.dropFrom("offering", id!, name, "ban");
+    expect(helper.announcement).toBe(`Rolled ${offering().name} instead of ${name}.`);
+  });
+
+  it("is that nothing else fits, when a part comes back the same", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    helper.setPrefs({ ...helper.prefs, banned: ["k1", "k2"] });
+    press("reroll");
+    helper.rerollSlot("character");
+    expect(helper.announcement).toBe(
+      "Nothing else can be rolled there, so it's still Character k0.",
+    );
+  });
+
+  it("is the result first, then the next loadout, when a result rolls one", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    helper.setMode("randomizer");
+    press("count-1");
+    expect(helper.announcement).toMatch(/^Loss recorded\. Streak 0\. New loadout: Character k\d/);
+  });
+});
+
+describe("a survivor rule of you or the team", () => {
+  it("counts you as dead in the escape rate when you enter how many escaped", async () => {
+    const helper = await started();
+    helper.setRules(EITHER);
+    helper.setRole("survivor");
+    for (const action of ["win", "count-2", "count-0", "count-4"] as const) {
+      press(action);
+      await nextMatch();
+    }
+    const results = helper.recent.map((m) => [m.result, m.details.escaped]).reverse();
+    expect(results).toEqual([
+      ["win", true],
+      ["win", false],
+      ["loss", false],
+      ["win", true],
+    ]);
+    expect(stats(helper.streak).survivor.escaped).toBe(0.5);
+  });
+
+  it("doesn't say whether you escaped when the count is from a scoreboard", async () => {
+    const helper = await started();
+    helper.setRules(EITHER);
+    helper.setRole("survivor");
+    await see(board(FOUR));
+    // Two rows ticked: enough of the team for a win, whichever survivor was you.
+    await helper.answerFates([1, 2], false);
+    expect(helper.recent[0]).toMatchObject({ result: "win", details: { escapes: 2 } });
+    expect(helper.recent[0]!.details.escaped).toBeUndefined();
+    // Nobody got out, or everybody did: that includes you.
+    for (const count of [0, 4]) {
+      await nextMatch();
+      helper.enter({ count, read: true });
+      expect(helper.recent[0]!.details).toMatchObject({ escapes: count, escaped: count === 4 });
+    }
+  });
+});
+
+describe("a paired phone", () => {
+  /** The relay, as the helper sees it: what it was sent, and the stream it listens to. */
+  async function paired() {
+    const sent: string[] = [];
+    let stream!: { onopen(): void; onmessage(event: { data: string }): void };
+    const heard = new Map<string, (event: { data: string }) => void>();
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        onopen() {}
+        onmessage() {}
+        constructor() {
+          stream = this;
+        }
+        addEventListener(type: string, handler: (event: { data: string }) => void) {
+          heard.set(type, handler);
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      sent.push(String(init.body));
+      return new Response(null, { status: 202 });
+    });
+    const helper = await started();
+    await helper.phone.turnOn();
+    const { key } = await deriveKeys(helper.phoneSettings.secret!);
+    stream.onopen();
+    heard.get("peers")!({ data: '{"helper":true,"phones":1}' });
+    /** What the phone is sent next. */
+    const next = async (count = sent.length) => {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(count));
+      return (await open(key, "to-phones", sent.at(-1)!)) as StateMessage;
+    };
+    await next(0);
+    const ask = async (id: string, action: RemoteAction) => {
+      const before = sent.length;
+      const message = { type: "action", id, action, at: Date.now() } satisfies ActionMessage;
+      stream.onmessage({ data: await seal(key, "to-helper", message) });
+      return next(before);
+    };
+    return { helper, ask };
+  }
+
+  it("is answered again when it asks again, and its request is done once", async () => {
+    const { helper, ask } = await paired();
+    const first = await ask("a", "win");
+    expect(first.reply).toEqual({ id: "a", text: "Win recorded. Streak 1." });
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    // Its answer got lost, so it asks once more: the same answer, and no second win.
+    const again = await ask("a", "win");
+    expect(again.reply).toEqual(first.reply);
+    expect(helper.summary.wins).toBe(1);
+    expect((await ask("b", "win")).reply!.text).toBe("Win recorded. Streak 2.");
+    // Without anything to roll from, that's said, not "Done.".
+    expect((await ask("c", "reroll")).reply!.text).toMatch(/^The game data isn't loaded yet/);
+    helper.phone.close();
+  });
+
+  it("is sent what it shows, not the overlay's notice or look", async () => {
+    const { helper, ask } = await paired();
+    press("win");
+    expect(helper.view.notice).not.toBeNull();
+    const { view } = await ask("a", "hook");
+    expect(Object.keys(view).sort()).toEqual([
+      "best",
+      "challenge",
+      "character",
+      "current",
+      "hooks",
+      "ironman",
+      "last",
+      "lives",
+      "mode",
+      "perks",
+      "recent",
+      "rule",
+    ]);
+    helper.phone.close();
+  });
+});
+
+describe("Ironman", () => {
+  async function ironman() {
+    rust.data = DATA;
+    const helper = await started();
+    helper.setMode("ironman");
+    return helper;
+  }
+  const playing = (helper: InstanceType<typeof Helper>) => helper.shown!.character.id;
+
+  it("says it's complete, and how to start again", async () => {
+    const helper = await ironman();
+    const met = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      met.add(playing(helper));
+      press("count-4");
+      await nextMatch();
+    }
+    expect([...met].sort()).toEqual(["k0", "k1", "k2"]);
+    expect(helper.ironman).toEqual({ beaten: 3, total: 3, complete: true });
+    expect(helper.announcement).toBe(
+      "Win recorded. Streak 3. Ironman complete: you won with every killer.",
+    );
+    press("reroll");
+    expect(helper.announcement).toBe(
+      "Ironman is complete: you won with every killer. End the streak to start again.",
+    );
+    helper.endStreak();
+    expect(helper.announcement).toMatch(/^Streak ended\. New loadout: Character k\d/);
+    expect(helper.ironman!.beaten).toBe(0);
+  });
+
+  it("leaves out the killers you banned, and ones skipped for now while there are others", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    helper.setPrefs({ ...helper.prefs, banned: ["k1"] });
+    helper.setMode("ironman");
+    expect(helper.ironman!.total).toBe(2);
+    expect(helper.ironmanOf).toBe("every killer you haven't banned");
+    for (let i = 0; i < 20; i++) {
+      press("reroll");
+      expect(["k0", "k2"]).toContain(playing(helper));
+    }
+    helper.setPrefs({ ...helper.prefs, banned: [], owned: ["k0", "k1"] });
+    expect(helper.ironmanOf).toBe("every killer you own");
+    helper.setPrefs({ ...helper.prefs, banned: ["k1"] });
+    expect(helper.ironmanOf).toBe("every killer you own and haven't banned");
+    helper.setPrefs({ ...helper.prefs, banned: [], owned: null });
+    helper.avoided = new Set(["k2"]);
+    for (let i = 0; i < 20; i++) {
+      press("reroll");
+      expect(["k0", "k1"]).toContain(playing(helper));
+    }
+  });
+
+  it("moves on when the last match is put right to a win, and back when that's undone", async () => {
+    const helper = await ironman();
+    helper.setRules({ ...COMMUNITY, lives: 1 });
+    press("count-4");
+    await nextMatch();
+    const second = playing(helper);
+    press("count-0");
+    // A life lost: the same killer again.
+    expect(playing(helper)).toBe(second);
+    helper.fixMatch(helper.recent[0]!.at, "win");
+    expect(playing(helper)).not.toBe(second);
+    expect(helper.announcement).toMatch(
+      /^That match now counts as a win\. Streak 2\. New loadout: Character k\d/,
+    );
+    helper.undoFix();
+    expect(playing(helper)).toBe(second);
+    expect(helper.recent[0]!.result).toBe("loss");
+  });
+
+  it("moves on when an older match put right was won with the killer on show", async () => {
+    const helper = await ironman();
+    helper.setRules({ ...COMMUNITY, lives: 3 });
+    press("count-4");
+    await nextMatch();
+    // A loss with one killer, then a win with the next, then the first one comes round again.
+    const first = playing(helper);
+    press("count-0");
+    const lost = helper.recent[0]!.at;
+    await nextMatch();
+    while (playing(helper) === first) press("reroll");
+    press("count-4");
+    await nextMatch();
+    expect(playing(helper)).toBe(first);
+    helper.fixMatch(lost, "win");
+    expect(helper.ironman!.complete).toBe(true);
+    expect(helper.announcement).toContain("Ironman complete");
+  });
+
+  it("rolls another when undoing the end of a streak brings back one that beat this killer", async () => {
+    const helper = await ironman();
+    press("count-4");
+    await nextMatch();
+    const beaten = characterOf(helper.recent[0]!.loadout)!;
+    helper.endStreak();
+    while (playing(helper) !== beaten) press("reroll");
+    press("undo");
+    expect(helper.summary.current).toBe(1);
+    expect(playing(helper)).not.toBe(beaten);
+    expect(helper.announcement).toMatch(/^Took back ending the streak\. Streak 1\. New loadout/);
   });
 });
 

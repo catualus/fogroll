@@ -17,7 +17,7 @@
     streamInfo()
       .then((next) => (info = next))
       .catch((error: unknown) => {
-        info = { base: null, problem: String(error), moved: false };
+        info = { base: null, problem: String(error), oldTaken: false };
       });
   });
 
@@ -66,10 +66,11 @@
 
   {#if info?.problem}
     <p class="mt-3 rounded-md border-l-4 border-stain bg-raised px-4 py-3">{info.problem}</p>
-  {:else if info?.moved}
-    <p class="mt-3 rounded-md border-l-4 border-accent bg-raised px-4 py-3">
-      Another program took this PC's port for the stream overlay, so the addresses changed. Paste
-      the new ones into your OBS sources.
+  {:else if info?.oldTaken}
+    <p class="mt-3 max-w-prose rounded-md border-l-4 border-accent bg-raised px-4 py-3">
+      An address you copied before doesn't work right now, as another program has its port. If a
+      source in OBS is blank, paste its address in again from here: these stay the same after a
+      restart.
     </p>
   {/if}
 

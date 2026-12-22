@@ -6,6 +6,9 @@
 
   let { helper }: { helper: Helper } = $props();
 
+  const ironmanCount = $derived(
+    helper.killers.length > 0 ? `, ${helper.killers.length} in all` : "",
+  );
   const MODES: { value: Mode; label: string; hint: string }[] = $derived([
     { value: "classic", label: "Classic", hint: "One character and build until you roll again." },
     {
@@ -16,9 +19,7 @@
     {
       value: "ironman",
       label: "Ironman",
-      hint: helper.ownedKillersOnly
-        ? `Win once with each of the ${helper.killers.length} killers you own. Run out of lives and it starts over.`
-        : "Win with every killer once. Run out of lives and it starts over.",
+      hint: `Win once with ${helper.ironmanOf}${ironmanCount}. Run out of lives and it starts over.`,
     },
   ]);
   const labelOf = (mode: Mode) => MODES.find((m) => m.value === mode)!.label;

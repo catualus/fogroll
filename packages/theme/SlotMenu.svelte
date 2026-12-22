@@ -11,8 +11,8 @@
 
 <script lang="ts">
   /**
-   * The menu a rolled slot opens on right-click (or the keyboard's menu key): re-roll it, keep it,
-   * avoid it for now, or ban it. Shared by the website and the desktop helper; one at a time.
+   * The menu a rolled slot opens on right-click, and in the desktop helper on a click or Enter
+   * too: re-roll it, keep it, avoid it for now, or ban it. One at a time.
    */
   import { tick } from "svelte";
 

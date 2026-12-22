@@ -4,9 +4,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// Given by the Run key, so a start with Windows waits in the tray instead of opening.
 pub const HIDDEN_ARG: &str = "--hidden";
@@ -143,9 +144,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
             // The same as the hotkey, so the window says what it rolled.
-            "reroll" => {
-                let _ = app.emit_to("main", "hotkey", "reroll");
-            }
+            "reroll" => crate::presses::press(app, "reroll"),
             "quit" => quit(app),
             _ => {}
         })
@@ -174,23 +173,42 @@ pub fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
-/// Counts moves, so only the last of a drag saves.
-static MOVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// When the window last moved or changed size, while a thread waits for it to stop.
+static MOVED: Mutex<Option<Instant>> = Mutex::new(None);
+/// How long the window has to be still before its place is saved.
+const STILL: Duration = Duration::from_secs(1);
 
 /// Notes where the window is, and saves it a second after it stops moving or changing size:
 /// an update installs by ending the helper at once, and Windows can end it at sign-out, so
 /// waiting for Quit to save could lose the place.
 pub fn moved(window: &WebviewWindow) {
-    use std::sync::atomic::Ordering;
     remember(window);
-    let this = MOVES.fetch_add(1, Ordering::Relaxed) + 1;
+    // A drag is hundreds of moves: the first starts the wait, the others only make it longer.
+    if MOVED.lock().unwrap().replace(Instant::now()).is_some() {
+        return;
+    }
     let app = window.app_handle().clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        if MOVES.load(Ordering::Relaxed) == this {
-            save(&app);
+        loop {
+            // On its own line, so the lock is let go before the sleep: the next move takes it on
+            // the window's own thread.
+            let left = still_to_wait(&mut MOVED.lock().unwrap(), Instant::now());
+            let Some(left) = left else { break };
+            std::thread::sleep(left);
         }
+        save(&app);
     });
+}
+
+/// How much longer to wait for a window that last moved at `moved`; None, clearing it, once it
+/// has been still for long enough.
+fn still_to_wait(moved: &mut Option<Instant>, now: Instant) -> Option<Duration> {
+    let left = moved.map(|at| STILL.saturating_sub(now.saturating_duration_since(at)));
+    let left = left.filter(|left| !left.is_zero());
+    if left.is_none() {
+        *moved = None;
+    }
+    left
 }
 
 /// Notes where the window is, unless it's minimised or hidden (where its place means nothing).
@@ -350,6 +368,22 @@ mod tests {
         assert!(!on_a_screen(&at(-1200, 0), &SCREENS));
         assert!(!on_a_screen(&at(i32::MAX, i32::MAX), &SCREENS));
         assert!(!on_a_screen(&at(100, 100), &[]));
+    }
+
+    #[test]
+    fn waits_for_a_drag_to_end_before_saving() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let mut moved = Some(start);
+        assert_eq!(still_to_wait(&mut moved, after(0)), Some(STILL));
+        // Moved again while waiting: the wait counts from there.
+        moved = Some(after(900));
+        assert_eq!(still_to_wait(&mut moved, after(1000)), Some(Duration::from_millis(900)));
+        assert!(moved.is_some());
+        assert_eq!(still_to_wait(&mut moved, after(1900)), None);
+        // Cleared, so the next move starts a wait of its own.
+        assert!(moved.is_none());
+        assert_eq!(still_to_wait(&mut moved, after(2000)), None);
     }
 
     #[test]

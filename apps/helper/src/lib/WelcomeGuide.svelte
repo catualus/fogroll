@@ -27,7 +27,7 @@
       <button type="button" class={link} onclick={() => ongo("streak")}>Pick win rules</button>
     </li>
     <li>
-      Play the loadout below. Right-click anything in it to roll that part again, skip it or ban it.
+      Play the loadout below. Click anything in it to roll that part again, skip it or ban it.
     </li>
     <li>
       After each match, enter the result here{#if win && loss}, or in game with

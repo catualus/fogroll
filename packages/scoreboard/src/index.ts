@@ -1,12 +1,14 @@
 export {
   boardMark,
   fateBox,
+  fateStrip,
   gameArea,
   isEndScoreboard,
   KEEP,
   likeness,
   nameFate,
   readFates,
+  rereadFates,
   sameBoard,
   type FateRow,
 } from "./board.ts";

@@ -120,8 +120,11 @@ export function offerFor(
   return count ? { kind: "enter", likely, ...count } : { kind: "yours" };
 }
 
-/** What's said of an offer (after the fates read), and the overlay's few words for it. */
-export function offerWords(offer: Offer): { said: string; notice: string } {
+/**
+ * What's said of an offer (after the fates read), and the overlay's few words for it. `keys`: the
+ * hotkey that enters the count on offer ("Ctrl+Alt+3"), when there's one.
+ */
+export function offerWords(offer: Offer, keys?: string | null): { said: string; notice: string } {
   switch (offer.kind) {
     case "enter":
       return offer.likely
@@ -131,7 +134,7 @@ export function offerWords(offer: Offer): { said: string; notice: string } {
           }
         : {
             said: `That's ${offer.label}: enter it on the Run page.`,
-            notice: `Scoreboard: ${offer.label}? Enter it in the helper`,
+            notice: `Scoreboard: ${offer.label}? ${keys ? `${keys} enters it` : "Enter it in the helper"}`,
           };
     case "unnamed":
       return offer.likely

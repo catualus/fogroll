@@ -14,12 +14,11 @@
 
   const MODE_NAME = { classic: "Classic", randomizer: "Randomizer", ironman: "Ironman" } as const;
   // Ironman's run ends when the lives run out, which with no lives is the first loss.
-  const MODE_HINT = {
+  const MODE_HINT = $derived({
     classic: "One character and build until you roll again.",
     randomizer: "A new character and build after every result.",
-    ironman: "Win with every killer once. Run out of lives and it starts over.",
-  } as const;
-  const IRONMAN_OWNED = "Win with every killer you own once. Run out of lives and it starts over.";
+    ironman: `Win once with ${helper.ironmanOf}. Run out of lives and it starts over.`,
+  });
   const ROLES: { value: RoleChoice; label: string }[] = [
     { value: "any", label: "Either" },
     { value: "survivor", label: "Survivor" },
@@ -32,9 +31,7 @@
   <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div>
       <h1 class="font-display text-4xl leading-none font-bold">{MODE_NAME[helper.streak.mode]}</h1>
-      <p class="mt-1.5 text-quiet">
-        {ironman && helper.ownedKillersOnly ? IRONMAN_OWNED : MODE_HINT[helper.streak.mode]}
-      </p>
+      <p class="mt-1.5 text-quiet">{MODE_HINT[helper.streak.mode]}</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <fieldset

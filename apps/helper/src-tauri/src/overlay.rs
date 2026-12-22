@@ -6,7 +6,8 @@
 
 use crate::game::GameStatus;
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 pub const LABEL: &str = "overlay";
 
@@ -55,59 +56,105 @@ impl Default for Placement {
     }
 }
 
-/// Sizes the overlay and puts it in a corner of the screen the game is on, or of the main
-/// screen if that's unknown or gone. Over a fullscreen game (borderless or exclusive) that's the
-/// whole screen, as the game covers the taskbar; otherwise the screen less the taskbar.
-pub fn place(app: &AppHandle, placement: Placement, game: &GameStatus) -> Result<(), String> {
-    let Placement { corner, scale } = placement;
-    let screen = game.screen;
-    let overlay = window(app)?;
-    let on_game_screen = screen.and_then(|(x, y)| {
-        overlay
-            .available_monitors()
-            .ok()?
-            .into_iter()
-            .find(|m| m.position().x == x && m.position().y == y)
-    });
-    let covers_taskbar = on_game_screen.is_some() && game.fullscreen_mode != Some(2);
-    let monitor = match on_game_screen {
-        Some(monitor) => monitor,
-        None => overlay
-            .primary_monitor()
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "No screen found.".to_string())?,
-    };
-    let dpi = monitor.scale_factor();
-    let scale = scale.clamp(0.75, 1.5);
-    let area = if covers_taskbar {
-        tauri::PhysicalRect { position: *monitor.position(), size: *monitor.size() }
-    } else {
-        *monitor.work_area()
-    };
-    let (w, h) = (WIDTH * scale * dpi, HEIGHT * scale * dpi);
-    let margin = MARGIN * dpi;
-    // Screens can have different scaling, and Windows rescales a window that crosses to one.
-    // So: first onto the target screen, then the size in that screen's pixels, then the corner.
-    overlay
-        .set_position(PhysicalPosition::new(area.position.x, area.position.y))
-        .map_err(|e| e.to_string())?;
-    overlay
-        .set_size(PhysicalSize::new(w.round() as u32, h.round() as u32))
-        .map_err(|e| e.to_string())?;
+/// A rectangle in physical pixels.
+type Rect = (PhysicalPosition<i32>, PhysicalSize<u32>);
 
-    let left = area.position.x as f64 + margin;
-    let top = area.position.y as f64 + margin;
-    let right = area.position.x as f64 + area.size.width as f64 - w - margin;
-    let bottom = area.position.y as f64 + area.size.height as f64 - h - margin;
-    let (x, y) = match corner {
+/// A screen, as far as placing the overlay on it goes.
+#[derive(Clone, Copy, Debug)]
+struct Screen {
+    whole: Rect,
+    /// Without the taskbar.
+    work: Rect,
+    dpi: f64,
+}
+
+impl From<&Monitor> for Screen {
+    fn from(monitor: &Monitor) -> Self {
+        let work = monitor.work_area();
+        Screen {
+            whole: (*monitor.position(), *monitor.size()),
+            work: (work.position, work.size),
+            dpi: monitor.scale_factor(),
+        }
+    }
+}
+
+/// Where the overlay goes and how big it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spot {
+    /// The corner of the screen it goes on, or of that screen less the taskbar.
+    on: PhysicalPosition<i32>,
+    at: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+}
+
+/// A corner of the screen the game is on, or of the main screen if that's unknown or gone. Over a
+/// fullscreen game (borderless or exclusive) that's the whole screen, as the game covers the
+/// taskbar; otherwise the screen less the taskbar.
+fn spot(screens: &[Screen], main: Option<Screen>, placement: Placement, game: &GameStatus) -> Option<Spot> {
+    let of_game = game
+        .screen
+        .and_then(|corner| screens.iter().find(|s| (s.whole.0.x, s.whole.0.y) == corner));
+    let covers_taskbar = of_game.is_some() && game.fullscreen_mode != Some(2);
+    let screen = of_game.copied().or(main)?;
+    let (on, area) = if covers_taskbar { screen.whole } else { screen.work };
+
+    let scale = placement.scale.clamp(0.75, 1.5) * screen.dpi;
+    let (w, h) = (WIDTH * scale, HEIGHT * scale);
+    let margin = MARGIN * screen.dpi;
+    let (left, top) = (on.x as f64 + margin, on.y as f64 + margin);
+    let right = on.x as f64 + area.width as f64 - w - margin;
+    let bottom = on.y as f64 + area.height as f64 - h - margin;
+    let (x, y) = match placement.corner {
         Corner::TopLeft => (left, top),
         Corner::TopRight => (right, top),
         Corner::BottomLeft => (left, bottom),
         Corner::BottomRight => (right, bottom),
     };
-    overlay
-        .set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))
-        .map_err(|e| e.to_string())
+    Some(Spot {
+        on,
+        at: PhysicalPosition::new(x.round() as i32, y.round() as i32),
+        size: PhysicalSize::new(w.round() as u32, h.round() as u32),
+    })
+}
+
+/// Where the overlay was last put, and where its window really was right after.
+static PUT: Mutex<Option<(Spot, Rect)>> = Mutex::new(None);
+
+fn whereabouts(overlay: &WebviewWindow) -> tauri::Result<Rect> {
+    Ok((overlay.outer_position()?, overlay.outer_size()?))
+}
+
+/// Sizes the overlay and puts it where the player wants it (see `spot`). Run on the main thread,
+/// which owns the window, so each step is done before the next.
+pub fn place(app: &AppHandle, placement: Placement, game: &GameStatus) -> Result<(), String> {
+    put(app, placement, game, true).map_err(|e| e.to_string())
+}
+
+/// Puts the overlay back in place if it no longer is: the game went to another screen, or a
+/// screen changed its resolution, scaling or taskbar, or went away (Windows then moves windows
+/// by itself). On the main thread, as `place`.
+pub fn follow(app: &AppHandle, placement: Placement, game: &GameStatus) {
+    let _ = put(app, placement, game, false);
+}
+
+fn put(app: &AppHandle, placement: Placement, game: &GameStatus, always: bool) -> tauri::Result<()> {
+    let overlay = app.get_webview_window(LABEL).ok_or(tauri::Error::WindowNotFound)?;
+    let screens: Vec<Screen> = overlay.available_monitors()?.iter().map(Screen::from).collect();
+    let main = overlay.primary_monitor()?.as_ref().map(Screen::from);
+    // No screen at all for a moment, as when the only one is switched off: it's put once one is back.
+    let Some(spot) = spot(&screens, main, placement, game) else { return Ok(()) };
+    let in_place = *PUT.lock().unwrap() == Some((spot, whereabouts(&overlay)?));
+    if in_place && !always {
+        return Ok(());
+    }
+    // Screens can have different scaling, and Windows rescales a window that crosses to one.
+    // So: first onto the target screen, then the size in that screen's pixels, then the corner.
+    overlay.set_position(spot.on)?;
+    overlay.set_size(spot.size)?;
+    overlay.set_position(spot.at)?;
+    *PUT.lock().unwrap() = Some((spot, whereabouts(&overlay)?));
+    Ok(())
 }
 
 pub fn set_visible(app: &AppHandle, visible: bool) -> Result<(), String> {
@@ -190,5 +237,70 @@ mod win {
                 raise(hwnd);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A screen with a 48-pixel taskbar (at 100% scaling) along the bottom.
+    fn screen(x: i32, y: i32, width: u32, height: u32, dpi: f64) -> Screen {
+        let corner = PhysicalPosition::new(x, y);
+        let work = PhysicalSize::new(width, height - (48.0 * dpi) as u32);
+        Screen { whole: (corner, PhysicalSize::new(width, height)), work: (corner, work), dpi }
+    }
+
+    fn game(screen: Option<(i32, i32)>, fullscreen_mode: Option<u8>) -> GameStatus {
+        GameStatus { running: true, store: Some("steam"), fullscreen_mode, in_front: true, screen }
+    }
+
+    fn at(corner: Corner, scale: f64) -> Placement {
+        Placement { corner, scale }
+    }
+
+    /// The overlay's left, top, right and bottom edges.
+    fn edges(spot: Spot) -> (i32, i32, i32, i32) {
+        let (x, y) = (spot.at.x, spot.at.y);
+        (x, y, x + spot.size.width as i32, y + spot.size.height as i32)
+    }
+
+    #[test]
+    fn follows_a_change_of_resolution_and_scaling() {
+        let playing = game(Some((0, 0)), Some(1));
+        let on = |s: Screen| spot(&[s], Some(s), at(Corner::TopRight, 1.0), &playing).unwrap();
+        assert_eq!(edges(on(screen(0, 0, 2560, 1440, 1.0))), (2176, 24, 2536, 200));
+        // The same corner of a smaller screen, and of a scaled one.
+        assert_eq!(edges(on(screen(0, 0, 1920, 1080, 1.0))), (1536, 24, 1896, 200));
+        assert_eq!(edges(on(screen(0, 0, 3840, 2160, 1.5))), (3264, 36, 3804, 300));
+    }
+
+    #[test]
+    fn keeps_off_the_taskbar_unless_the_game_covers_it() {
+        let s = screen(0, 0, 1920, 1080, 1.0);
+        let bottom = |mode| {
+            let playing = game(Some((0, 0)), mode);
+            edges(spot(&[s], Some(s), at(Corner::BottomLeft, 1.0), &playing).unwrap())
+        };
+        assert_eq!(bottom(Some(1)), (24, 880, 384, 1056));
+        assert_eq!(bottom(None), (24, 880, 384, 1056));
+        assert_eq!(bottom(Some(2)), (24, 832, 384, 1008));
+    }
+
+    #[test]
+    fn goes_on_the_games_screen_or_the_main_one_when_thats_gone() {
+        let (main, left) = (screen(0, 0, 1920, 1080, 1.0), screen(-2560, 100, 2560, 1440, 1.25));
+        let placement = at(Corner::BottomRight, 2.0);
+        let on = |screens: &[Screen], corner| {
+            spot(screens, Some(main), placement, &game(corner, Some(1)))
+        };
+        // The most it's scaled to is 1.5.
+        let there = on(&[main, left], Some((-2560, 100))).unwrap();
+        assert_eq!(there.on, PhysicalPosition::new(-2560, 100));
+        assert_eq!(edges(there), (-705, 1180, -30, 1510));
+        for elsewhere in [on(&[main], Some((-2560, 100))), on(&[main, left], None)] {
+            assert_eq!(edges(elsewhere.unwrap()), (1356, 744, 1896, 1008));
+        }
+        assert_eq!(spot(&[], None, placement, &game(None, None)), None);
     }
 }

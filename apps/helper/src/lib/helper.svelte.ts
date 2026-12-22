@@ -65,6 +65,7 @@ import {
   withHistory,
 } from "@fogroll/streak/history";
 import {
+  earlyPresses,
   gameStatus,
   hotkeyStatus,
   pauseHotkeys,
@@ -108,6 +109,7 @@ import { noteBoard, offerFor, offerWords, type Offer, type SeenMatch } from "./o
 import { Phone } from "./phone.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
 import { iconUrl, loadCachedData, loadGameData, type GameData } from "./data.ts";
+import { formatKeys } from "./keys.ts";
 import { askFor, missedBy, ruleLabel } from "./labels.ts";
 import { parseAchievements, readSteamStats, type SteamAchievements } from "./steam-profile.ts";
 import type { OverlayView } from "./view.ts";
@@ -404,7 +406,9 @@ export class Helper {
   /** Enters the result the scoreboard shows, for the loadout that match was played with. */
   enterImplied() {
     const match = this.#matches[0];
-    if (match && this.implied) this.enter({ count: this.implied.count }, match.loadout);
+    if (match && this.implied) {
+      this.enter({ count: this.implied.count, read: true }, match.loadout);
+    }
   }
 
   /** The result the last scoreboard shows if these survivors (row numbers) escaped, or null. */
@@ -421,7 +425,9 @@ export class Helper {
   async answerFates(escaped: readonly number[], entered: boolean) {
     const match = this.#matches[0];
     const implied = this.impliedBy(escaped);
-    if (match && implied && !entered) this.enter({ count: implied.count }, match.loadout);
+    if (match && implied && !entered) {
+      this.enter({ count: implied.count, read: true }, match.loadout);
+    }
     const said = entered || !implied ? "" : `${this.announcement} `;
     try {
       const learned = await this.fates.learnEscapes(escaped);
@@ -444,10 +450,10 @@ export class Helper {
   #allKillers = $derived(this.data?.index.characters.killer.map((c) => c.id) ?? []);
 
   /**
-   * The killers Ironman goes through: the ones you own (ticked on the website and synced here),
-   * or every killer when you haven't said which you own, or own none the randomizer can roll.
+   * The killers you own (ticked on the website and synced here), or every killer when you haven't
+   * said which you own, or own none the randomizer can roll.
    */
-  killers = $derived.by(() => {
+  #ownedKillers = $derived.by(() => {
     const owned = this.prefs.owned;
     if (owned === null) return this.#allKillers;
     const mine = new Set(owned);
@@ -455,8 +461,16 @@ export class Helper {
     return yours.length > 0 ? yours : this.#allKillers;
   });
 
-  /** Whether Ironman goes through only the killers you own, not all of them. */
-  ownedKillersOnly = $derived(this.killers.length < this.#allKillers.length);
+  /** The killers Ironman goes through: the ones you own, without those you banned. */
+  killers = $derived(this.#ownedKillers.filter((id) => !this.prefs.banned.includes(id)));
+
+  /** Which killers those are, to say after "win with": "every killer you own". */
+  ironmanOf = $derived.by(() => {
+    const owned = this.#ownedKillers.length < this.#allKillers.length;
+    const banned = this.killers.length < this.#ownedKillers.length;
+    if (owned) return `every killer you own${banned ? " and haven't banned" : ""}`;
+    return `every killer${banned ? " you haven't banned" : ""}`;
+  });
 
   ironman = $derived.by(() => {
     if (this.streak.mode !== "ironman") return null;
@@ -620,12 +634,19 @@ export class Helper {
     this.watch = parseWatch(settings);
     // Someone updating with results already entered knows their way around.
     this.welcomed = parseWelcomed(settings) || this.streak.log.length > 0;
-    if (this.phoneSettings.enabled && !this.#stopped) void this.phone.connect();
     if (!this.#stopped) void this.sync.start();
     if (!heard) this.game = game;
     this.hotkeys = hotkeys;
     void this.fates.load().then((note) => this.tell(note));
-    this.#listeners.push(await onHotkey((action) => this.#onHotkey(action)));
+    // Hotkeys are acted on once the loadout is there, as its side says what a count means.
+    let ready = false;
+    const meanwhile: { action: HotkeyAction; at: number }[] = [];
+    this.#listeners.push(
+      await onHotkey((action) => {
+        if (ready) this.#onHotkey(action);
+        else meanwhile.push({ action, at: performance.now() });
+      }),
+    );
     this.#listeners.push(await onScoreboard((seen) => void this.#onSeen(seen)));
     this.#listeners.push(await onWatch((status) => this.#onWatch(status)));
     // Changes only are sent: a window opened again asks how things stand.
@@ -634,7 +655,19 @@ export class Helper {
       () => {},
     );
     if (this.#stopped) this.stop();
-    await this.reloadData();
+    await this.#useSavedData();
+    const live = this.reloadData();
+    // Only the very first start has no saved data; nobody waits long for the site's.
+    if (!this.data) await Promise.race([live, new Promise((done) => setTimeout(done, 3000))]);
+    if (!this.#stopped) {
+      // First what was pressed while starting, then any press since that was asked for.
+      const early = await earlyPresses().catch(() => []);
+      for (const { action, ago } of early) this.#onHotkey(action, ago);
+      for (const { action, at } of meanwhile) this.#onHotkey(action, performance.now() - at);
+      ready = true;
+      if (this.phoneSettings.enabled) void this.phone.connect();
+    }
+    await live;
     if (!this.#stopped) {
       const ticking = setInterval(() => (this.#clock = Date.now()), 60_000);
       this.#listeners.push(() => clearInterval(ticking));
@@ -771,20 +804,33 @@ export class Helper {
    */
   async reloadData() {
     this.dataError = null;
-    if (!this.data) {
-      const cached = await loadCachedData().catch(() => null);
-      if (cached && !this.data) {
-        this.data = cached;
-        if (!this.shown) this.reroll();
-      }
-    }
+    await this.#useSavedData();
     try {
       this.data = await loadGameData(this.data);
-      if (!this.shown) this.reroll();
+      this.#rollFirst();
     } catch (error) {
       // With a saved copy showing, being offline is fine; it's only said without one.
       if (!this.data) this.dataError = error instanceof Error ? error.message : String(error);
     }
+  }
+
+  /** Uses the saved copy of the game data, when there's one and nothing loaded yet. */
+  async #useSavedData() {
+    if (this.data) return;
+    const saved = await loadCachedData().catch(() => null);
+    if (!saved || this.data) return;
+    this.data = saved;
+    this.#rollFirst();
+  }
+
+  /**
+   * Rolls when nothing is on show. Nobody asked for this one, so when it can't be done the page
+   * says why (`problem`), but it isn't announced: this runs again with each look for new data.
+   */
+  #rollFirst() {
+    if (this.shown) return;
+    const said = this.#rollNext();
+    if (this.shown) this.announcement = said;
   }
 
   #lookUp(code: string | null): ShownLoadout | null {
@@ -1064,8 +1110,25 @@ export class Helper {
       this.problem = describeRollError(result.error);
       return;
     }
+    const before = this.#nameIn(slot);
     this.#show(result.loadout);
     this.lastDrop = null;
+    const now = this.#nameIn(slot);
+    this.announcement =
+      now === before
+        ? `Nothing else can be rolled there, so it's still ${now}.`
+        : `Rolled ${now} instead of ${before}.`;
+  }
+
+  /** The name of what's in one slot of the loadout on show. */
+  #nameIn(slot: Slot): string {
+    const shown = this.shown;
+    if (slot === "character") return shown?.character.name ?? "nobody";
+    if (typeof slot === "number") {
+      return shown?.perks[shown.perkSlots.indexOf(slot)]?.name ?? "no perk";
+    }
+    const extra = shown?.extras.find((e) => e.slot === slot);
+    return extra?.id ? extra.name : `no ${slot.startsWith("addon-") ? "add-on" : slot}`;
   }
 
   /**
@@ -1098,32 +1161,53 @@ export class Helper {
     this.setPrefs({ ...this.prefs, noRepeats: on });
   }
 
-  /** Ironman: a killer not yet won with in this streak, other than the current one if possible. */
+  /**
+   * Ironman: a killer not yet won with in this streak; while there's a choice, not the one on
+   * show, nor one skipped for now.
+   */
   #rollIronman(): boolean {
     const left = ironmanLeft(this.streak, this.killers);
-    if (left.length === 0) return false;
+    if (left.length === 0) {
+      this.problem = describeRollError({ code: "no-characters", role: "killer" });
+      return false;
+    }
     const current = this.shown?.character.id;
-    const pool = left.length > 1 ? left.filter((id) => id !== current) : left;
+    const others = left.length > 1 ? left.filter((id) => id !== current) : left;
+    const wanted = others.filter((id) => !this.avoided.has(id));
+    const pool = wanted.length > 0 ? wanted : others;
     return this.#roll("killer", { characterId: pool[newSeed() % pool.length] });
   }
 
-  /** Rolls a new character and build (in Ironman, the next killer). */
+  /** Rolls a new character and build (in Ironman, the next killer), and says what came of it. */
   reroll() {
-    this.lastDrop = null;
-    const rolled =
-      this.streak.mode === "ironman" ? this.#rollIronman() : this.#roll(this.streak.role);
-    const shown = this.shown;
-    if (rolled && shown) {
-      const perks = shown.perks.length > 0 ? shown.perks.map((p) => p.name).join(", ") : "no perks";
-      const challenge = shown.sayChallenge ? ` ${shown.challenge}.` : "";
-      this.announcement = `New loadout: ${shown.character.name}, with ${perks}.${challenge}`;
-    }
+    this.announcement = this.#rollNext();
   }
 
-  /** Records a match from what was entered, played with `loadout` (the one on show). */
+  /** As reroll, but hands back what to say: the new loadout, or why there isn't one. */
+  #rollNext(): string {
+    this.lastDrop = null;
+    if (!this.data) return "The game data isn't loaded yet, so there's nothing to roll from.";
+    const ironman = this.ironman;
+    if (ironman?.complete) {
+      return `Ironman is complete: you won with ${this.ironmanOf}. End the streak to start again.`;
+    }
+    const rolled = ironman ? this.#rollIronman() : this.#roll(this.streak.role);
+    const shown = this.shown;
+    if (!rolled || !shown) return this.problem ?? "Couldn't roll a loadout.";
+    const perks = shown.perks.length > 0 ? shown.perks.map((p) => p.name).join(", ") : "no perks";
+    const challenge = shown.sayChallenge ? ` ${shown.challenge}.` : "";
+    return `New loadout: ${shown.character.name}, with ${perks}.${challenge}`;
+  }
+
+  /**
+   * Records a match from what was entered, played with `loadout` (the one on show). `read`: the
+   * count is from a scoreboard, which doesn't say which survivor is you. `ago`: how long ago it
+   * was entered (ms), for a hotkey pressed while the helper was starting.
+   */
   enter(
-    input: { outcome: "win" | "loss" } | { count: number },
+    input: { outcome: "win" | "loss" } | { count: number; read?: boolean },
     loadout: string | null = this.streak.loadout,
+    ago = 0,
   ) {
     const side = this.side;
     const ask = this.ask;
@@ -1140,38 +1224,55 @@ export class Helper {
       // Kept when the rules need it or some were counted, so a count of 0 isn't noise.
       if (this.hooksNeeded || this.hooks > 0) details.hooks = this.hooks;
     } else if (ask === "escapes" || ask === "either") {
-      details = { side, escapes: input.count };
+      const { count, read } = input;
+      details = { side, escapes: count };
+      // Under "you or the team" a count is entered "if you died", which the escape rate needs to
+      // know. A scoreboard says so only when nobody escaped; when all four did, you did too.
+      if (ask === "either" && (!read || count === 0 || count === 4)) details.escaped = count === 4;
     } else {
       this.announcement =
         ask === "escape"
           ? "Your survivor rule only asks whether you escaped: press Win or Loss."
-          : "Pick win rules first to enter kills or escapes; until then, press Win or Loss.";
+          : this.streak.rules
+            ? "Choose Survivor or Killer first to enter kills or escapes; until then, press Win or Loss."
+            : "Pick win rules first to enter kills or escapes; until then, press Win or Loss.";
       return;
     }
-    if (this.#tooSoon()) return;
-    const next = record({ ...this.streak, loadout }, details, Date.now());
+    if (this.#tooSoon("outcome" in input ? input.outcome : `count-${input.count}`, ago)) return;
+    const next = record({ ...this.streak, loadout }, details, Date.now() - ago);
     if (!next) return;
     this.#afterResult({ ...next, loadout: this.streak.loadout });
   }
 
-  /** When the last result was entered; cleared by Undo, so a quick correction still goes in. */
-  #enteredAt = -Infinity;
+  /**
+   * The last result entered: when, which, and what was said of it. Cleared by Undo, so a quick
+   * correction still goes in.
+   */
+  #entered: { at: number; what: string; said: string } | null = null;
 
   /**
-   * True for a second result within a moment of the first: a double click, or a hotkey held or
-   * pressed twice. No two matches end that close together. Not by the PC's clock: set back, that
-   * would turn every result away until it caught up.
+   * True for a second result within a moment of the first: a double click, or a hotkey pressed
+   * twice. No two matches end that close together, so the first one stands, and that's said: a
+   * result left out without a word looks like one that was counted. Not by the PC's clock: set
+   * back, that would turn every result away until it caught up.
    */
-  #tooSoon(): boolean {
-    const now = performance.now();
-    if (now - this.#enteredAt < 1500) return true;
-    this.#enteredAt = now;
+  #tooSoon(what: string, ago: number): boolean {
+    const at = performance.now() - ago;
+    const last = this.#entered;
+    if (last && at - last.at < 1500) {
+      this.announcement =
+        last.what === what
+          ? `${last.said} Pressed twice, counted once.`
+          : "Not counted, as it came right after the last result. To change that one, undo it first.";
+      return true;
+    }
+    this.#entered = { at, what, said: "" };
     return false;
   }
 
-  voidMatch() {
-    if (this.#tooSoon()) return;
-    this.#afterResult(voidMatch(this.streak, this.side, Date.now()));
+  voidMatch(ago = 0) {
+    if (this.#tooSoon("void", ago)) return;
+    this.#afterResult(voidMatch(this.streak, this.side, Date.now() - ago));
   }
 
   /** Marks or unmarks the hatch on the last match. */
@@ -1230,17 +1331,26 @@ export class Helper {
    * starts over with any killer. Anything else replays the same killer and build.
    */
   #ironmanNext(entry: MatchEntry) {
-    const played = characterOf(entry.loadout);
-    const current = this.shown?.character.id ?? null;
     if (entry.result === "win" || this.#ended(entry)) {
-      if (this.ironman?.complete) {
-        const which = this.ownedKillersOnly ? "every killer you own" : "every killer";
-        this.announcement += ` Ironman complete: you won with ${which}.`;
-      } else if (current === played || !ironmanLeft(this.streak, this.killers).includes(current!)) {
-        this.reroll();
-      }
+      this.#ironmanOn(characterOf(entry.loadout));
     } else if (entry.loadout && this.streak.loadout !== entry.loadout) {
       this.#setStreak(setLoadout(this.streak, entry.loadout));
+    }
+  }
+
+  /**
+   * Ironman: rolls the next killer when the one on show is already beaten, or is `played`, the one
+   * just finished with. Says so after what's been said, or that every killer is beaten.
+   */
+  #ironmanOn(played: string | null = null) {
+    const current = this.shown?.character.id ?? null;
+    if (this.ironman?.complete) {
+      this.announcement += ` Ironman complete: you won with ${this.ironmanOf}.`;
+    } else if (
+      (played && current === played) ||
+      !ironmanLeft(this.streak, this.killers).includes(current!)
+    ) {
+      this.announcement += ` ${this.#rollNext()}`;
     }
   }
 
@@ -1260,10 +1370,12 @@ export class Helper {
       note += livesLeft < livesBefore ? ` ${livesLeft} of ${lives} lives left.` : " Out of lives.";
     }
     this.announcement = note;
+    if (this.#entered) this.#entered.said = note;
 
     // A void match doesn't count, so it's played again with the same loadout.
     if (entry.result === "void") return;
-    if (this.streak.mode === "randomizer") this.reroll();
+    // What was recorded is said first, then the loadout that comes next.
+    if (this.streak.mode === "randomizer") this.announcement = `${note} ${this.#rollNext()}`;
     if (this.streak.mode === "ironman") this.#ironmanNext(entry);
   }
 
@@ -1280,12 +1392,20 @@ export class Helper {
     if (!next) return;
     const before = this.streak;
     this.#setStreak(next);
-    this.fixedFrom = before;
     this.#lastResult = null;
     this.announcement =
       result === null
         ? `Match removed. Streak ${this.summary.current}.`
         : `That match now counts as a ${RESULT_WORD[result].toLowerCase()}. Streak ${this.summary.current}.`;
+    if (this.streak.mode === "ironman") {
+      // The last match put right moves on as if it had been entered so; an older one only when
+      // the killer on show turns out to be beaten.
+      const last = this.recent[0];
+      if (result !== null && last?.at === at) this.#ironmanNext(last);
+      else this.#ironmanOn();
+    }
+    // After any new loadout, which is a change of its own: taking the fix back undoes both.
+    this.fixedFrom = before;
   }
 
   /** Puts back the streak a daily copy holds; undoFix takes that back too. */
@@ -1314,7 +1434,7 @@ export class Helper {
           : "The last change was the mode or the win rules, made in an older version that didn't keep what they were. It can't be undone.";
       return;
     }
-    this.#enteredAt = -Infinity;
+    this.#entered = null;
     let next = result.state;
     // In modes that roll after each result, taking one back brings back the loadout it was
     // played with.
@@ -1328,8 +1448,6 @@ export class Helper {
       this.hooks = result.undone.details.hooks;
     }
     const { undone } = result;
-    // Back in Ironman, the killer on show may be one already won with, or a survivor.
-    if (undone.kind === "reset" && undone.from?.mode === "ironman") this.setMode("ironman");
     const what =
       undone.kind === "match"
         ? `Took back the ${RESULT_WORD[undone.result].toLowerCase()}.`
@@ -1337,12 +1455,17 @@ export class Helper {
           ? "Took back ending the streak."
           : `Took back the change of ${undone.reason === "mode" ? "mode" : "win rules"}.`;
     this.announcement = `${what} Streak ${this.summary.current}.`;
+    // Back in an Ironman streak, the killer on show may be one already won with, or a survivor.
+    if (undone.kind === "reset" && this.streak.mode === "ironman") {
+      this.#setStreak(setRole(this.streak, "killer"));
+      this.#ironmanOn();
+    }
   }
 
   endStreak() {
     this.#setStreak(reset(this.streak, Date.now()));
     this.announcement = "Streak ended.";
-    if (this.streak.mode === "ironman") this.reroll();
+    if (this.streak.mode === "ironman") this.announcement += ` ${this.#rollNext()}`;
   }
 
   setMode(mode: Mode) {
@@ -1351,7 +1474,8 @@ export class Helper {
       // Ironman is killers only.
       this.#setStreak(setRole(this.streak, "killer"));
       const current = this.shown?.character.id;
-      if (!current || !ironmanLeft(this.streak, this.killers).includes(current)) this.reroll();
+      const left = ironmanLeft(this.streak, this.killers);
+      if (this.data && (!current || !left.includes(current))) this.reroll();
     }
   }
 
@@ -1368,7 +1492,7 @@ export class Helper {
     this.#setStreak(setRole(this.streak, role));
     // A loadout from the other side no longer fits the choice.
     const side = this.shown?.character.role;
-    if (role !== before && role !== "any" && side !== role) this.reroll();
+    if (this.data && role !== before && role !== "any" && side !== role) this.reroll();
   }
 
   updateOverlay(patch: Partial<OverlaySettings>) {
@@ -1453,16 +1577,23 @@ export class Helper {
     if (!this.watching) return;
     try {
       const rgba = new Uint8Array(await watchedPicture(seen.id));
-      const board = await this.fates.readPixels(seenName(), seen.width, seen.height, rgba);
+      const board = this.fates.readPixels(seenName(), seen.width, seen.height, rgba);
       // Nothing left to do for this match: its result is in, or was turned down.
       if (!board?.scoreboard || !this.offer) return;
-      const { said, notice } = offerWords(this.offer);
+      const { said, notice } = offerWords(this.offer, this.#keysFor(this.offer));
       this.announcement = `Scoreboard seen. ${describeFates(board.rows)} ${said}`.trimEnd();
       // Long enough to notice on the scoreboard, and saying what's left to do: it never counts.
       this.#flash(notice, SEEN_NOTICE);
     } catch {
       // Gone before it was asked for (a newer one came, or watching was turned off): nothing to say.
     }
+  }
+
+  /** The hotkey that enters `offer`'s count without leaving the game; null when none does. */
+  #keysFor(offer: Offer): string | null {
+    if (offer.kind !== "enter") return null;
+    const key = this.hotkeys.find((h) => h.action === `count-${offer.count}`);
+    return key?.keys && key.registered ? formatKeys(key.keys) : null;
   }
 
   openScoreboards() {
@@ -1476,23 +1607,22 @@ export class Helper {
     this.#onHotkey(action);
   }
 
-  /** Does what a hotkey asked, and shows what came of it on the overlay. */
-  #onHotkey(action: HotkeyAction) {
+  /** Does what a hotkey asked `ago` ms ago, and shows what came of it on the overlay. */
+  #onHotkey(action: HotkeyAction, ago = 0) {
     if (action === "scoreboard") {
       void this.saveScoreboard().then(() => this.#flash(this.announcement));
       return;
     }
     const said = this.announced;
-    this.#act(action);
+    this.#act(action, ago);
     if (this.announced !== said) this.#flash(this.announcement);
-    else if (this.problem && action === "reroll") this.#flash(this.problem);
   }
 
-  #act(action: HotkeyAction) {
+  #act(action: HotkeyAction, ago: number) {
     switch (action) {
       case "win":
       case "loss":
-        this.enter({ outcome: action });
+        this.enter({ outcome: action }, undefined, ago);
         break;
       case "hatch":
         this.toggleHatch();
@@ -1507,7 +1637,7 @@ export class Helper {
         this.countHook(-1);
         break;
       case "void":
-        this.voidMatch();
+        this.voidMatch(ago);
         break;
       case "undo":
         this.undo();
@@ -1522,7 +1652,7 @@ export class Helper {
         void this.saveScoreboard();
         break;
       default:
-        this.enter({ count: Number(action.slice("count-".length)) });
+        this.enter({ count: Number(action.slice("count-".length)) }, undefined, ago);
     }
   }
 }

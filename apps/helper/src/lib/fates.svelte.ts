@@ -6,11 +6,13 @@
  */
 import {
   boardMark,
+  fateStrip,
   gameArea,
   KEEP,
   nameFate,
   readFate,
   readFates,
+  rereadFates,
   withoutRivals,
   type Box,
   type Fate,
@@ -56,10 +58,8 @@ export class Fates {
   problem = $state<string | null>(null);
   /** True while a picture is being opened and read. */
   reading = $state(false);
-  #image: Rgba | null = null;
-  #bitmap: ImageBitmap | null = null;
-  /** Where the game is in #image, which is only the left of the picture (see read). */
-  #area: Box | null = null;
+  /** What's kept of the last picture: the strip its rows' boxes are in, to name and read again. */
+  #icons: Rgba | null = null;
 
   /** True once fates.json is read: before that, saving would write over the icons in it. */
   #loaded = false;
@@ -107,85 +107,72 @@ export class Fates {
     this.problem = null;
     this.reading = true;
     let full: ImageBitmap | null = null;
-    let part: ImageBitmap | null = null;
     try {
       const file = name ?? (await latestScoreboard());
       if (!current()) return this.board;
       if (!file) return (this.board = null);
       const bytes = await scoreboardPicture(file);
       full = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      if (!current()) return this.board;
       // Where the game is: inside black bars on a screen of another shape (a 21:9 monitor).
       const area = gameAreaOf(full);
-      // Only the left of the game holds the title, the fates and the scores: keeping just that
+      // Only the left of the game holds the title, the fates and the scores: reading just that
       // (at full height, which the layout scales by) saves work and memory beside the game.
       const width = Math.min(full.width - area.x, Math.ceil(area.h * KEEP));
-      part = await createImageBitmap(full, area.x, 0, width, full.height);
-      full.close();
-      full = null;
-      this.#area = { ...area, x: 0 };
-      if (!current()) return this.board;
-      const canvas = new OffscreenCanvas(part.width, part.height);
+      const canvas = new OffscreenCanvas(width, full.height);
       const context = canvas.getContext("2d", { willReadFrequently: true })!;
-      context.drawImage(part, 0, 0);
-      const pixels = context.getImageData(0, 0, part.width, part.height);
-      this.#bitmap?.close();
-      this.#bitmap = part;
-      part = null;
-      this.#image = { width: pixels.width, height: pixels.height, data: pixels.data };
-      return this.#open(file);
+      context.drawImage(full, -area.x, 0);
+      const { data, height } = context.getImageData(0, 0, width, full.height);
+      return this.#open(file, { width, height, data }, { ...area, x: 0 });
     } catch (error) {
       if (current()) this.problem = `Couldn't read the picture. ${String(error)}`;
       return null;
     } finally {
       full?.close();
-      part?.close();
       if (current()) this.reading = false;
     }
   }
 
   /**
    * Reads a scoreboard the watcher saw: `rgba`, the left of the game's picture from its top
-   * left corner, at the game's full height. Kept in memory only, like the rows read from it.
+   * left corner, at the game's full height. Never saved.
    */
-  async readPixels(
-    name: string,
-    width: number,
-    height: number,
-    rgba: Uint8Array,
-  ): Promise<Board | null> {
+  readPixels(name: string, width: number, height: number, rgba: Uint8Array): Board | null {
     if (rgba.length !== width * height * 4) return null;
-    const read = ++this.#reads;
-    this.problem = null;
     // A saved picture still being opened gives way to this one, and no longer says when it's done.
+    this.#reads++;
+    this.problem = null;
     this.reading = false;
-    const data = new Uint8ClampedArray(rgba);
-    const bitmap = await createImageBitmap(new ImageData(data, width, height));
-    if (read !== this.#reads) {
-      bitmap.close();
-      return this.board;
-    }
-    this.#bitmap?.close();
-    this.#bitmap = bitmap;
-    this.#image = { width, height, data };
     // The game's picture starts at the strip's corner; its width doesn't change the layout.
-    this.#area = { x: 0, y: 0, w: Math.round((height * 16) / 9), h: height };
-    return this.#open(name);
+    const area = { x: 0, y: 0, w: Math.round((height * 16) / 9), h: height };
+    return this.#open(name, { width, height, data: rgba }, area);
   }
 
-  /** Reads the picture now held (#image, #bitmap and #area) as the last one, `name`. */
-  #open(name: string): Board {
-    this.board = { name, scoreboard: false, rows: [], mark: [] };
-    this.#reread();
-    if (this.board.scoreboard) this.#seen(this.board);
+  /**
+   * Reads `image`, with the game at `area` in it, as the last picture, `name`. Only the icons are
+   * kept of it: at 4K the rest is 14 MB, held beside the game until the next match's.
+   */
+  #open(name: string, image: Rgba, area: Box): Board {
+    const rows = readFates(image, this.samples, area);
+    const scoreboard = rows.length > 0;
+    const strip = scoreboard ? fateStrip(image, rows) : null;
+    this.#icons = strip?.image ?? null;
+    this.board = {
+      name,
+      scoreboard,
+      rows: strip ? withCrops(strip.image, strip.rows) : [],
+      mark: scoreboard ? boardMark(image, area) : [],
+    };
+    if (scoreboard) this.#seen(this.board);
     return this.board;
   }
 
   /** Names survivor `row`'s icon on the last picture as `fate`, and reads the rows again. */
   async name(row: number, fate: Fate) {
     const shown = this.board?.rows.find((r) => r.row === row);
-    if (!shown || !this.#image) return;
-    const others = withoutRivals(this.#image, shown.box, fate, this.samples);
-    await this.#save(withSample(others, nameFate(this.#image, shown, fate)));
+    if (!shown || !this.#icons) return;
+    const others = withoutRivals(this.#icons, shown.box, fate, this.samples);
+    await this.#save(withSample(others, nameFate(this.#icons, shown, fate)));
   }
 
   /**
@@ -194,21 +181,20 @@ export class Fates {
    * the answer can't be right: two rows with the same icon ticked differently.
    */
   async learnEscapes(escaped: readonly number[]): Promise<boolean> {
-    const image = this.#image;
-    if (!image || !this.board) return false;
-    const area = this.#area ?? undefined;
+    const icons = this.#icons;
+    if (!icons || !this.board) return false;
     const rows = this.board.rows.filter((r) => r.marked);
     let samples: FateSample[] = this.samples;
     for (const row of rows) {
       // Read again each time: rows often share an icon, and one sample of it is enough.
-      const now = { ...row, read: readFate(image, row.box, samples) };
+      const now = { ...row, read: readFate(icons, row.box, samples) };
       if (fits(now, escaped)) continue;
       const fate = escaped.includes(row.row) ? "escaped" : "died";
-      const others = withoutRivals(image, row.box, fate, samples);
-      samples = withSample(others, nameFate(image, row, fate));
+      const others = withoutRivals(icons, row.box, fate, samples);
+      samples = withSample(others, nameFate(icons, row, fate));
     }
-    const after = readFates(image, samples, area);
-    if (after.some((r) => r.marked && r.read && !fits(r, escaped))) return false;
+    const after = rereadFates(icons, rows, samples);
+    if (after.some((r) => r.read && !fits(r, escaped))) return false;
     if (samples !== this.samples) await this.#save(samples);
     return true;
   }
@@ -218,17 +204,12 @@ export class Fates {
     await this.#save(this.samples.filter((s) => s.fate !== fate));
   }
 
+  /** Reads the last picture's icons again, by the names there are now. */
   #reread() {
-    const image = this.#image;
-    const bitmap = this.#bitmap;
-    if (!image || !bitmap || !this.board) return;
-    const area = this.#area ?? undefined;
-    const rows = readFates(image, this.samples, area);
+    if (!this.#icons || !this.board) return;
     this.board = {
-      name: this.board.name,
-      scoreboard: rows.length > 0,
-      rows: rows.map((row) => ({ ...row, crop: crop(bitmap, row) })),
-      mark: rows.length > 0 ? boardMark(image, area) : [],
+      ...this.board,
+      rows: rereadFates(this.#icons, this.board.rows, this.samples),
     };
   }
 }
@@ -259,13 +240,22 @@ function gameAreaOf(full: ImageBitmap): Box {
   };
 }
 
-/** The row's icon, cut out and drawn at CROP × CROP, as a data URL for an <img>. */
-function crop(bitmap: ImageBitmap, row: FateRow): string {
+/** `rows` with each one's icon cut out of `image` at CROP × CROP, as a data URL for an <img>. */
+function withCrops(image: Rgba, rows: readonly FateRow[]): ShownRow[] {
+  const [whole, context] = canvasOf(image.width, image.height);
+  const data = Uint8ClampedArray.from(image.data);
+  context.putImageData(new ImageData(data, image.width, image.height), 0, 0);
+  return rows.map((row) => {
+    const [cropped, context] = canvasOf(CROP, CROP);
+    const { x, y, w, h } = row.box;
+    context.drawImage(whole, x, y, w, h, 0, 0, CROP, CROP);
+    return { ...row, crop: cropped.toDataURL("image/png") };
+  });
+}
+
+function canvasOf(width: number, height: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = CROP;
-  canvas.height = CROP;
-  const context = canvas.getContext("2d")!;
-  const { x, y, w, h } = row.box;
-  context.drawImage(bitmap, x, y, w, h, 0, 0, CROP, CROP);
-  return canvas.toDataURL("image/png");
+  canvas.width = width;
+  canvas.height = height;
+  return [canvas, canvas.getContext("2d")!] as const;
 }

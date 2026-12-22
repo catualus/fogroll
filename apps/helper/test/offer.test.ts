@@ -16,6 +16,7 @@ import {
   noteBoard,
   OFFER_FOR,
   offerFor,
+  offerWords,
   type Playing,
   type SeenMatch,
 } from "../src/lib/offer.ts";
@@ -54,6 +55,21 @@ const seen = (
 
 const offer = (matches: readonly SeenMatch[], state = ready(), now = T, read = THREE_KILLS) =>
   offerFor(matches[0], read, state, "killer", now);
+
+describe("the overlay's words for an offer", () => {
+  it("name the hotkey that enters it, when there's one", () => {
+    const three = offer(seen())!;
+    expect(offerWords(three, "Ctrl+Alt+3").notice).toBe(
+      "Scoreboard: 3 kills? Ctrl+Alt+3 enters it",
+    );
+    expect(offerWords(three).notice).toBe("Scoreboard: 3 kills? Enter it in the helper");
+  });
+
+  it("don't invite a second entry of a match that's probably in", () => {
+    const likely = offer(seen(), kills(ready(), 3, T - MINUTE))!;
+    expect(offerWords(likely, "Ctrl+Alt+3").notice).toBe("Scoreboard seen: looks already entered");
+  });
+});
 
 describe("a scoreboard's offer", () => {
   it("is the count it shows", () => {

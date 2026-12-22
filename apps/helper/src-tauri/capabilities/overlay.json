@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "The overlay hears what to show and asks the main window for it, and nothing else. The helper's own commands turn it away too (for_main in lib.rs).",
+  "windows": ["overlay"],
+  "permissions": ["core:event:default"]
+}
