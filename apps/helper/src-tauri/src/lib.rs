@@ -660,6 +660,9 @@ pub fn run() {
             for window in main {
                 let made = tauri::WebviewWindowBuilder::from_config(app, window)?
                     .visible(false)
+                    // Even a window nobody can see takes the keyboard as it's made: started with
+                    // Windows, that would be from whatever the person is typing in.
+                    .focused(!hidden)
                     .build()?;
                 desktop::restore(&made, place);
                 if !hidden {
