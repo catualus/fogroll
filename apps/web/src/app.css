@@ -61,7 +61,10 @@
   margin-top: 0.15rem;
 }
 
-/* Embers rising out of the light. Each one sets its own --x, --dx, --s, --t and --d. */
+/*
+ * Embers rising out of the light. Each one sets its own --x, --dx, --s, --t and --d; a box much
+ * lower or taller than 15rem sets --rise, so they fade out by its top.
+ */
 @keyframes ember {
   0% {
     opacity: 0;
@@ -75,7 +78,7 @@
   }
   100% {
     opacity: 0;
-    transform: translate(var(--dx), -15rem) scale(0.4);
+    transform: translate(var(--dx), var(--rise, -15rem)) scale(0.4);
   }
 }
 .ember {

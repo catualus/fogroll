@@ -5,19 +5,24 @@
     locked: boolean;
     onToggleLock: () => void;
     onReroll: () => void;
+    /** Opens the slot's menu: a third button on phones, which can't right-click. */
+    onMenu?: (event: MouseEvent) => void;
   }
 
-  let { label, locked, onToggleLock, onReroll }: Props = $props();
+  let { label, locked, onToggleLock, onReroll, onMenu }: Props = $props();
 
   const iconButton =
     "relative inline-flex size-9 items-center justify-center rounded-md transition-[color,background-color,transform] duration-150 ease-out hover:bg-raised active:scale-[0.94] after:absolute after:-inset-y-1 after:content-['']";
-  // The buttons look 36 px but answer taps over 44 × 44: each grows 7 px away from the other
-  // and 1 px into the gap between them, so the two areas meet without overlapping.
-  const reachLeft = "after:-left-[7px] after:-right-px";
-  const reachRight = "after:-left-px after:-right-[7px]";
+  // The buttons look 36 px but answer taps over 44 × 44: each grows 7 px away from its neighbour
+  // and 1 px into the gap between them, so the two areas meet without overlapping. With a third
+  // one between two others there's no "away", so all three stand further apart and grow evenly.
+  // Where there's room for one only (large text on a phone), that's the menu, which has the others.
+  const three = $derived(onMenu ? "max-sm:after:-inset-x-1 max-[18rem]:hidden" : "");
+  const reachLeft = $derived(["after:-left-[7px] after:-right-px", three]);
+  const reachRight = $derived(["after:-left-px after:-right-[7px]", three]);
 </script>
 
-<div class="flex shrink-0 gap-0.5">
+<div class={["flex shrink-0 gap-0.5", onMenu && "max-sm:gap-2"]}>
   <button
     type="button"
     class={[
@@ -69,4 +74,19 @@
       />
     </svg>
   </button>
+  {#if onMenu}
+    <button
+      type="button"
+      class={[iconButton, "text-quiet after:-inset-x-1 hover:text-ink sm:hidden"]}
+      aria-label={`More for the ${label}`}
+      aria-haspopup="menu"
+      onclick={onMenu}
+    >
+      <svg viewBox="0 0 20 20" class="size-[18px]" fill="currentColor" aria-hidden="true">
+        <circle cx="10" cy="4.5" r="1.5" />
+        <circle cx="10" cy="10" r="1.5" />
+        <circle cx="10" cy="15.5" r="1.5" />
+      </svg>
+    </button>
+  {/if}
 </div>

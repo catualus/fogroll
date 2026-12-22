@@ -12,7 +12,8 @@
 <script lang="ts">
   /**
    * The menu a rolled slot opens on right-click, and in the desktop helper on a click or Enter
-   * too: re-roll it, keep it, avoid it for now, or ban it. One at a time.
+   * too: re-roll it, keep it, avoid it for now, or ban it. One at a time. The site's roller also
+   * keeps its other actions in one on phones.
    */
   import { tick } from "svelte";
 
@@ -23,7 +24,10 @@
   let menu: HTMLDivElement | undefined = $state();
   let returnTo: HTMLElement | null = null;
 
-  /** Opens at a point in the window (the pointer, or the focused slot's corner). */
+  /**
+   * Opens at a point in the window (the pointer, or the focused slot's corner). The heading is what
+   * the menu is about; leave it empty when the button that opened it says so already.
+   */
   export async function show(heading: string, list: SlotMenuItem[], x: number, y: number) {
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     title = heading;
@@ -82,22 +86,24 @@
     bind:this={menu}
     role="menu"
     tabindex="-1"
-    aria-label={title}
-    class="fixed z-50 w-64 rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
+    aria-label={title || "More"}
+    class="fixed z-50 w-64 max-w-[calc(100vw-1rem)] rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
     style:left="{at.x}px"
     style:top="{at.y}px"
     onkeydown={onKeydown}
     oncontextmenu={(event) => event.preventDefault()}
   >
-    <p class="truncate px-3 pt-1.5 pb-1 font-display text-base text-quiet" translate="no">
-      {title}
-    </p>
+    {#if title}
+      <p class="truncate px-3 pt-1.5 pb-1 font-display text-base text-quiet" translate="no">
+        {title}
+      </p>
+    {/if}
     {#each items as item (item.label)}
       <button
         type="button"
         role="menuitem"
         class={[
-          "block w-full rounded-md px-3 py-1.5 text-left outline-none hover:bg-lifted focus-visible:bg-lifted",
+          "block w-full rounded-md px-3 py-1.5 text-left outline-none hover:bg-lifted focus-visible:bg-lifted pointer-coarse:py-2.75",
           item.danger ? "text-stain-text" : "text-ink",
         ]}
         onclick={() => choose(item)}

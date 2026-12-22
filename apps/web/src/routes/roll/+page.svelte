@@ -20,16 +20,14 @@
     type Slot,
   } from "@fogroll/engine";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
-  import type { Rarity } from "@fogroll/schema";
   import { goto } from "$app/navigation";
   import { onMount, tick, untrack } from "svelte";
   import CharacterPicker from "#lib/components/CharacterPicker.svelte";
-  import Crows from "#lib/components/Crows.svelte";
-  import Embers from "#lib/components/Embers.svelte";
+  import CharacterStage from "#lib/components/CharacterStage.svelte";
+  import ExtraSlot, { type Extra } from "#lib/components/ExtraSlot.svelte";
   import HistoryPanel from "#lib/components/HistoryPanel.svelte";
-  import Portrait from "#lib/components/Portrait.svelte";
+  import PerkSlot from "#lib/components/PerkSlot.svelte";
   import SettingsPanel from "#lib/components/SettingsPanel.svelte";
-  import SlotControls from "#lib/components/SlotControls.svelte";
   import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
   import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Reveal } from "#lib/reveal.svelte.ts";
@@ -42,22 +40,6 @@
     | { status: "loading" }
     | ({ status: "ready" } & SiteData)
     | { status: "failed"; message: string };
-
-  /** One cell of the item, add-ons and offering row. */
-  interface Extra {
-    /** Null when it can't be locked or re-rolled: a killer's power, an empty add-on slot. */
-    slot: Slot | null;
-    /** For screen readers: "item", "add-on 2", ... */
-    label: string;
-    /** Changes when the content does, to replay the motion. */
-    key: string;
-    shape: "square" | "hexagon";
-    name: string;
-    detail: string;
-    /** Null for an empty slot. */
-    rarity: Rarity | null;
-    icon: string | null;
-  }
 
   const ALL_SLOTS: readonly Slot[] = [
     "character",
@@ -598,11 +580,15 @@
       ? "perk"
       : (SLOT_NAMES[slot] ?? (slot.startsWith("addon-") ? "add-on" : "slot"));
 
-  /** A rolled slot's own menu, in place of the browser's (which stays for selected text). */
+  /**
+   * A rolled slot's own menu, in place of the browser's (which stays for selected text). Phones
+   * open it from the slot's own button instead.
+   */
   function openSlotMenu(event: MouseEvent) {
     const hit = slotAt(event.target);
     if (!hit || !loadout || reveal.active) return;
-    if (window.getSelection()?.toString()) return;
+    const rightClick = event.type === "contextmenu";
+    if (rightClick && window.getSelection()?.toString()) return;
     const { slot, box } = hit;
     const thing = thingIn(slot);
     const fixed = typeof slot === "number" && fixedPerks;
@@ -611,6 +597,13 @@
     const name = slotName(slot);
     const locked = pinned.has(slot);
     const items: SlotMenuItem[] = [];
+    if (slot === "character") {
+      items.push({
+        label: "Choose another",
+        hint: "Anyone from the roster",
+        action: () => picker?.open(loadout?.role),
+      });
+    }
     if (!locked) {
       items.push({ label: `Re-roll this ${name}`, action: () => rerollOne(slot) });
     }
@@ -628,7 +621,7 @@
         },
         {
           label: "Ban",
-          hint: "Never rolled again. Middle-click bans too",
+          hint: rightClick ? "Never rolled again. Middle-click bans too" : "Never rolled again",
           danger: true,
           action: () => dropFrom(slot, "ban"),
         },
@@ -664,11 +657,46 @@
 
   function toggleEffect(slot: number) {
     const next = new Set(openEffects);
-    if (!next.delete(slot)) next.add(slot);
+    const opening = !next.delete(slot);
+    if (opening) next.add(slot);
     openEffects = next;
+    // The text may open past the screen's edge or, on a phone, behind the Roll bar.
+    if (opening) {
+      void tick().then(() =>
+        document
+          .getElementById(`effect-${slot}`)
+          ?.scrollIntoView({ block: "nearest", behavior: motion.on ? "smooth" : "auto" }),
+      );
+    }
   }
 
   const allEffectsOpen = $derived(openEffects.size === PERK_SLOTS);
+
+  function toggleAllEffects() {
+    openEffects = allEffectsOpen
+      ? new Set()
+      : new Set(Array.from({ length: PERK_SLOTS }, (_, i) => i));
+  }
+
+  /** The actions a wide toolbar shows as buttons, which phones keep behind one. */
+  function openMore(event: MouseEvent & { currentTarget: HTMLElement }) {
+    const items: SlotMenuItem[] = [
+      { label: "Choose character", action: () => picker?.open(loadout?.role) },
+    ];
+    if (perks.length > 0) {
+      items.push({
+        label: allEffectsOpen ? "Hide all effects" : "Show all effects",
+        action: toggleAllEffects,
+      });
+    }
+    if (loadout) items.push({ label: "Copy link", action: () => void copyLink() });
+    items.push(
+      { label: "History", action: () => historyPanel?.open() },
+      { label: "Settings", action: () => openSettings() },
+    );
+    const { left, top } = event.currentTarget.getBoundingClientRect();
+    void slotMenu?.show("", items, left, top - 8);
+  }
 
   const COPY_FAILED = "Couldn’t copy the link. Copy it from your browser’s address bar instead.";
 
@@ -749,16 +777,6 @@
     event.preventDefault();
   }
 
-  /** Points of a flat-topped hexagon centred in a 48×48 box. */
-  function hexagon(radius: number): string {
-    return Array.from({ length: 6 }, (_, i) => {
-      const angle = (Math.PI / 3) * i;
-      const x = 24 + radius * Math.cos(angle);
-      const y = 24 + radius * Math.sin(angle);
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
-    }).join(" ");
-  }
-
   function ownerLabel(ownerId: string | null): string {
     if (ownerId === null) return "General perk";
     const owner = index?.snapshot.characters[ownerId];
@@ -800,19 +818,40 @@
 />
 <SlotMenu bind:this={slotMenu} />
 
-<div class="mx-auto max-w-6xl px-5 pt-8 pb-16 sm:px-8">
+<!-- Shown twice: in the toolbar on wide screens, and beside Roll in the phone's bar. -->
+{#snippet unlock(look: string)}
+  {#if anyLocked}
+    <button
+      type="button"
+      class={[...quietButton, look]}
+      onclick={() => {
+        unlockAll();
+        // This button disappears once nothing is locked; keep focus somewhere useful.
+        rollButton?.focus();
+      }}
+    >
+      Unlock all
+    </button>
+  {/if}
+{/snippet}
+
+<!-- The whole build fits one screen: a phone's, under the Roll bar, and a laptop's window. -->
+<div class="mx-auto max-w-6xl px-5 pt-3 pb-4 sm:px-8 sm:pt-5 sm:pb-12">
   <h1 class="sr-only">Roll a Dead by Daylight loadout</h1>
 
   <div
-    class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border border-rule bg-raised p-2"
+    class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border border-rule bg-raised p-1 sm:p-2"
   >
-    <fieldset class="flex gap-1 font-display text-base sm:text-lg" disabled={!settings.ready}>
+    <fieldset
+      class="flex gap-1 font-display text-lg max-sm:w-full max-sm:flex-wrap"
+      disabled={!settings.ready}
+    >
       <legend class="sr-only">Play as</legend>
       {#each roles as option (option.value)}
         {const selected = $derived(settings.ready && settings.role === option.value)}
         <label
           class={[
-            "cursor-pointer rounded-md px-3 py-1 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+            "cursor-pointer rounded-md px-3 py-1 whitespace-nowrap has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent max-sm:flex-1 max-sm:px-1 max-sm:py-1.5 max-sm:text-center",
             pressable,
             selected ? "bg-ink text-paper" : "text-quiet hover:bg-lifted hover:text-ink",
           ]}
@@ -830,23 +869,14 @@
       {/each}
     </fieldset>
 
-    <div class="flex flex-wrap items-center gap-1 font-display text-base sm:text-lg">
-      {#if anyLocked}
-        <button
-          type="button"
-          class={quietButton}
-          onclick={() => {
-            unlockAll();
-            // This button disappears once nothing is locked; keep focus somewhere useful.
-            rollButton?.focus();
-          }}
-        >
-          Unlock all
-        </button>
-      {/if}
+    <!-- On tablets these take a line of their own, with Roll at its end. -->
+    <div
+      class="flex flex-wrap items-center gap-1 font-display text-lg max-sm:contents sm:max-lg:grow"
+    >
+      {@render unlock("max-sm:hidden")}
       <button
         type="button"
-        class={quietButton}
+        class={[...quietButton, "max-sm:hidden"]}
         disabled={!index}
         onclick={() => picker?.open(loadout?.role)}
       >
@@ -854,7 +884,7 @@
       </button>
       <button
         type="button"
-        class={[...quietButton, "min-w-[6.5rem]"]}
+        class={[...quietButton, "min-w-[6.5rem] max-sm:hidden"]}
         disabled={!loadout}
         onclick={copyLink}
       >
@@ -862,7 +892,7 @@
       </button>
       <button
         type="button"
-        class={quietButton}
+        class={[...quietButton, "max-sm:hidden"]}
         disabled={!index}
         onclick={() => historyPanel?.open()}
       >
@@ -871,7 +901,7 @@
       <button
         type="button"
         class={[
-          "rounded-md border border-rule px-3.5 py-1.5 text-ink hover:border-quiet hover:bg-lifted disabled:opacity-50",
+          "rounded-md border border-rule px-3.5 py-1.5 text-ink hover:border-quiet hover:bg-lifted disabled:opacity-50 max-sm:hidden",
           pressable,
         ]}
         disabled={!index}
@@ -879,14 +909,35 @@
       >
         Settings
       </button>
-      <!-- On phones this becomes a bar pinned to the bottom of the screen, always in thumb reach. -->
+      <!--
+        On phones this becomes a bar pinned to the bottom of the screen, always in thumb reach,
+        with the other actions behind one button beside Roll.
+      -->
       <div
-        class="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:border-t max-sm:border-rule max-sm:bg-paper max-sm:px-5 max-sm:pt-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        class="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:flex max-sm:gap-2 max-sm:border-t max-sm:border-rule max-sm:bg-paper max-sm:px-5 max-sm:pt-2.5 max-sm:pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:max-lg:ml-auto"
       >
         <button
           type="button"
           class={[
-            "min-w-36 rounded-md bg-accent px-5 py-1.5 font-semibold text-on-accent shadow-[0_0_24px_-6px_var(--accent)] hover:bg-accent-hover disabled:opacity-50 max-sm:w-full max-sm:py-3",
+            "grid size-12 shrink-0 place-items-center rounded-md border border-rule text-ink disabled:opacity-50 sm:hidden",
+            pressable,
+          ]}
+          aria-label="More"
+          aria-haspopup="menu"
+          disabled={!index}
+          onclick={openMore}
+        >
+          <svg viewBox="0 0 20 20" class="size-5" fill="currentColor" aria-hidden="true">
+            <circle cx="4" cy="10" r="1.7" />
+            <circle cx="10" cy="10" r="1.7" />
+            <circle cx="16" cy="10" r="1.7" />
+          </svg>
+        </button>
+        {@render unlock("border border-rule sm:hidden")}
+        <button
+          type="button"
+          class={[
+            "min-w-36 rounded-md bg-accent px-5 py-1.5 font-semibold text-on-accent shadow-[0_0_24px_-6px_var(--accent)] hover:bg-accent-hover disabled:opacity-50 max-sm:h-12 max-sm:min-w-0 max-sm:flex-1",
             pressable,
           ]}
           disabled={!index}
@@ -908,8 +959,18 @@
 
   <p class="sr-only" aria-live="polite">{announcement}</p>
   <p class="sr-only" aria-live="polite">{copied ? "Link copied." : ""}</p>
+  {#if copied}
+    <!-- The phone's menu has closed by now, so it says so over the Roll bar. -->
+    <p
+      class="fog-clear fixed inset-x-0 bottom-22 z-20 mx-auto w-fit rounded-md bg-ink px-3.5 py-1.5 font-display text-lg text-paper sm:hidden"
+      aria-hidden="true"
+    >
+      Link copied
+    </p>
+  {/if}
 
-  <div aria-live="polite" class="mt-5 max-w-[70ch] space-y-2 empty:hidden">
+  <!-- As wide as what they say, so on a PC one takes a single line and the build stays in view. -->
+  <div aria-live="polite" class="mt-3 space-y-2 empty:hidden sm:mt-5 sm:*:w-fit">
     {#if data.status === "failed"}
       <div
         class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
@@ -939,12 +1000,12 @@
       </div>
     {/if}
     {#if notice}
-      <p class="rounded-md border-l-4 border-rule bg-raised px-4 py-3 text-quiet">{notice}</p>
+      <p class="rounded-md border-l-4 border-rule bg-raised px-4 py-2.5 text-quiet">{notice}</p>
     {/if}
     {#if lastBan}
       <div
         class={[
-          "flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 bg-raised px-4 py-3 text-quiet",
+          "flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 bg-raised px-4 py-2.5 text-quiet",
           lastBan.how === "ban" ? "border-stain/70" : "border-rule",
         ]}
       >
@@ -985,358 +1046,145 @@
   </div>
 
   {#if data.status === "loading"}
-    <p class="mt-24 text-center text-quiet italic">Walking into the fog…</p>
+    <!-- As tall as a build, so the footer doesn't jump when one lands. -->
+    <p class="grid min-h-[25rem] place-items-center text-quiet italic lg:min-h-[27rem]">
+      Walking into the fog…
+    </p>
   {:else if loadout && character}
-    <!-- The stage: the character in their side's light. -->
-    <section
-      data-slot="character"
-      aria-label="Character"
-      class={[
-        "relative mt-8 flex items-end gap-4 border-b border-rule sm:gap-8",
-        character.role === "killer" ? "light-killer" : "light-survivor",
-      ]}
+    <div
+      class="mt-3 sm:mt-5 lg:grid lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:gap-x-7 xl:grid-cols-[22rem_minmax(0,1fr)] xl:gap-x-9"
     >
-      <Crows {flight} />
-      {const phase = $derived(reveal.phase("character"))}
-      {#key character.id}
-        <div class="rise relative size-36 shrink-0 sm:size-64">
-          <!-- The side's light: a killer's beats (racing while the roll lands), a survivor's flickers. -->
-          <span
-            class={[
-              "glow absolute inset-x-[-25%] top-[10%] bottom-[-30%]",
-              character.role === "killer" ? "heartbeat" : "flicker",
-              character.role === "killer" && reveal.active && "racing",
-            ]}
-          ></span>
-          <Embers />
-          <span class={["relative block size-full", phase === "landed" && "slam"]}>
-            {#if phase === "spinning" && reveal.face}
-              {#key reveal.face}
-                <Portrait src={reveal.face} class="reel size-full" />
-              {/key}
-            {:else}
-              <Portrait src={iconUrl(icons?.characters[character.id])} class="size-full" />
-            {/if}
-            <span class="flash"></span>
-          </span>
-        </div>
-        <div class="rise min-w-0 flex-1 pb-6 sm:pb-10" style:--delay="60ms">
-          <p
-            class={[
-              "font-display text-lg",
-              character.role === "killer" ? "text-stain" : "text-accent",
-            ]}
-          >
-            {character.role === "killer" ? "Killer" : "Survivor"}
-          </p>
-          <div class={["veil", phase === "spinning" && "veiled"]}>
-            <h2
-              class="font-display text-5xl leading-[0.92] font-bold tracking-tight text-ink sm:text-8xl"
-              translate="no"
-            >
-              {character.name}
-            </h2>
-            <p class="mt-2 text-lg text-quiet italic" translate="no">
-              {chapterName(index!.snapshot, character.dlcId)}
-            </p>
-          </div>
-        </div>
-      {/key}
+      <CharacterStage
+        {character}
+        chapter={chapterName(index!.snapshot, character.dlcId)}
+        portrait={iconUrl(icons?.characters[character.id])}
+        locked={pinned.has("character")}
+        phase={reveal.phase("character")}
+        face={reveal.face}
+        spinning={reveal.active}
+        {flight}
+        onToggleLock={() => togglePin("character")}
+        onReroll={() => rerollOne("character")}
+        onMenu={openSlotMenu}
+      />
+
+      <!-- What they carry, on one sheet. -->
       <div
         class={[
-          "absolute top-0 right-0 rounded-md border-2 transition-[border-color] duration-150",
-          pinned.has("character") ? "border-accent" : "border-transparent",
+          "sheet @container relative flex flex-col rounded-xl border border-rule",
+          character.role === "killer" ? "light-killer" : "light-survivor",
         ]}
       >
-        <SlotControls
-          label="character"
-          locked={pinned.has("character")}
-          onToggleLock={() => togglePin("character")}
-          onReroll={() => rerollOne("character")}
-        />
-      </div>
-    </section>
-
-    <section aria-labelledby="perks-title" class="mt-8">
-      <div class="flex items-baseline justify-between gap-4">
-        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id="perks-title" class="font-display text-2xl font-semibold text-ink">Perks</h2>
-          {#if challenge}
-            <p class="font-display text-lg text-accent">
-              <span class="sr-only">Challenge:</span>
-              {challenge}
-            </p>
-          {/if}
-        </div>
-        {#if perks.length > 0}
-          <button
-            type="button"
-            class="rounded px-1.5 py-0.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink"
-            onclick={() =>
-              (openEffects = allEffectsOpen
-                ? new Set()
-                : new Set(Array.from({ length: PERK_SLOTS }, (_, i) => i)))}
+        <section aria-labelledby="perks-title" class="flex flex-1 flex-col p-1 sm:p-1.5">
+          <div class="flex items-baseline justify-between gap-4 px-2 sm:px-3 sm:pt-1.5 @2xl:px-4">
+            <div class="flex flex-wrap items-baseline gap-x-3">
+              <h2
+                id="perks-title"
+                class="font-display text-xl font-semibold text-ink max-sm:sr-only"
+              >
+                Perks
+              </h2>
+              {#if challenge}
+                <p class="font-display text-lg text-accent max-sm:py-1">
+                  <span class="sr-only">Challenge:</span>
+                  {challenge}
+                </p>
+              {/if}
+            </div>
+            {#if perks.length > 0}
+              <button
+                type="button"
+                class="rounded px-1.5 py-0.5 font-display text-base text-quiet underline decoration-rule underline-offset-2 transition-colors hover:text-ink max-sm:hidden"
+                onclick={toggleAllEffects}
+              >
+                {allEffectsOpen ? "Hide all effects" : "Show all effects"}
+              </button>
+            {/if}
+          </div>
+          <ul
+            class="grid flex-1 sm:grid-cols-2"
+            data-reading={openEffects.size > 0 ? "" : undefined}
           >
-            {allEffectsOpen ? "Hide all effects" : "Show all effects"}
-          </button>
-        {/if}
-      </div>
-      <ul class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <!--
-          Keyed by slot, with only the perk's content re-created when it changes: the slot buttons
-          stay in place, so keyboard focus survives a re-roll.
-        -->
-        {#each perks as { perk, slot } (slot)}
-          {const locked = $derived(pinned.has(slot))}
-          {const delay = $derived(`${STAGGER_MS[slot] ?? 0}ms`)}
-          {const icon = $derived(iconUrl(icons?.perks[perk.id]))}
-          {const open = $derived(openEffects.has(slot))}
-          {const phase = $derived(reveal.phase(slot))}
-          {const face = $derived(reveal.perkFaces[slot] ?? null)}
-          <li
-            data-slot={slot}
-            class={[
-              "flex flex-col rounded-lg border bg-raised p-4 transition-[border-color] duration-150",
-              locked ? "border-accent" : "border-rule",
-            ]}
-          >
-            <div class="flex items-start justify-between gap-2">
-              {#key perk.id}
-                <!--
-                  The perk slot: a bevelled diamond in tier III purple, like the game's, with the
-                  perk's line art on top. While it spins, other perks whirl through it.
-                -->
+            <!--
+              Keyed by slot, with only the perk's content re-created when it changes: the slot
+              buttons stay in place, so keyboard focus survives a re-roll.
+            -->
+            {#each perks as { perk, slot } (slot)}
+              <PerkSlot
+                {perk}
+                {slot}
+                icon={iconUrl(icons?.perks[perk.id])}
+                owner={ownerLabel(perk.ownerId)}
+                locked={pinned.has(slot)}
+                fixed={fixedPerks}
+                open={openEffects.has(slot)}
+                canDrop={settings.ready && !reveal.active}
+                phase={reveal.phase(slot)}
+                face={reveal.perkFaces[slot] ?? null}
+                {entrance}
+                delay="{STAGGER_MS[slot] ?? 0}ms"
+                onToggleEffect={() => toggleEffect(slot)}
+                onToggleLock={() => togglePin(slot)}
+                onReroll={() => rerollOne(slot)}
+                onDrop={(how) => dropFrom(slot, how)}
+              />
+            {/each}
+            {#each emptySlots as slot (slot)}
+              <li
+                class="grid min-h-13.5 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 px-2 text-quiet in-data-reading:content-start sm:gap-x-3 sm:px-3 sm:py-3 @2xl:gap-x-4 @2xl:px-4 @2xl:py-3.5"
+                aria-label={`Perk ${slot + 1}: empty`}
+              >
                 <span
-                  class={[entrance, "relative grid size-20 place-items-center"]}
-                  style:--delay={delay}
+                  class="relative grid size-12 place-items-center sm:size-16 @2xl:size-19"
                   aria-hidden="true"
                 >
                   <span
-                    class={[
-                      "relative grid size-20 place-items-center",
-                      phase === "landed" && "slam",
-                    ]}
-                  >
-                    <span class="tile-frame size-[3.6rem] rotate-45" data-rarity="veryrare"></span>
-                    {#if phase === "spinning" && face}
-                      {#key face}
-                        <img
-                          src={face}
-                          alt=""
-                          width="128"
-                          height="128"
-                          class="reel relative size-20"
-                        />
-                      {/key}
-                    {:else if icon}
-                      <img src={icon} alt="" width="128" height="128" class="relative size-20" />
-                    {/if}
-                    <span class="flash"></span>
-                  </span>
-                </span>
-              {/key}
-              {#if !fixedPerks}
-                <SlotControls
-                  label={`perk ${slot + 1}, ${perk.name}`}
-                  {locked}
-                  onToggleLock={() => togglePin(slot)}
-                  onReroll={() => rerollOne(slot)}
-                />
-              {/if}
-            </div>
-            {#key perk.id}
-              <div
-                class={[entrance, "veil mt-2 min-w-0", phase === "spinning" && "veiled"]}
-                style:--delay={delay}
-              >
-                <h3
-                  class="font-display text-2xl leading-tight font-semibold text-ink"
-                  translate="no"
-                >
-                  {perk.name}
-                </h3>
-                <p class="text-sm text-quiet italic">{ownerLabel(perk.ownerId)}</p>
-              </div>
-            {/key}
-            <div class="mt-3 flex items-center justify-between gap-3 font-display text-base">
-              <button
-                type="button"
-                class="flex items-center gap-1 rounded text-quiet transition-colors hover:text-ink"
-                aria-expanded={open}
-                aria-controls="effect-{slot}"
-                onclick={() => toggleEffect(slot)}
-              >
-                <svg
-                  viewBox="0 0 12 12"
-                  class={["size-3 transition-transform duration-150", open && "rotate-90"]}
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path d="M4 2.5 8.5 6 4 9.5z" />
-                </svg>
-                {open ? "Hide effect" : "Show effect"}
-              </button>
-              {#if !fixedPerks}
-                <button
-                  type="button"
-                  class="rounded px-1 text-quiet transition-colors hover:text-stain-text disabled:opacity-50"
-                  disabled={!settings.ready || reveal.active}
-                  onclick={() => dropFrom(slot, "ban")}
-                >
-                  Ban<span class="sr-only">{` ${perk.name} and roll another`}</span>
-                </button>
-              {/if}
-            </div>
-            <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
-            <div
-              id="effect-{slot}"
-              hidden={!open}
-              class="perk-text mt-2 text-sm leading-relaxed text-quiet"
-            >
-              {@html perk.descriptionHtml}
-            </div>
-          </li>
-        {/each}
-        {#each emptySlots as slot (slot)}
-          <li
-            class="flex flex-col rounded-lg border border-dashed border-rule p-4 text-quiet"
-            aria-label={`Perk ${slot + 1}: empty`}
-          >
-            <span class="relative grid size-20 place-items-center" aria-hidden="true">
-              <span class="tile-frame size-[3.6rem] rotate-45 opacity-35" data-rarity="none"></span>
-            </span>
-            <p class="mt-2 font-display text-2xl leading-tight font-semibold">Empty slot</p>
-            <p class="text-sm italic">
-              {fixedPerks ? "Adept builds take only their own three." : "Go in without it."}
-            </p>
-          </li>
-        {/each}
-      </ul>
-    </section>
-
-    <section aria-labelledby="extras-title" class="mt-8">
-      <h2 id="extras-title" class="font-display text-2xl font-semibold text-ink">
-        {loadout.role === "killer" ? "Power, add-ons and offering" : "Item, add-ons and offering"}
-      </h2>
-      <ul class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <!-- Keyed by position, like the perks, so focus survives a re-roll. -->
-        {#each extras as extra, i (i)}
-          {const locked = $derived(extra.slot !== null && pinned.has(extra.slot))}
-          {const delay = $derived(`${EXTRA_STAGGER_MS[i] ?? 0}ms`)}
-          <!-- During a spin the unlocked extras wait in the fog, then clear one after another. -->
-          {const veiled = $derived(reveal.active && !locked)}
-          <li
-            data-slot={extra.slot ?? undefined}
-            class={[
-              "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border p-3 transition-[border-color] duration-150",
-              extra.rarity === null ? "border-dashed border-rule" : "bg-raised",
-              locked ? "border-accent" : "border-rule",
-            ]}
-          >
-            {#key extra.key}
-              <!--
-                Squares for items and add-ons, a hexagon for the offering, as in the game; tinted
-                by rarity. An empty slot is a dashed outline.
-              -->
-              <span
-                class={[
-                  entrance,
-                  "veil relative grid size-12 shrink-0 place-items-center",
-                  veiled && "veiled",
-                ]}
-                style:--delay={delay}
-                style:transition-delay={spun && !veiled ? delay : null}
-                aria-hidden="true"
-              >
-                {#if extra.shape === "hexagon"}
-                  <svg
-                    viewBox="0 0 48 48"
-                    class="absolute inset-0 size-12"
-                    data-rarity={extra.rarity}
-                  >
-                    {#if extra.rarity === null}
-                      <polygon
-                        points={hexagon(21)}
-                        class="fill-none stroke-rule [stroke-dasharray:3_3]"
-                      />
-                    {:else}
-                      <!-- The bloodweb look in SVG: rarity glow, dark rim, lit inner edge. -->
-                      <defs>
-                        <radialGradient id="offering-tile" cx="50%" cy="42%" r="60%">
-                          <stop
-                            offset="0%"
-                            style="stop-color: color-mix(in oklab, var(--rarity) 78%, #0b0e10)"
-                          />
-                          <stop
-                            offset="100%"
-                            style="stop-color: color-mix(in oklab, var(--rarity) 30%, #07090a)"
-                          />
-                        </radialGradient>
-                      </defs>
-                      <polygon
-                        points={hexagon(21)}
-                        fill="url(#offering-tile)"
-                        stroke="black"
-                        stroke-opacity="0.75"
-                        stroke-width="3"
-                      />
-                      <polygon
-                        points={hexagon(21)}
-                        fill="none"
-                        stroke-width="1"
-                        style="stroke: color-mix(in oklab, var(--rarity) 55%, #9aa9af)"
-                      />
-                      <polygon
-                        points={hexagon(19.2)}
-                        fill="none"
-                        stroke="white"
-                        stroke-opacity="0.16"
-                        stroke-width="1"
-                      />
-                    {/if}
-                  </svg>
-                {:else if extra.rarity === null}
-                  <span class="absolute size-11 rounded-[3px] border border-dashed border-rule"
+                    class="tile-frame size-8 rotate-45 opacity-35 sm:size-11 @2xl:size-13"
+                    data-rarity="none"
                   ></span>
-                {:else}
-                  <span class="tile-frame size-11 rounded-[3px]" data-rarity={extra.rarity}></span>
-                {/if}
-                {#if extra.icon}
-                  <img src={extra.icon} alt="" width="128" height="128" class="relative size-12" />
-                {/if}
-              </span>
-              <div
-                class={[entrance, "veil min-w-0", veiled && "veiled"]}
-                style:--delay={delay}
-                style:transition-delay={spun && !veiled ? delay : null}
-              >
-                {#if extra.rarity === null}
-                  <p class="font-display text-lg leading-tight font-semibold text-quiet">
-                    {extra.name}
+                </span>
+                <div>
+                  <p class="font-display text-xl leading-[1.1] font-semibold @2xl:text-2xl">
+                    Empty slot
                   </p>
-                {:else}
-                  <h3
-                    class="font-display text-lg leading-tight font-semibold text-ink"
-                    translate="no"
-                  >
-                    {extra.name}
-                  </h3>
-                {/if}
-                <p class="text-sm text-quiet italic">{extra.detail}</p>
-              </div>
-            {/key}
-            {#if extra.slot !== null}
-              <SlotControls
-                label={`${extra.label}, ${extra.name}`}
+                  <p class="text-sm italic max-sm:leading-tight">
+                    {fixedPerks ? "Adept builds take only their own three." : "Go in without it."}
+                  </p>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </section>
+
+        <section aria-labelledby="extras-title" class="border-t border-rule p-1 sm:p-1.5">
+          <h2 id="extras-title" class="sr-only">
+            {loadout.role === "killer"
+              ? "Power, add-ons and offering"
+              : "Item, add-ons and offering"}
+          </h2>
+          <ul class="grid grid-cols-2 max-[21rem]:grid-cols-1">
+            <!-- Keyed by position, like the perks, so focus survives a re-roll. -->
+            {#each extras as extra, i (i)}
+              {const locked = $derived(extra.slot !== null && pinned.has(extra.slot))}
+              {const delay = $derived(`${EXTRA_STAGGER_MS[i] ?? 0}ms`)}
+              <!-- During a spin the unlocked extras wait in the fog, then clear one by one. -->
+              {const veiled = $derived(reveal.active && !locked)}
+              <ExtraSlot
+                {extra}
                 {locked}
+                {veiled}
+                {entrance}
+                {delay}
+                clearDelay={spun && !veiled ? delay : null}
                 onToggleLock={() => togglePin(extra.slot)}
                 onReroll={() => rerollOne(extra.slot)}
+                onMenu={openSlotMenu}
               />
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </section>
+            {/each}
+          </ul>
+        </section>
+      </div>
+    </div>
   {/if}
 </div>
 
@@ -1372,3 +1220,25 @@
     onClear={() => history.clear()}
   />
 {/if}
+
+<style>
+  /*
+   * The build's sheet, with the character's light on it: from above on narrow screens, where they
+   * stand on its edge, and from the left where they stand beside it.
+   */
+  .sheet {
+    --spill: 15rem 8rem at 4rem 0%;
+    background:
+      radial-gradient(
+        ellipse var(--spill),
+        color-mix(in oklab, var(--light) 14%, transparent),
+        transparent
+      ),
+      color-mix(in oklab, var(--raised) 88%, transparent);
+  }
+  @media (width >= 64rem) {
+    .sheet {
+      --spill: 16rem 24rem at 0% 60%;
+    }
+  }
+</style>
