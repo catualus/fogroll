@@ -5,6 +5,7 @@
  */
 import { createIndex, DEFAULT_PREFS, serializePrefs } from "@fogroll/engine";
 import {
+  brief,
   deriveKeys,
   open,
   seal,
@@ -462,6 +463,11 @@ describe("what's said when a loadout is asked for", () => {
     helper.setMode("randomizer");
     press("count-1");
     expect(helper.announcement).toMatch(/^Loss recorded\. Streak 0\. New loadout: Character k\d/);
+    // A phone leaves out the perks, which it shows anyway.
+    expect(helper.announcement).toContain(helper.shown!.perks[0]!.name);
+    expect(brief(helper.announcement)).toBe(
+      `Loss recorded. Streak 0. New loadout: ${helper.shown!.character.name}.`,
+    );
   });
 });
 

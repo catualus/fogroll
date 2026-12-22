@@ -1433,7 +1433,7 @@ export class Helper {
       this.announcement =
         this.streak.log.length === 0
           ? "Nothing to undo."
-          : "The last change was the mode or the win rules, made in an older version that didn't keep what they were. It can't be undone.";
+          : "The last change, to the mode or the win rules, came from an older version and can't be undone.";
       return;
     }
     this.#entered = null;

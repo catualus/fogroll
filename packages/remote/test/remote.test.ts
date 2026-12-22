@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACTION_WINDOW_MS,
+  brief,
   deriveKeys,
   isSecret,
   newSecret,
@@ -93,6 +94,22 @@ describe("actions", () => {
     expect(guard.accept({ ...action, id: "b", at: now - ACTION_WINDOW_MS - 1 }, now)).toBe(false);
     expect(guard.accept({ ...action, id: "c", at: now + ACTION_WINDOW_MS + 1 }, now)).toBe(false);
     expect(guard.accept({ ...action, id: "d", at: now - 1000 }, now)).toBe(true);
+  });
+});
+
+describe("an answer on a phone", () => {
+  it("leaves out the perks of a new loadout, which the phone shows", () => {
+    expect(brief("New loadout: Leon S. Kennedy, with Lithe, Hex: Ruin, We'll Make It.")).toBe(
+      "New loadout: Leon S. Kennedy.",
+    );
+    expect(
+      brief("Win recorded. Streak 3. New loadout: The Nurse, with no perks. Themed: Hexes."),
+    ).toBe("Win recorded. Streak 3. New loadout: The Nurse. Themed: Hexes.");
+  });
+
+  it("leaves the rest as it is", () => {
+    const said = "Loss recorded: 5 of 8 hooks. Streak 0. 1 of 3 lives left.";
+    expect(brief(said)).toBe(said);
   });
 });
 

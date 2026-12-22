@@ -152,6 +152,14 @@ export function fit(message: StateMessage) {
   }
 }
 
+/**
+ * What the helper answered, without the perks of a new loadout. It names them all, for someone who
+ * pressed a hotkey with its window out of sight; a phone shows them already, and has little room.
+ */
+export function brief(answer: string): string {
+  return answer.replace(/(New loadout: .+?), with [^.]+\./, "$1.");
+}
+
 export function parseAction(value: unknown): ActionMessage | null {
   if (typeof value !== "object" || value === null) return null;
   const v = value as Partial<ActionMessage>;

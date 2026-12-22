@@ -94,7 +94,8 @@ of it in every helper.
 on every PC and browser, with no account: one 20-character code links your devices.
 
 **Phone control**: turn it on in the helper and scan the code it shows. Your phone opens a page
-with the streak, the loadout and the result buttons. No app needed.
+with the streak, the loadout and the result buttons, and can keep its screen on while you play. No
+app needed.
 
 Both are end-to-end encrypted. Everything is sealed with a key from your code before it leaves
 the device, and the server passing it along can't read it.
