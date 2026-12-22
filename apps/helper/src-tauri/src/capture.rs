@@ -8,6 +8,7 @@
 //! generators, hooks or anything else that could help mid-match, and never another player's
 //! position or the killer's power.
 
+use crate::scoreboard::Strip;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -60,18 +61,28 @@ const KEEP: usize = 30;
 /// How many of the watcher's pictures are kept, when the player asks for them.
 const KEEP_SEEN: usize = 10;
 
-/// Saves the left of a scoreboard the watcher saw (RGBA, laid out at scale `k`) into `dir`, every
+/// Saves the left of a scoreboard the watcher saw (laid out at scale `k`) into `dir`, every
 /// player's name blacked out first, keeping the newest few. Only when the player turns on
 /// keeping them; otherwise the watcher's pictures are never written anywhere.
-pub fn keep_seen(dir: &Path, width: u32, height: u32, rgba: &[u8], k: f64) -> Result<(), String> {
-    let mut hidden = rgba.to_vec();
-    crate::scoreboard::hide_names(&mut hidden, width, height, k);
-    let rgb = hidden.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
+pub fn keep_seen(dir: &Path, mut strip: Strip, k: f64) -> Result<(), String> {
+    crate::scoreboard::hide_names(&mut strip, k);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("scoreboard-{}.png", local_time()));
-    write_png(&path, &Frame { width, height, rgb })?;
+    write_png(&path, &whole(&strip))?;
     prune(dir, KEEP_SEEN);
     Ok(())
+}
+
+/// `strip` as a picture as wide as the game's, black where it wasn't read, so the scoreboard is
+/// laid out in it as in any other.
+fn whole(Strip { width, height, across, rgba }: &Strip) -> Frame {
+    let across = *across.max(width);
+    let mut rgb = Vec::with_capacity(across as usize * *height as usize * 3);
+    for row in rgba.chunks_exact(*width as usize * 4) {
+        rgb.extend(row.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]));
+        rgb.resize(rgb.len() + (across - width) as usize * 3, 0);
+    }
+    Frame { width: across, height: *height, rgb }
 }
 
 /// Deletes all but the newest `keep` saved scoreboards in `dir`.
@@ -566,7 +577,15 @@ mod tests {
 
 #[cfg(test)]
 mod crop_tests {
-    use super::{client_crop, Edges};
+    use super::{client_crop, whole, Edges, Strip};
+
+    #[test]
+    fn keeps_a_strip_as_wide_as_the_game_was() {
+        let rgba = vec![1, 2, 3, 255, 4, 5, 6, 255];
+        let frame = whole(&Strip { width: 1, height: 2, across: 3, rgba });
+        assert_eq!((frame.width, frame.height), (3, 2));
+        assert_eq!(frame.rgb, [1, 2, 3, 0, 0, 0, 0, 0, 0, 4, 5, 6, 0, 0, 0, 0, 0, 0]);
+    }
 
     fn edges(left: i32, top: i32, right: i32, bottom: i32) -> Edges {
         Edges { left, top, right, bottom }

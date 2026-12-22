@@ -1,13 +1,13 @@
 /**
- * The end scoreboard's layout and the check that a picture is one, on scoreboards drawn at
- * 1280 × 720 (test/boards.ts): none of the game's art.
+ * The end scoreboard's layout and the check that a picture is one, on scoreboards drawn by
+ * test/boards.ts: none of the game's art.
  */
 import { describe, expect, it } from "vitest";
 import {
   boardMark,
   fateStrip,
+  findBoard,
   gameArea,
-  isEndScoreboard,
   KEEP,
   nameFate,
   readFates,
@@ -16,9 +16,11 @@ import {
   sameBoard,
   withoutRivals,
   type Fate,
+  type FateSample,
   type Rgba,
 } from "../src/index.ts";
 import {
+  alike,
   barred,
   board,
   darkEdges,
@@ -26,12 +28,18 @@ import {
   FOUR,
   H,
   ICONS,
-  K,
+  PALE,
   part,
-  RED,
   redAround,
   W,
 } from "./boards.ts";
+
+/** What `board(FOUR)`'s icons stand for in these tests. */
+const NAMES: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
+
+/** The four rows of the scoreboard in `image`, read with `samples`. */
+const read = (image: Rgba, samples: readonly FateSample[] = []) =>
+  readFates(image, findBoard(image)!, samples);
 
 describe("gameArea", () => {
   it("is the whole picture without bars", () => {
@@ -49,80 +57,92 @@ describe("gameArea", () => {
   });
 });
 
-describe("isEndScoreboard", () => {
-  it("knows the end scoreboard: its title and fates", () => {
-    expect(isEndScoreboard(board([ICONS[0]!, ICONS[1]!, ICONS[1]!, ICONS[2]!]))).toBe(true);
+describe("findBoard", () => {
+  it.each([
+    ["1280 × 720", { width: 1280, height: 720 }],
+    ["2560 × 1440", { width: 2560, height: 1440 }],
+    // Taller than 16:9, with no bars: the rows keep to the middle.
+    ["1920 × 1200", { width: 1920, height: 1200 }],
+  ])("finds it at every menu size the game has, at %s", (_, screen) => {
+    for (const size of [70, 75, 80, 85, 90, 95, 100]) {
+      const found = findBoard(board([ICONS[0]!, null, ICONS[1]!, ICONS[2]!], { ...screen, size }));
+      expect(found).toMatchObject({ size, marked: [true, false, true, true], me: 4 });
+    }
   });
 
   it("isn't fooled by the page before it, with the title but no fates", () => {
-    expect(isEndScoreboard(board([null, null, null, null]))).toBe(false);
+    expect(findBoard(board([null, null, null, null]))).toBeNull();
   });
 
   it("needs the title, and a dark red one isn't it", () => {
-    expect(isEndScoreboard(board(FOUR, null))).toBe(false);
-    expect(isEndScoreboard(board(FOUR, [80, 18, 20]))).toBe(false);
+    expect(findBoard(board(FOUR, { title: null }))).toBeNull();
+    expect(findBoard(board(FOUR, { title: [80, 18, 20] }))).toBeNull();
   });
 
   it("reads a title of any length, as in another language", () => {
-    expect(isEndScoreboard(board(FOUR, RED, { titleWidth: 105 }))).toBe(true);
-    expect(isEndScoreboard(board(FOUR, RED, { titleWidth: 480 }))).toBe(true);
+    expect(findBoard(board(FOUR, { titleWidth: 124 }))).not.toBeNull();
+    expect(findBoard(board(FOUR, { titleWidth: 565 }))).not.toBeNull();
   });
 
   it("takes no red area for the title: red round it is a red scene", () => {
-    expect(isEndScoreboard(redAround(board(FOUR)))).toBe(false);
+    expect(findBoard(redAround(board(FOUR)))).toBeNull();
   });
 
   it("needs the rows' scores, all but one at most", () => {
-    expect(isEndScoreboard(board(FOUR, RED, { scores: 4 }))).toBe(true);
-    expect(isEndScoreboard(board(FOUR, RED, { scores: 3 }))).toBe(false);
-    expect(readFates(board(FOUR, RED, { scores: 0 }), [])).toEqual([]);
+    expect(findBoard(board(FOUR, { scores: alike(4) }))).not.toBeNull();
+    expect(findBoard(board(FOUR, { scores: alike(3) }))).toBeNull();
+    expect(findBoard(board(FOUR, { scores: [] }))).toBeNull();
+  });
+
+  it("leaves out one with a description open over its scores, not to be told from another", () => {
+    const scores = alike(5, "001");
+    expect(findBoard(board(FOUR, { scores }))).not.toBeNull();
+    expect(findBoard(board(FOUR, { scores, described: true }))).toBeNull();
   });
 
   it("finds it inside black bars, as on a 16:10 or 21:9 screen", () => {
-    expect(isEndScoreboard(barred(board(FOUR), 40, 0))).toBe(true);
-    expect(isEndScoreboard(barred(board(FOUR), 0, 160))).toBe(true);
+    expect(findBoard(barred(board(FOUR), 40, 0))).not.toBeNull();
+    expect(findBoard(barred(board(FOUR), 0, 160))).not.toBeNull();
   });
 
-  it("finds it on a dimmer picture, judging white by the title", () => {
-    expect(isEndScoreboard(dimmed(board(FOUR), 0.55, 0.7))).toBe(true);
-    expect(isEndScoreboard(dimmed(board([null, null, null, null]), 0.55, 0.7))).toBe(false);
+  it("finds it on a dimmer picture, judging white by the title, and over a pale one", () => {
+    expect(findBoard(dimmed(board(FOUR), 0.55, 0.7))).not.toBeNull();
+    expect(findBoard(dimmed(board([null, null, null, null]), 0.55, 0.7))).toBeNull();
+    expect(findBoard(board(FOUR, { ground: PALE }))).toMatchObject({ size: 100, me: 4 });
+  });
+
+  it("knows the player's own row by its white score", () => {
+    for (const me of [0, 1, 2, 3, 4]) {
+      expect(findBoard(board(FOUR, { me }))?.me).toBe(me);
+      expect(findBoard(dimmed(board(FOUR, { me }), 0.6, 0.7))?.me).toBe(me);
+    }
+  });
+
+  it("claims no row when none stands out", () => {
+    expect(findBoard(board(FOUR, { me: null }))).toMatchObject({ size: 100, me: null });
   });
 });
 
-/** `image` with two of the digits of `row`'s score drawn as "1"s where there were "0"s. */
-function rescored(image: Rgba, row: number): Rgba {
-  const data = new Uint8ClampedArray(image.data);
-  const line = [396, 533, 670, 806, 943][row]!;
-  for (const digit of [962, 984]) {
-    for (let y = Math.round((line + 52) * K); y < (line + 80) * K; y++) {
-      for (let x = Math.round(digit * K); x < (digit + 16) * K; x++) {
-        const stroke = x >= (digit + 6) * K && x < (digit + 10) * K;
-        data.set(stroke ? [180, 180, 180] : [46, 64, 80], (y * image.width + x) * 4);
-      }
-    }
-  }
-  return { ...image, data };
-}
-
 describe("boardMark", () => {
+  const mark = (image: Rgba) => boardMark(image, findBoard(image)!);
   const first = board(FOUR);
-  const all = (from: Rgba) => [0, 1, 2, 3, 4].reduce(rescored, from);
 
   it("is the same for one match, dimmed, inside bars, or with fates still to come", () => {
     const later = board([ICONS[0]!, null, null, ICONS[2]!]);
     for (const image of [later, dimmed(first, 0.6, 0.7), barred(first, 40, 0)]) {
-      expect(sameBoard(boardMark(first), boardMark(image))).toBe(true);
+      expect(sameBoard(mark(first), mark(image))).toBe(true);
     }
   });
 
   it("differs when the scores do", () => {
-    expect(sameBoard(boardMark(first), boardMark(all(first)))).toBe(false);
-    expect(sameBoard(boardMark(first), [])).toBe(false);
+    const other = board(FOUR, { scores: alike(5, "110") });
+    expect(sameBoard(mark(first), mark(other))).toBe(false);
+    expect(sameBoard(mark(first), [])).toBe(false);
   });
 
   it("can go by only the survivors who are out, whose scores have stopped", () => {
-    const later = [1, 3, 4].reduce(rescored, first);
-    const marks = [boardMark(first), boardMark(later)] as const;
+    const later = board(FOUR, { scores: ["000", "110", "000", "110", "110"] });
+    const marks = [mark(first), mark(later)] as const;
     expect(sameBoard(...marks, [0, 2])).toBe(true);
     expect(sameBoard(...marks, [1, 3])).toBe(false);
     expect(sameBoard(...marks, [])).toBe(false);
@@ -132,7 +152,7 @@ describe("boardMark", () => {
 describe("withoutRivals", () => {
   it("lets a wrong name be put right: the icon reads as the new one from then on", () => {
     const image = board(FOUR);
-    const rows = readFates(image, []);
+    const rows = read(image);
     const wrong = [
       nameFate(image, rows[0]!, "killed"),
       nameFate(image, rows[1]!, "sacrificed"),
@@ -140,20 +160,14 @@ describe("withoutRivals", () => {
     ];
     const right = nameFate(image, rows[0]!, "escaped");
     // Kept, the old name ties with the new one, and neither is read.
-    expect(readFates(image, [...wrong, right])[0]!.read).toBeUndefined();
+    expect(read(image, [...wrong, right])[0]!.read).toBeUndefined();
     const samples = [...withoutRivals(image, rows[0]!.box, "escaped", wrong), right];
     expect(samples).toHaveLength(3);
-    expect(readFates(image, samples).map((r) => r.read?.fate)).toEqual([
-      "escaped",
-      "sacrificed",
-      "sacrificed",
-      "killed",
-    ]);
+    expect(read(image, samples).map((r) => r.read?.fate)).toEqual(NAMES);
   });
 });
 
 describe("fateStrip", () => {
-  const names: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
   const drawn = board([ICONS[0]!, ICONS[1]!, null, ICONS[2]!]);
   /** `drawn` 1123 wide, in whole numbers as every picture is. */
   const resized = () => {
@@ -167,16 +181,16 @@ describe("fateStrip", () => {
     ["at another size", resized()],
     ["inside black bars", barred(drawn, 40, 0)],
   ])("names and reads the icons as the whole picture does, %s", (_, image) => {
-    const rows = readFates(image, []);
+    const rows = read(image);
     const strip = fateStrip(image, rows);
     expect(strip.image.data).toHaveLength(strip.image.width * strip.image.height * 4);
     expect(strip.image.data.length).toBeLessThan(image.data.length / 50);
 
     const taught = rows.filter((r) => r.marked);
     expect(taught.map((r) => r.row)).toEqual([0, 1, 3]);
-    const samples = taught.map((r) => nameFate(image, r, names[r.row]!));
+    const samples = taught.map((r) => nameFate(image, r, NAMES[r.row]!));
     for (const [i, row] of strip.rows.filter((r) => r.marked).entries()) {
-      const { signature } = nameFate(strip.image, row, names[row.row]!);
+      const { signature } = nameFate(strip.image, row, NAMES[row.row]!);
       expect(signature.every((v, at) => Math.abs(v - samples[i]!.signature[at]!) < 1e-6)).toBe(
         true,
       );
@@ -197,49 +211,35 @@ describe("fateStrip", () => {
 });
 
 describe("readFates", () => {
+  const first = board(FOUR);
+  const samples = read(first).map((row) => nameFate(first, row, NAMES[row.row]!));
+
   it("asks about every fate at first, then reads them once named", () => {
-    const first = board([ICONS[0]!, ICONS[1]!, ICONS[1]!, ICONS[2]!]);
-    const rows = readFates(first, []);
+    const rows = read(first);
     expect(rows.map((r) => r.marked)).toEqual([true, true, true, true]);
     expect(rows.every((r) => r.read === undefined)).toBe(true);
 
-    const names: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
-    const samples = [0, 1, 3].map((i) => nameFate(first, rows[i]!, names[i]!));
-    const next = board([ICONS[2]!, ICONS[0]!, null, ICONS[1]!]);
-    expect(readFates(next, samples).map((r) => r.read?.fate)).toEqual([
-      "killed",
-      "escaped",
-      undefined,
-      "sacrificed",
-    ]);
-    expect(readFates(next, samples)[2]!.marked).toBe(false);
-  });
-
-  it("reads nothing from a picture that isn't the scoreboard", () => {
-    expect(readFates(board([ICONS[0]!], null), [])).toEqual([]);
+    const next = read(board([ICONS[2]!, ICONS[0]!, null, ICONS[1]!]), samples);
+    expect(next.map((r) => r.read?.fate)).toEqual(["killed", "escaped", undefined, "sacrificed"]);
+    expect(next[2]!.marked).toBe(false);
   });
 
   it("reads a part of the picture, given where the game is in it", () => {
-    const plain = board(FOUR);
-    const names: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
-    const samples = readFates(plain, []).map((row) => nameFate(plain, row, names[row.row]!));
     // A 21:9 screen: the game starts 160 in; the helper keeps KEEP of its height from there.
-    const wide = barred(plain, 0, 160);
+    const wide = barred(first, 0, 160);
     const area = gameArea(wide);
     const left = part(wide, area.x, Math.ceil(area.h * KEEP));
-    const inPart = { ...area, x: 0 };
-    expect(isEndScoreboard(left, inPart)).toBe(true);
-    expect(readFates(left, samples, inPart).map((r) => r.read?.fate)).toEqual(names);
+    const found = findBoard(left, { ...area, x: 0 });
+    expect(found).toMatchObject({ size: 100, me: 4 });
+    expect(readFates(left, found!, samples).map((r) => r.read?.fate)).toEqual(NAMES);
     // Without the area, the part alone doesn't show where the game is.
     expect(gameArea(part(wide, 0, 400))).toEqual({ x: 0, y: 0, w: 400, h: H });
   });
 
-  it("reads fates inside black bars with samples named without them", () => {
-    const plain = board(FOUR);
-    const names: Fate[] = ["escaped", "sacrificed", "sacrificed", "killed"];
-    const samples = readFates(plain, []).map((row) => nameFate(plain, row, names[row.row]!));
-    for (const image of [barred(plain, 40, 0), barred(plain, 0, 160)]) {
-      expect(readFates(image, samples).map((r) => r.read?.fate)).toEqual(names);
+  it("reads fates inside black bars, or at another menu size, with samples named without", () => {
+    const others = [barred(first, 40, 0), barred(first, 0, 160), board(FOUR, { size: 85 })];
+    for (const image of others) {
+      expect(read(image, samples).map((r) => r.read?.fate)).toEqual(NAMES);
     }
   });
 });

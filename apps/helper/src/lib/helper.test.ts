@@ -12,6 +12,7 @@ import {
   type RemoteAction,
   type StateMessage,
 } from "@fogroll/remote";
+import { KEEP } from "@fogroll/scoreboard";
 import {
   characterOf,
   initialState,
@@ -26,7 +27,7 @@ import { parseHistory } from "@fogroll/streak/history";
 import { stats } from "@fogroll/streak/stats";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSnapshot } from "../../../../packages/engine/test/fixture.ts";
-import { board, FOUR, ICONS } from "../../../../packages/scoreboard/test/boards.ts";
+import { alike, board, FOUR, ICONS, part } from "../../../../packages/scoreboard/test/boards.ts";
 import type { EarlyPress, HotkeyAction, SeenScoreboard, WatchStatus } from "./bridge.ts";
 import type { GameData } from "./data.ts";
 
@@ -103,8 +104,8 @@ const EITHER: Rules = {
   survivor: { need: "either", minEscapes: 2, hatchCounts: true },
 };
 const MINUTE = 60_000;
-/** A second match's icons: the same ones, as three died and one escaped. */
-const NEXT = [ICONS[1]!, ICONS[2]!, ICONS[0]!, ICONS[1]!];
+/** A second match: the same icons, as three died and one escaped, and other scores. */
+const NEXT = board([ICONS[1]!, ICONS[2]!, ICONS[0]!, ICONS[1]!], { scores: alike(5, "110") });
 /** Three killers that can be rolled (k0, k1 and k2), six survivors and their perks. */
 const DATA: GameData = {
   meta: { snapshotFile: "data/snapshot.0.json", gameVersion: "1.0.0", generatedAt: "" },
@@ -127,28 +128,14 @@ const nextMatch = () => vi.advanceTimersByTimeAsync(10 * MINUTE);
 const press = (action: HotkeyAction) => rust.hotkey(action);
 
 let id = 0;
+/** The watcher sees `picture`, and hands over the left of it. */
 async function see(picture: Picture) {
-  rust.picture = picture;
-  const { width, height } = picture;
-  rust.seen({ id: ++id, width, height, marked: [true, true, true, true] } satisfies SeenScoreboard);
+  const { width: across, height } = picture;
+  const width = Math.round(height * KEEP);
+  rust.picture = part(picture, 0, width);
+  const marked: SeenScoreboard["marked"] = [true, true, true, true];
+  rust.seen({ id: ++id, width, height, across, marked } satisfies SeenScoreboard);
   await vi.advanceTimersByTimeAsync(5);
-}
-
-/** The same picture with other scores, as another match has: its marks moved a little. */
-function anotherMatch(picture: Picture): Picture {
-  const data = new Uint8ClampedArray(picture.data);
-  const { width, height } = picture;
-  for (let y = 0; y < height; y++) {
-    // The scores' columns, their two halves swapped.
-    const [from, to] = [480, 512];
-    for (let x = from; x < to; x++) {
-      for (let c = 0; c < 4; c++) {
-        const a = (y * width + x) * 4 + c;
-        data[a] = picture.data[(((y + 7) % height) * width + (from + to - 1 - x)) * 4 + c]!;
-      }
-    }
-  }
-  return { width, height, data };
 }
 
 beforeEach(() => {
@@ -195,7 +182,7 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
     const key = { action: "count-3", keys: "control+alt+Digit3", typing: false } as const;
     helper.hotkeys = [{ ...key, registered: true }];
-    await see(anotherMatch(board(NEXT)));
+    await see(NEXT);
     expect(helper.offer).toMatchObject({ kind: "enter", label: "3 kills", likely: false });
     // The key the overlay names does enter it.
     expect(helper.notice?.text).toBe("Scoreboard: 3 kills? Ctrl+Alt+3 enters it");
@@ -211,7 +198,7 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
     const key = { action: "count-3", keys: "control+alt+Digit3", typing: false } as const;
     helper.hotkeys = [{ ...key, registered: false }];
-    await see(anotherMatch(board(NEXT)));
+    await see(NEXT);
     expect(helper.notice?.text).toBe("Scoreboard: 3 kills? Enter it in the helper");
   });
 

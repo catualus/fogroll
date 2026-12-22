@@ -1,14 +1,14 @@
 //! The watcher's capture of the game's window (capture.rs takes the hotkey's one picture). It
-//! stays open while the watcher runs, and reads back only the few boxes the scoreboard check
-//! needs (scoreboard.rs), about 50 KB a look at 1440p, never the whole frame; the left of the
-//! game is read once, when the scoreboard is found.
+//! stays open while the watcher runs, and reads back only the few small blocks the scoreboard
+//! check needs (scoreboard.rs), 1% of the picture while there's no title, never the whole frame;
+//! the left of the game is read once, when the scoreboard is found.
 //!
 //! As capture.rs: Windows Graphics Capture hands over what it has already drawn of the window.
 //! Nothing is sent to the game and its process is never opened. The device runs at a low GPU
 //! priority, and the session asks Windows for at most two frames a second.
 
 use crate::capture::{border_can_go, client_crop, d3d_device, runtime, window_edges};
-use crate::scoreboard::{self, Layout, Rect, Regions};
+use crate::scoreboard::{self, Layout, Rect, Span, Strip};
 use windows::core::{factory, Interface};
 use windows::Foundation::TimeSpan;
 use windows::Graphics::Capture::{
@@ -40,14 +40,6 @@ fn fail(what: &'static str) -> impl Fn(windows::core::Error) -> String {
 pub struct Look {
     /// The end scoreboard's layout, and which survivors have a fate, when it shows.
     pub found: Option<(Layout, [bool; 4])>,
-}
-
-/// The left of the game's picture as the scoreboard showed, for the window to read the fates
-/// from: RGBA, row by row. The game's picture starts at its top left corner and is `height` tall.
-pub struct Strip {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
 }
 
 pub struct Session {
@@ -146,13 +138,12 @@ impl Session {
             None => (0, 0, width, height),
         };
         let mut failed = None;
-        let found = scoreboard::find_in_parts(client.2, client.3, |regions, boxes| {
+        let found = scoreboard::find_in_parts(client.2, client.3, |regions, spans| {
             if failed.is_some() {
                 return;
             }
-            let spans: Vec<_> = boxes.iter().filter_map(|&r| regions.span(r)).collect();
-            match self.read(&texture, (client.0, client.1), &spans) {
-                Ok(parts) => spans.into_iter().zip(parts).for_each(|(s, rgb)| regions.add(s, rgb)),
+            match self.read(&texture, (client.0, client.1), spans) {
+                Ok(parts) => spans.iter().zip(parts).for_each(|(&s, rgb)| regions.add(s, rgb)),
                 Err(e) => failed = Some(e),
             }
         });
@@ -166,18 +157,19 @@ impl Session {
     }
 
     /// The left of the game's picture (KEEP of its height across) on the frame last looked at,
-    /// laid out as `layout` says.
-    pub fn strip(&mut self, layout: Layout) -> Result<Strip, String> {
+    /// where `layout` says the game is.
+    pub fn strip(&mut self, Layout { area, .. }: Layout) -> Result<Strip, String> {
         let (frame, client) = self.last.as_ref().ok_or("No frame to read")?;
         let (frame, client) = (frame.clone(), *client);
         let texture = texture_of(&frame)?;
-        let tall = scoreboard::MEASURED * layout.k;
-        let r = Rect { x: layout.x, y: layout.y, w: tall * scoreboard::KEEP, h: tall };
-        let span @ (x0, y0, x1, y1) =
-            Regions::new(client.2, client.3).span(r).ok_or("The game's picture is empty")?;
+        let left = Rect { w: area.w.min(area.h * scoreboard::KEEP), ..area };
+        let span @ (x0, y0, x1, y1) = left.pixels(client.2, client.3);
+        if x1 <= x0 || y1 <= y0 {
+            return Err("The game's picture is empty".into());
+        }
         let rgb = self.read(&texture, (client.0, client.1), &[span])?.remove(0);
         let rgba = rgb.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect();
-        Ok(Strip { width: x1 - x0, height: y1 - y0, rgba })
+        Ok(Strip { width: x1 - x0, height: y1 - y0, across: area.w as u32, rgba })
     }
 
     /// Reads back `spans` of `texture` (in the client area, which starts at `offset`), each as
@@ -186,7 +178,7 @@ impl Session {
         &mut self,
         texture: &ID3D11Texture2D,
         offset: (u32, u32),
-        spans: &[(u32, u32, u32, u32)],
+        spans: &[Span],
     ) -> Result<Vec<Vec<u8>>, String> {
         if spans.is_empty() {
             return Ok(Vec::new());
@@ -432,17 +424,21 @@ mod tests {
     #[test]
     #[ignore]
     fn captures_a_drawn_scoreboard() {
-        let three = [true, true, false, true];
-        for (name, want) in [("four-fates.png", Some([true; 4])), ("three-fates.png", Some(three))] {
+        let boards = [
+            ("four-fates.png", [true; 4]),
+            ("three-fates.png", [true, true, false, true]),
+            ("small-menus.png", [true; 4]),
+        ];
+        for (name, want) in boards {
             let image = open(name);
             let (found, strip) = watch(show(&image));
-            assert_eq!(found, want, "{name}");
-            // The left of the picture, as drawn: 1060/1440 of its height across.
+            assert_eq!(found, Some(want), "{name}");
+            // The left of the picture, as drawn: 1296/1440 of its height across.
             let strip = strip.unwrap();
-            assert_eq!((strip.width, strip.height), (530, 720), "{name}");
-            for (x, y) in [(5, 5), (75, 90), (145, 198), (300, 400), (529, 719)] {
+            assert_eq!((strip.width, strip.height, strip.across), (648, 720, 1280), "{name}");
+            for (x, y) in [(5, 5), (75, 100), (170, 170), (300, 400), (598, 210), (647, 719)] {
                 let at = |w: u32| ((y * w + x) * 4) as usize;
-                let (got, drawn) = (&strip.rgba[at(530)..][..3], &image.rgba[at(1280)..][..3]);
+                let (got, drawn) = (&strip.rgba[at(648)..][..3], &image.rgba[at(1280)..][..3]);
                 assert_eq!(got, drawn, "{name} at {x}, {y}");
             }
         }

@@ -7,12 +7,12 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { readFates } from "../src/index.ts";
+import { findBoard } from "../src/index.ts";
 import { fixtureBoards } from "./boards.ts";
 
 const DIR = resolve(import.meta.dirname, "..", "fixtures");
 const expected = JSON.parse(readFileSync(join(DIR, "expected.json"), "utf8")) as {
-  cases: { file: string; marked: boolean[] | null }[];
+  cases: { file: string; size: number | null; marked: boolean[] | null }[];
 };
 
 describe("fixtures", () => {
@@ -29,8 +29,9 @@ describe("fixtures", () => {
       .toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([image.width, image.height]);
     expect(Buffer.compare(data, Buffer.from(image.data as Uint8ClampedArray))).toBe(0);
-    const rows = readFates(image, []);
-    const marked = rows.length ? rows.map((r) => r.marked) : null;
-    expect(marked).toEqual(expected.cases.find((c) => c.file === file)?.marked);
+    const found = findBoard(image);
+    expect({ file, size: found?.size ?? null, marked: found?.marked ?? null }).toEqual(
+      expected.cases.find((c) => c.file === file),
+    );
   });
 });

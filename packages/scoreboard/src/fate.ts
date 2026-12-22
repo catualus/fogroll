@@ -15,8 +15,9 @@
 import { resample, type Box, type Rgba } from "./image.ts";
 
 /**
- * The fates the scoreboard shows. A disconnect has its own icon, not yet seen. "died" is an icon
- * the player only said didn't escape, so it's one of the skulls: enough for a result.
+ * The fates the scoreboard shows. Leaving the match has an icon of its own: a white flag on the one
+ * board seen with it, where bots had taken two players' places. "died" is an icon the player only
+ * said didn't escape, so it's one of the skulls: enough for a result.
  */
 export type Fate = "escaped" | "sacrificed" | "killed" | "disconnected" | "died";
 

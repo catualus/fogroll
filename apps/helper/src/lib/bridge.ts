@@ -123,6 +123,8 @@ export interface SeenScoreboard {
   /** The left of the game's picture, from its top left corner, at the game's full height. */
   width: number;
   height: number;
+  /** How wide the game's whole picture is. */
+  across: number;
   /** Which of the four survivors have a fate, top to bottom. */
   marked: [boolean, boolean, boolean, boolean];
 }

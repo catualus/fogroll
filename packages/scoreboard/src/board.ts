@@ -1,12 +1,15 @@
 /**
- * Where things sit on the end scoreboard, and whether a picture shows one at all. Measured at
- * 2560 × 1440 and scaled by the picture's height, which assumes the game scales its menus with the
- * height. Black bars round the game (a 16:9 picture on a 16:10 or 21:9 screen) are trimmed first.
+ * Where things sit on the end scoreboard, and whether a picture shows one at all.
+ *
+ * Measured at 2560 × 1440 with the game's menus at 100%. The game draws them to fit the screen (its
+ * width or its height, whichever leaves them smaller), times the menu size in the player's own
+ * settings: the title from the top left corner, the rows from the left edge and the vertical
+ * middle. A picture doesn't say its menu size, so each is tried, and the scores tell which it is:
+ * they're lined up on the right, so all five end where they should at one size only. Black bars
+ * round the game (a 16:9 picture on a 16:10 or 21:9 screen) are trimmed first.
  *
  * Colours are judged against the red title rather than fixed levels, so a darker picture (HDR,
  * a dimmer capture) reads like a bright one: scripts/eval.ts measures both.
- *
- * Everything read lies left of x = 1030 (of 2560): a caller may keep only that much (KEEP).
  */
 import {
   FATE,
@@ -19,42 +22,70 @@ import {
 } from "./fate.ts";
 import type { Box, Rgba } from "./image.ts";
 
-/** The height the layout was measured at. */
-const MEASURED = 1440;
-/** Each player's name line, top to bottom; the killer's is last. */
-const NAME_LINES = [396, 533, 670, 806, 943] as const;
+/** The size of the picture the layout is measured on. */
+const MEASURED = { w: 2560, h: 1440 } as const;
+/** The menu sizes tried, in percent: the game's go from 70 to 100, and this leaves some room. */
+const SIZES = { least: 65, most: 105 } as const;
+/** Each player's name line, from the vertical middle of the picture; the killer's is last. */
+const NAME_LINES = [-381, -220, -59, 101, 262] as const;
 /** The fate icon: centred on the name line, this far across, in a box this wide. */
-const FATE_X = 290;
-const FATE_SIDE = 48;
+const FATE_X = 341;
+const FATE_SIDE = 56.5;
 /**
- * The start of the red title. Only its first 100 px are judged: "SCOREBOARD" runs on to 400, but
+ * The start of the red title. Only its first 118 px are judged: "SCOREBOARD" runs on to 470, but
  * the title is another word in another language, and any is at least this long.
  */
-const TITLE: Box = { x: 110, y: 152, w: 100, h: 38 };
+const TITLE: Box = { x: 129, y: 179, w: 118, h: 45 };
 /**
  * Beside the title, where the end screens have no red at all: left of it, and the bands above
  * (the white "MATCH") and below. Red in-match scenes are red there too.
  */
 const AROUND_TITLE: readonly Box[] = [
-  { x: 60, y: 152, w: 40, h: 38 },
-  { x: 110, y: 112, w: 100, h: 34 },
-  { x: 110, y: 200, w: 100, h: 32 },
+  { x: 70, y: 179, w: 48, h: 45 },
+  { x: 129, y: 132, w: 118, h: 40 },
+  { x: 129, y: 235, w: 118, h: 38 },
 ];
 /** The title's middle red, as taken (SDR): 202–205 on every end screen measured. */
 const TITLE_RED = 204;
+/** A box in each player's row, across from the left edge and down from their name line. */
+interface InRow {
+  readonly x: number;
+  readonly below: number;
+  readonly w: number;
+  readonly h: number;
+}
 /**
- * Each player's score: right-aligned at x 1021, its digits 52–80 below the name line. Digits, so
- * the same in every language. Light grey (170–190) but the player's own, which is white.
+ * Each player's score: its digits end at x 1202, 61–95 below the name line. Digits, so the same in
+ * every language. They're a see-through white, so grey, but the player's own, which are white.
  */
-const SCORE = { x: 940, w: 90, below: 50, h: 34 } as const;
+const SCORE: InRow = { x: 1106, below: 59, w: 106, h: 40 };
+/** Where every score's last digit is, and the empty space right of it, where none has a digit. */
+const LAST_DIGIT: InRow = { x: 1188, below: 61, w: 14, h: 34 };
+const PAST_SCORE: InRow = { x: 1204, below: 61, w: 22, h: 34 };
+/**
+ * How far a digit's pixels are from the row behind it towards white. A grey score is 35–65% of the
+ * way there on any background, so a bright sky behind the rows hides none.
+ */
+const SCORE_LIFT = 0.25;
+/**
+ * The least the five scores must come to (Score's `ends`, added up) at the size they fit best. Real
+ * scoreboards came to 1.5 or more, and the page before one to 0.3. One with an item's description
+ * over three of its scores came to 0.6: left out, or it would be taken for another match's.
+ */
+const LEAST_ENDS = 1;
+/**
+ * The player's own score: how white it is at least (Score's `white`), and how many times the next
+ * whitest. On real scoreboards it was 95% of the way to white (73% on one dimmed to 60%), 1.6
+ * times the next or more, and 1.27 times with a contrast filter on. The others were within 1.21
+ * times of each other.
+ */
+const OWN = { white: 0.65, ahead: 1.25 } as const;
 /**
  * A score's mark: its grid, fine enough to keep digits apart, and how alike the same score is.
  * On two real matches, resized, dimmed and compressed, one score was at least 0.91 alike and two
  * different ones at most 0.85.
  */
 const MARK = { across: 45, down: 17, alike: 0.88 } as const;
-/** How far above the rest of its box a digit's pixels are, as taken (the row behind is 45–85). */
-const SCORE_LIFT = 60;
 /**
  * Where a fate icon's white starts, as taken: its brightest pixels are 248–254, the row behind it
  * under 90. Set low between them, as a dimmed picture loses more of its white than of the title's
@@ -62,13 +93,35 @@ const SCORE_LIFT = 60;
  */
 const WHITE = 160;
 /**
- * How much of the game's picture is ever read, from its left edge, as a share of its height (the
- * layout scales by height): the scores end by x = 1030 of the measured 2560 × 1440, and this
- * leaves room to spare. A caller reading only part of a picture to save work keeps at least this.
+ * How much of the game's picture is ever read, from its left edge, as a share of its height: up to
+ * the space right of the scores, at the largest menu size. A caller reading only part of a picture
+ * to save work keeps at least this.
  */
-export const KEEP = 1060 / MEASURED;
+export const KEEP = 1296 / MEASURED.h;
 /** The most a black bar's brightest channel may be (compression leaves a little). */
 const BAR = 12;
+
+/** Where the scoreboard is drawn in an image. */
+interface Layout {
+  /** The top left corner of the game's picture. */
+  readonly x: number;
+  readonly y: number;
+  /** The vertical middle of the game's picture. */
+  readonly middle: number;
+  /** How many of the image's pixels a measured one is. */
+  readonly k: number;
+}
+
+/** The end scoreboard, found in a picture. */
+export interface FoundBoard {
+  readonly layout: Layout;
+  /** The game's menu size, in percent. */
+  readonly size: number;
+  /** Which of the four survivors have a fate, top to bottom. */
+  readonly marked: readonly boolean[];
+  /** The player's own row: a survivor (0–3) or the killer (4); null when no score is clearly it. */
+  readonly me: number | null;
+}
 
 /** One survivor's row as read: where its fate icon is, and what it says, if known. */
 export interface FateRow {
@@ -79,13 +132,6 @@ export interface FateRow {
   readonly marked: boolean;
   /** Undefined when no learned fate clearly matches: the one to ask about. */
   readonly read: FateRead | undefined;
-}
-
-/** Where the game's picture sits in an image, and its scale against the measured layout. */
-interface Layout {
-  readonly x: number;
-  readonly y: number;
-  readonly k: number;
 }
 
 /** Whether `n` pixels from (x, y), a step of (dx, dy) apart, are all bar-black. */
@@ -130,13 +176,19 @@ export function gameArea(image: Rgba): Box {
   return Math.abs(inner.w / inner.h - 16 / 9) <= 0.02 ? inner : whole;
 }
 
-function layoutOf(image: Rgba, area: Box = gameArea(image)): Layout {
-  return { x: area.x, y: area.y, k: area.h / MEASURED };
+function layoutAt(area: Box, size: number): Layout {
+  const fitted = Math.min(area.w / MEASURED.w, area.h / MEASURED.h);
+  return { x: area.x, y: area.y, middle: area.y + area.h / 2, k: (fitted * size) / 100 };
 }
 
-function place(layout: Layout, box: Box): Box {
-  const { x, y, k } = layout;
+/** `box` as drawn, measured from the top left corner, as the title is. */
+function fromCorner({ x, y, k }: Layout, box: Box): Box {
   return { x: x + box.x * k, y: y + box.y * k, w: box.w * k, h: box.h * k };
+}
+
+/** `box` as drawn, measured from the left edge and the vertical middle, as the rows are. */
+function fromMiddle({ x, middle, k }: Layout, box: Box): Box {
+  return { x: x + box.x * k, y: middle + box.y * k, w: box.w * k, h: box.h * k };
 }
 
 /** Calls `visit` with each pixel of `box`, kept inside the image. */
@@ -154,18 +206,17 @@ function each(image: Rgba, box: Box, visit: (r: number, g: number, b: number) =>
   }
 }
 
-function fateBoxAt(layout: Layout, row: number): Box {
-  const y = NAME_LINES[row]!;
-  const side = FATE_SIDE;
-  return place(layout, { x: FATE_X - side / 2, y: y - side / 2, w: side, h: side });
+/** The box survivor `row`'s (0–3) fate icon sits in; row 4 is the killer's emblem. */
+export function fateBox({ layout }: Pick<FoundBoard, "layout">, row: number): Box {
+  const half = FATE_SIDE / 2;
+  const y = NAME_LINES[row]! - half;
+  return fromMiddle(layout, { x: FATE_X - half, y, w: FATE_SIDE, h: FATE_SIDE });
 }
 
-/**
- * The box survivor `row`'s (0–3) fate icon sits in; row 4 is the killer's emblem. `area` is the
- * game's picture (gameArea), found here when left out.
- */
-export function fateBox(image: Rgba, row: number, area?: Box): Box {
-  return fateBoxAt(layoutOf(image, area), row);
+/** `part` of player `row`'s (0–4) score as drawn: all of it, or where it ends. */
+function scoreBox(layout: Layout, row: number, part = SCORE): Box {
+  const { x, below, w, h } = part;
+  return fromMiddle(layout, { x, y: NAME_LINES[row]! + below, w, h });
 }
 
 const isRed = (r: number, g: number, b: number) => r >= 60 && r > 2 * Math.max(g, b);
@@ -175,11 +226,11 @@ const isRed = (r: number, g: number, b: number) => r >= 60 && r > 2 * Math.max(g
  * brighter picture's whites are white already); null when there's no title.
  *
  * A title is red letters with only narrow gaps: on the end screens 93% of the columns of its
- * first 100 px hold red, and none of the area round it. Its middle red is 202–205 as taken; red
+ * first 118 px hold red, and none of the area round it. Its middle red is 202–205 as taken; red
  * scenes in a match are darker, or red round it too. scripts/eval.ts measures this.
  */
 function lightOf(image: Rgba, layout: Layout): number | null {
-  const box = place(layout, TITLE);
+  const box = fromCorner(layout, TITLE);
   const x0 = Math.max(0, Math.round(box.x));
   const x1 = Math.min(image.width, Math.round(box.x + box.w));
   const y0 = Math.max(0, Math.round(box.y));
@@ -202,71 +253,90 @@ function lightOf(image: Rgba, layout: Layout): number | null {
     if (inColumn >= 3) lettered++;
   }
   if (lettered / (x1 - x0) < 0.75) return null;
-  if (AROUND_TITLE.some((around) => redShare(image, place(layout, around)) > 0.05)) return null;
-  let middle = 0;
-  for (let seen = 0; middle < 256; middle++) {
-    seen += reds[middle]!;
-    if (seen * 2 >= red) break;
+  if (AROUND_TITLE.some((around) => redShare(image, fromCorner(layout, around)) > 0.05)) {
+    return null;
   }
+  const middle = middleOf(reds, red);
   return middle < TITLE_RED / 2 ? null : Math.min(1, middle / TITLE_RED);
 }
 
-/** The share of `box` that is strongly red. */
-function redShare(image: Rgba, box: Box): number {
+/** The value at the middle of `counts` (of `all` in all). */
+function middleOf(counts: Uint32Array, all: number): number {
+  let value = 0;
+  for (let seen = 0; value < 256; value++) {
+    seen += counts[value]!;
+    if (seen * 2 >= all) break;
+  }
+  return value;
+}
+
+/** The share of `box`'s pixels that `is` true of; 0 for a box outside the image. */
+function shareOf(image: Rgba, box: Box, is: (r: number, g: number, b: number) => boolean): number {
   let all = 0;
-  let red = 0;
+  let some = 0;
   each(image, box, (r, g, b) => {
     all++;
-    if (isRed(r, g, b)) red++;
+    if (is(r, g, b)) some++;
   });
-  return all ? red / all : 0;
+  return all ? some / all : 0;
+}
+
+const redShare = (image: Rgba, box: Box) => shareOf(image, box, isRed);
+
+/** A player's score as it looks at one layout. */
+interface Score {
+  /** Whether digits stand out from the rest of the box. */
+  readonly shown: boolean;
+  /** How well it ends where scores do: the digit in the last one's place, less any past it. */
+  readonly ends: number;
+  /** How white it is: 0 like the row behind it, 1 as white as this picture gets. */
+  readonly white: number;
 }
 
 /**
- * Whether player `row` (0–4) shows a score: digits standing out from the rest of their box. On
- * the real scoreboards every row does, 18–23% of the box; no other screen measured had more than
- * two such rows. Judged against the box's own middle, so it holds on any background.
+ * Player `row`'s (0–4) score. On the real scoreboards digits cover 18–23% of every row's box; no
+ * other screen measured had more than two such rows. Judged against the box's own middle, so it
+ * holds on any background.
  */
-function scored(image: Rgba, layout: Layout, row: number, light: number): boolean {
-  const box = place(layout, {
-    x: SCORE.x,
-    y: NAME_LINES[row]! + SCORE.below,
-    w: SCORE.w,
-    h: SCORE.h,
-  });
+function scoreAt(image: Rgba, layout: Layout, row: number, light: number): Score {
   const counts = new Uint32Array(256);
   let all = 0;
-  each(image, box, (r, g, b) => {
+  each(image, scoreBox(layout, row), (r, g, b) => {
     all++;
     counts[Math.min(r, g, b)]!++;
   });
-  if (all === 0) return false;
-  let middle = 0;
-  for (let seen = 0; middle < 256; middle++) {
-    seen += counts[middle]!;
-    if (seen * 2 >= all) break;
-  }
+  if (all === 0) return { shown: false, ends: 0, white: 0 };
+  const middle = middleOf(counts, all);
+  const toWhite = Math.max(1, 255 * light - middle);
+  const from = Math.ceil(middle + SCORE_LIFT * toWhite);
   let lifted = 0;
-  for (let v = Math.ceil(middle + SCORE_LIFT * light); v < 256; v++) lifted += counts[v]!;
+  for (let v = from; v < 256; v++) lifted += counts[v]!;
   const share = lifted / all;
-  return share > 0.06 && share < 0.45;
+  const digit = (r: number, g: number, b: number) => Math.min(r, g, b) >= from;
+  const inside = shareOf(image, scoreBox(layout, row, LAST_DIGIT), digit);
+  const past = shareOf(image, scoreBox(layout, row, PAST_SCORE), digit);
+  // The brightest 5% of the box: the insides of its digits, clear of their softened edges.
+  let brightest = 255;
+  for (let seen = counts[255]!; seen < all * 0.05;) seen += counts[--brightest]!;
+  return {
+    shown: share > 0.06 && share < 0.45,
+    ends: inside - past,
+    white: (brightest - middle) / toWhite,
+  };
 }
 
-/**
- * Whether the picture is laid out as the scoreboard: a score on at least 4 of the 5 rows (one may
- * be odd, as a player who left could be).
- */
-function laidOut(image: Rgba, layout: Layout, light: number): boolean {
-  let rows = 0;
-  for (let row = 0; row < NAME_LINES.length; row++) {
-    if (scored(image, layout, row, light)) rows++;
-  }
-  return rows >= 4;
+/** The row whose score is white where the others are grey: the player's own; null if none is. */
+function ownRow(scores: readonly Score[]): number | null {
+  const [most, next] = scores
+    .map((score, row) => ({ row, white: score.shown ? score.white : 0 }))
+    .sort((a, b) => b.white - a.white);
+  const clear = most!.white >= OWN.white && most!.white >= OWN.ahead * next!.white;
+  return clear ? most!.row : null;
 }
 
 /**
  * Whether a white, icon-sized mark sits in `box`: some of it white (for how `light` the picture
- * is), most of it not. On the real scoreboards a fate is 12–24% white; the game seen mid-match
+ * is), most of it not. On the real scoreboards a fate is 11–24% white; the game seen mid-match
  * never had all four rows so.
  */
 function marked(image: Rgba, box: Box, light: number): boolean {
@@ -277,43 +347,53 @@ function marked(image: Rgba, box: Box, light: number): boolean {
     h: (box.h * 5) / 6,
   };
   const least = WHITE * light;
-  let all = 0;
-  let white = 0;
-  each(image, inner, (r, g, b) => {
-    all++;
-    if (Math.min(r, g, b) > least) white++;
-  });
-  const share = all ? white / all : 0;
+  const share = shareOf(image, inner, (r, g, b) => Math.min(r, g, b) > least);
   return share > 0.05 && share < 0.4;
 }
 
-/**
- * Whether `image` is the end scoreboard: the red title is there, the rows show scores, and at
- * least one survivor row has a fate. Each is independent evidence; none relies on the title's
- * words, so any game language reads. The match-details page before it has the title but neither
- * scores nor fates. scripts/eval.ts measures it on labelled screenshots. `area` is the game's
- * picture (gameArea), found here when left out.
- */
-export function isEndScoreboard(image: Rgba, area?: Box): boolean {
-  const layout = layoutOf(image, area);
-  const light = lightOf(image, layout);
-  if (light === null || !laidOut(image, layout, light)) return false;
-  return [0, 1, 2, 3].some((row) => marked(image, fateBoxAt(layout, row), light));
-}
+const SURVIVORS = [0, 1, 2, 3] as const;
+/** Every player's row: the four survivors, then the killer. */
+const PLAYERS = [...SURVIVORS, 4] as const;
 
 /**
- * Each survivor row's fate, read with the player's `samples`; empty if it isn't a scoreboard.
- * `area` is the game's picture (gameArea), found here when left out.
+ * The end scoreboard in `image`, or null when it doesn't show one: the red title is there, the
+ * rows show scores (all but one at least, as a player who left could be odd) that end where they
+ * should, and at least one survivor has a fate. Each is independent evidence; none relies on the
+ * title's words, so any game language reads. The match-details page before it has the title but
+ * neither scores nor fates. scripts/eval.ts measures it on labelled screenshots. `area` is the
+ * game's picture (gameArea), found here when left out.
  */
-export function readFates(image: Rgba, samples: readonly FateSample[], area?: Box): FateRow[] {
-  const layout = layoutOf(image, area);
-  const light = lightOf(image, layout);
-  if (light === null || !laidOut(image, layout, light)) return [];
-  const rows = [0, 1, 2, 3].map((row): FateRow => {
-    const box = fateBoxAt(layout, row);
-    return { row, box, marked: marked(image, box, light), read: undefined };
-  });
-  return rows.some((r) => r.marked) ? rereadFates(image, rows, samples) : [];
+export function findBoard(image: Rgba, area: Box = gameArea(image)): FoundBoard | null {
+  let best: { size: number; layout: Layout; light: number; scores: Score[]; ends: number } | null =
+    null;
+  for (let size: number = SIZES.least; size <= SIZES.most; size++) {
+    const layout = layoutAt(area, size);
+    const light = lightOf(image, layout);
+    if (light === null) continue;
+    const scores = PLAYERS.map((row) => scoreAt(image, layout, row, light));
+    const ends = scores.reduce((sum, score) => sum + score.ends, 0);
+    if (ends > (best?.ends ?? LEAST_ENDS)) best = { size, layout, light, scores, ends };
+  }
+  if (!best) return null;
+  const { size, layout, light, scores } = best;
+  if (scores.filter((score) => score.shown).length < 4) return null;
+  const fates = SURVIVORS.map((row) => marked(image, fateBox({ layout }, row), light));
+  return fates.includes(true) ? { layout, size, marked: fates, me: ownRow(scores) } : null;
+}
+
+/** Each survivor row's fate on `board`, found in `image`, read with the player's `samples`. */
+export function readFates(
+  image: Rgba,
+  board: FoundBoard,
+  samples: readonly FateSample[],
+): FateRow[] {
+  const rows = board.marked.map((marked, row): FateRow => ({
+    row,
+    box: fateBox(board, row),
+    marked,
+    read: undefined,
+  }));
+  return rereadFates(image, rows, samples);
 }
 
 /** `rows` of `image` read again, with other samples than they were read with. */
@@ -355,20 +435,15 @@ export function fateStrip(
 }
 
 /**
- * The five scores as numbers to compare: two pictures of one match's scoreboard have the same
- * mark (sameBoard), whenever each was taken and whichever fates show, and two matches don't, as
- * their scores differ. `area` is the game's picture (gameArea), found here when left out.
+ * The five scores of `board`, found in `image`, as numbers to compare: two pictures of one match's
+ * scoreboard have the same mark (sameBoard), whenever each was taken and whichever fates show, and
+ * two matches don't, as their scores differ.
  */
-export function boardMark(image: Rgba, area?: Box): number[] {
-  const layout = layoutOf(image, area);
-  return NAME_LINES.flatMap((line) => {
-    const box = place(layout, { x: SCORE.x, y: line + SCORE.below, w: SCORE.w, h: SCORE.h });
-    return Array.from(whiteness(image, box, MARK.across, MARK.down));
-  });
+export function boardMark(image: Rgba, { layout }: FoundBoard): number[] {
+  return PLAYERS.flatMap((row) =>
+    Array.from(whiteness(image, scoreBox(layout, row), MARK.across, MARK.down)),
+  );
 }
-
-/** Every player's row: the four survivors, then the killer. */
-const PLAYERS = [0, 1, 2, 3, 4] as const;
 
 /**
  * Whether two marks are of one match's scoreboard, judged by `rows`: while others still play,

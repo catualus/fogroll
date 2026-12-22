@@ -1,8 +1,9 @@
 {
-  "about": "Written by packages/scoreboard/scripts/fixtures.ts. marked: which survivors have a fate, or null when it isn't the end scoreboard.",
+  "about": "Written by packages/scoreboard/scripts/fixtures.ts. size: the game's menu size, in percent; marked: which survivors have a fate. Both null when it isn't the end scoreboard.",
   "cases": [
     {
       "file": "four-fates.png",
+      "size": 100,
       "marked": [
         true,
         true,
@@ -12,6 +13,7 @@
     },
     {
       "file": "three-fates.png",
+      "size": 100,
       "marked": [
         true,
         true,
@@ -21,18 +23,22 @@
     },
     {
       "file": "no-fates.png",
+      "size": null,
       "marked": null
     },
     {
       "file": "no-title.png",
+      "size": null,
       "marked": null
     },
     {
       "file": "dark-title.png",
+      "size": null,
       "marked": null
     },
     {
       "file": "short-title.png",
+      "size": 100,
       "marked": [
         true,
         true,
@@ -42,14 +48,17 @@
     },
     {
       "file": "red-around.png",
+      "size": null,
       "marked": null
     },
     {
       "file": "three-scores.png",
+      "size": null,
       "marked": null
     },
     {
       "file": "four-scores.png",
+      "size": 100,
       "marked": [
         true,
         true,
@@ -58,7 +67,53 @@
       ]
     },
     {
+      "file": "described.png",
+      "size": null,
+      "marked": null
+    },
+    {
       "file": "dimmed.png",
+      "size": 100,
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "pale.png",
+      "size": 100,
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "small-menus.png",
+      "size": 70,
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "smaller-menus.png",
+      "size": 85,
+      "marked": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "file": "tall-screen.png",
+      "size": 100,
       "marked": [
         true,
         true,
@@ -68,6 +123,7 @@
     },
     {
       "file": "pillarbox.png",
+      "size": 100,
       "marked": [
         true,
         true,
@@ -77,6 +133,7 @@
     },
     {
       "file": "letterbox.png",
+      "size": 100,
       "marked": [
         true,
         true,

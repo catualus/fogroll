@@ -7,6 +7,7 @@
 import {
   boardMark,
   fateStrip,
+  findBoard,
   gameArea,
   KEEP,
   nameFate,
@@ -20,7 +21,13 @@ import {
   type FateSample,
   type Rgba,
 } from "@fogroll/scoreboard";
-import { latestScoreboard, loadText, saveText, scoreboardPicture } from "./bridge.ts";
+import {
+  latestScoreboard,
+  loadText,
+  saveText,
+  scoreboardPicture,
+  type SeenScoreboard,
+} from "./bridge.ts";
 import { fits, parseSamples, serializeSamples, withSample } from "./fate-samples.ts";
 import { readChecked, withRetries } from "./recover.ts";
 
@@ -137,14 +144,17 @@ export class Fates {
    * Reads a scoreboard the watcher saw: `rgba`, the left of the game's picture from its top
    * left corner, at the game's full height. Never saved.
    */
-  readPixels(name: string, width: number, height: number, rgba: Uint8Array): Board | null {
+  readPixels(
+    name: string,
+    { width, height, across }: Pick<SeenScoreboard, "width" | "height" | "across">,
+    rgba: Uint8Array,
+  ): Board | null {
     if (rgba.length !== width * height * 4) return null;
     // A saved picture still being opened gives way to this one, and no longer says when it's done.
     this.#reads++;
     this.problem = null;
     this.reading = false;
-    // The game's picture starts at the strip's corner; its width doesn't change the layout.
-    const area = { x: 0, y: 0, w: Math.round((height * 16) / 9), h: height };
+    const area = { x: 0, y: 0, w: across, h: height };
     return this.#open(name, { width, height, data: rgba }, area);
   }
 
@@ -153,17 +163,16 @@ export class Fates {
    * kept of it: at 4K the rest is 14 MB, held beside the game until the next match's.
    */
   #open(name: string, image: Rgba, area: Box): Board {
-    const rows = readFates(image, this.samples, area);
-    const scoreboard = rows.length > 0;
-    const strip = scoreboard ? fateStrip(image, rows) : null;
+    const found = findBoard(image, area);
+    const strip = found && fateStrip(image, readFates(image, found, this.samples));
     this.#icons = strip?.image ?? null;
     this.board = {
       name,
-      scoreboard,
+      scoreboard: found !== null,
       rows: strip ? withCrops(strip.image, strip.rows) : [],
-      mark: scoreboard ? boardMark(image, area) : [],
+      mark: found ? boardMark(image, found) : [],
     };
-    if (scoreboard) this.#seen(this.board);
+    if (found) this.#seen(this.board);
     return this.board;
   }
 

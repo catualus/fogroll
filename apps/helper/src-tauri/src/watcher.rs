@@ -7,6 +7,7 @@
 //! It never enters a result: it tells the window, which offers it to the player. The picture is
 //! kept in memory only, for the window to read the fates from, and never saved.
 
+use crate::scoreboard::Strip;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -178,8 +179,11 @@ impl Steps {
 #[serde(rename_all = "camelCase")]
 pub struct Seen {
     pub id: u32,
+    /// The size of the picture that waits: the left of the game's (scoreboard::Strip).
     pub width: u32,
     pub height: u32,
+    /// How wide the game's whole picture is.
+    pub across: u32,
     pub marked: [bool; 4],
 }
 
@@ -264,13 +268,13 @@ impl Watch {
 }
 
 /// Starts the watcher's thread: it sleeps while turned off, and `tell` hands each scoreboard
-/// seen to the window. `keep` saves one (width, height, RGBA, scale) when the player keeps them.
+/// seen to the window. `keep` saves one, laid out at the scale given, when the player keeps them.
 /// `say` hears what the watcher is doing, each time that changes.
 #[cfg(windows)]
 pub fn start(
     watch: &'static Watch,
     tell: impl Fn(Seen) + Send + 'static,
-    keep: impl Fn(u32, u32, &[u8], f64) + Send + 'static,
+    keep: impl Fn(Strip, f64) + Send + 'static,
     say: impl Fn(Status) + Send + 'static,
 ) {
     use crate::session::Session;
@@ -334,13 +338,14 @@ pub fn start(
                         let act = steps.after(Instant::now(), look.found.map(|(_, rows)| rows));
                         if let (Act::Offer(marked), Some((layout, _))) = (act, look.found) {
                             if let Ok(strip) = live.strip(layout) {
-                                let kept = watch.keep.load(Ordering::SeqCst).then(|| strip.rgba.clone());
+                                let kept = watch.keep.load(Ordering::SeqCst).then(|| strip.clone());
                                 let id = watch.ids.fetch_add(1, Ordering::SeqCst) + 1;
-                                *watch.picture.lock().unwrap() = Some((id, strip.rgba));
-                                tell(Seen { id, width: strip.width, height: strip.height, marked });
+                                let Strip { width, height, across, rgba } = strip;
+                                *watch.picture.lock().unwrap() = Some((id, rgba));
+                                tell(Seen { id, width, height, across, marked });
                                 // After telling: writing the file at this priority can take seconds.
-                                if let Some(rgba) = kept {
-                                    keep(strip.width, strip.height, &rgba, layout.k);
+                                if let Some(strip) = kept {
+                                    keep(strip, layout.k);
                                 }
                             } else {
                                 // It never reached the window: offered once it can be read.
@@ -380,7 +385,7 @@ fn showing(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
 pub fn start(
     _watch: &'static Watch,
     _tell: impl Fn(Seen) + Send + 'static,
-    _keep: impl Fn(u32, u32, &[u8], f64) + Send + 'static,
+    _keep: impl Fn(Strip, f64) + Send + 'static,
     _say: impl Fn(Status) + Send + 'static,
 ) {
 }

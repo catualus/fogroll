@@ -131,9 +131,10 @@ which passes `/relay` to it.
 `pnpm --filter @fogroll/scoreboard eval` runs the scoreboard detector and the fate reader over
 labelled screenshots kept on the maintainer's PC, in `.cache/scoreboard-eval/labels.json` (never
 committed; the script's header describes the format). It prints how many end scoreboards were
-found, what else was taken for one, and how many fates were read right, learning fates only from
-other matches. `-- --variants` also tries each picture at other resolutions, with black bars,
-darker, brighter, more compressed and with a shorter title, as in another game language.
+found, what else was taken for one, and how often the game's menu size, the player's own row and
+the fates were read right, learning fates only from other matches. `-- --variants` also tries
+each picture at other resolutions, with black bars, darker, brighter, more compressed and with a
+shorter title, as in another game language.
 `-- --write` saves the numbers alone to `packages/scoreboard/eval/metrics.json`: commit it with
 any change to the reader, so the diff shows what the change did.
 

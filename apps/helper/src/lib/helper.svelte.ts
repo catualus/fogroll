@@ -1577,7 +1577,7 @@ export class Helper {
     if (!this.watching) return;
     try {
       const rgba = new Uint8Array(await watchedPicture(seen.id));
-      const board = this.fates.readPixels(seenName(), seen.width, seen.height, rgba);
+      const board = this.fates.readPixels(seenName(), seen, rgba);
       // Nothing left to do for this match: its result is in, or was turned down.
       if (!board?.scoreboard || !this.offer) return;
       const { said, notice } = offerWords(this.offer, this.#keysFor(this.offer));

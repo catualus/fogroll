@@ -1,9 +1,10 @@
 /**
  * Measures the scoreboard reader on labelled screenshots: whether it finds the end scoreboard (a
- * confusion table, by screen), and how many survivor fates it reads right, learning fates only from
- * other matches' scoreboards, as a player's own samples would be. The pictures and their labels
- * stay in .cache/scoreboard-eval and are never committed; --write puts the numbers alone in
- * packages/scoreboard/eval/metrics.json, so a change to the reader shows what it did to them.
+ * confusion table, by screen), and how often it reads the menu size, the player's own row and the
+ * survivors' fates right, learning fates only from other matches' scoreboards, as a player's own
+ * samples would be. The pictures and their labels stay in .cache/scoreboard-eval and are never
+ * committed; --write puts the numbers alone in packages/scoreboard/eval/metrics.json, so a change to
+ * the reader shows what it did to them.
  *
  *   node packages/scoreboard/scripts/eval.ts [--labels <labels.json>] [--variants] [--write]
  *
@@ -12,9 +13,11 @@
  * Each variant learns from the same variant of the other matches.
  *
  * labels.json: { "version": 1, "dir": "<pictures, relative to the labels>", "images": { "<file>":
- * { "screen": "scoreboard" | "details" | "pause" | "match" | …, "fates": "essk", "match": "a" } } }
+ * { "screen": "scoreboard" | "details" | "pause" | "match" | …, "fates": "essk", "match": "a",
+ * "size": 100, "me": 4 } } }
  * fates lists the four survivor rows top to bottom: e escaped, s sacrificed, k killed,
- * d disconnected. Only scoreboards have fates and a match.
+ * d disconnected. size is the game's menu size, in percent; me the player's own row (0–3 a survivor,
+ * 4 the killer). Only scoreboards have these.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -24,7 +27,7 @@ import sharp, { type Sharp } from "sharp";
 import {
   fateBox,
   fateSample,
-  isEndScoreboard,
+  findBoard,
   readFates,
   type Fate,
   type FateSample,
@@ -46,6 +49,8 @@ interface Label {
   screen: string;
   fates?: string;
   match?: string;
+  size?: number;
+  me?: number;
 }
 interface Labels {
   version: 1;
@@ -66,11 +71,12 @@ if (labels.version !== 1) throw new Error(`${labelsPath}: not version 1`);
 const dir = resolve(dirname(labelsPath), labels.dir);
 const pictures = Object.entries(labels.images).map(([file, label]) => {
   const fates = label.fates ? [...label.fates].map((c) => CODE[c]) : undefined;
+  const { match, size, me } = label;
   if (
     label.screen === "scoreboard" &&
-    (fates?.length !== 4 || fates.includes(undefined) || !label.match)
+    (fates?.length !== 4 || fates.includes(undefined) || !match || !size || me === undefined)
   ) {
-    throw new Error(`${file}: a scoreboard needs four fates (e, s, k, d) and a match`);
+    throw new Error(`${file}: a scoreboard needs four fates (e, s, k, d), a match, a size and me`);
   }
   return { file, label, fates: fates as Fate[] | undefined };
 });
@@ -83,7 +89,8 @@ interface Variant {
 
 /**
  * The picture with the title cut to its first 105 px, as a short title in another language is:
- * the rest of the title's band painted the fog's slate. Scaled by height, as the layout is.
+ * the rest of the title's band painted the fog's slate. Measured on these pictures, whose menus are
+ * at 85%.
  */
 async function shortTitle(picture: Sharp): Promise<Sharp> {
   const { height = 1440 } = await picture.metadata();
@@ -146,26 +153,49 @@ interface Detector {
   /** Per screen: pictures, and how many were taken for the scoreboard. */
   byScreen: Record<string, { pictures: number; flagged: number }>;
 }
-interface Fates {
-  rows: number;
+/** How often something was read right, of the times it was there to read. */
+interface Tally {
+  of: number;
   right: number;
   wrong: number;
   unread: number;
 }
 interface Result {
   detector: Detector;
-  fates: Fates;
-  /** The pictures the detector got wrong, and the rows read wrong: printed, never written. */
+  /** The game's menu size, and the player's own row, on each scoreboard. */
+  sizes: Tally;
+  own: Tally;
+  /** Each survivor's fate. */
+  fates: Tally;
+  /** The pictures the detector got wrong, and what was read wrong: printed, never written. */
   misses: string[];
 }
 
+const nothing = (): Tally => ({ of: 0, right: 0, wrong: 0, unread: 0 });
+
+/** `work` done on each of `items`, four at a time, as sharp decodes on threads of its own. */
+async function pooled<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  const left = items.entries();
+  const worker = async () => {
+    for (const [i, item] of left) results[i] = await work(item);
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return results;
+}
+
 async function measure(variant: Variant): Promise<Result> {
+  const looked = await pooled(pictures, async (picture) => {
+    const image = await load(picture.file, variant);
+    // Only a scoreboard's picture is needed again, for its fates.
+    const kept = picture.label.screen === "scoreboard" ? image : null;
+    return { ...picture, found: findBoard(image), image: kept };
+  });
   // Each scoreboard's samples, learned from its own labels, to read the other matches with.
   const learned = new Map<string, FateSample[]>();
-  for (const { file, label, fates } of pictures) {
-    if (label.screen !== "scoreboard" || !fates) continue;
-    const image = await load(file, variant);
-    const samples = fates.map((fate, row) => fateSample(image, fateBox(image, row), fate));
+  for (const { label, fates, found, image } of looked) {
+    if (!image || !fates || !found) continue;
+    const samples = fates.map((fate, row) => fateSample(image, fateBox(found, row), fate));
     learned.set(label.match!, [...(learned.get(label.match!) ?? []), ...samples]);
   }
 
@@ -176,11 +206,18 @@ async function measure(variant: Variant): Promise<Result> {
     rightlyIgnored: 0,
     byScreen: {},
   };
-  const fateCount: Fates = { rows: 0, right: 0, wrong: 0, unread: 0 };
+  const [sizes, own, fateCount] = [nothing(), nothing(), nothing()];
   const misses: string[] = [];
-  for (const { file, label, fates } of pictures) {
-    const image = await load(file, variant);
-    const flagged = isEndScoreboard(image);
+  /** Adds one reading of `what` in `file` to `tally`: `read`, where `truth` is right. */
+  const count = <T>(tally: Tally, file: string, what: string, read: T | null, truth: T) => {
+    tally.of++;
+    if (read === truth) return void tally.right++;
+    if (read === null) tally.unread++;
+    else tally.wrong++;
+    misses.push(`${file}: ${what} ${read === null ? "unread" : `read ${read}`} (is ${truth})`);
+  };
+  for (const { file, label, fates, found, image } of looked) {
+    const flagged = found !== null;
     const screen = (detector.byScreen[label.screen] ??= { pictures: 0, flagged: 0 });
     screen.pictures++;
     if (flagged) screen.flagged++;
@@ -192,30 +229,23 @@ async function measure(variant: Variant): Promise<Result> {
     if (isBoard !== flagged)
       misses.push(`${file}: ${isBoard ? "missed" : `taken for one (${label.screen})`}`);
 
-    if (!isBoard || !fates) continue;
+    if (!image || !fates) continue;
     const samples = [...learned].flatMap(([match, s]) => (match === label.match ? [] : s));
-    const rows = readFates(image, samples);
+    const rows = found ? readFates(image, found, samples) : [];
+    count(sizes, file, "menu size", found?.size ?? null, label.size!);
+    count(own, file, "own row", found?.me ?? null, label.me!);
     fates.forEach((truth, row) => {
-      fateCount.rows++;
-      const read = rows[row]?.read;
-      if (!read) {
-        fateCount.unread++;
-        misses.push(`${file}: row ${row + 1} unread (is ${truth})`);
-      } else if (read.fate === truth) {
-        fateCount.right++;
-      } else {
-        fateCount.wrong++;
-        misses.push(`${file}: row ${row + 1} read ${read.fate} (is ${truth})`);
-      }
+      count(fateCount, file, `row ${row + 1}`, rows[row]?.read?.fate ?? null, truth);
     });
   }
-  return { detector, fates: fateCount, misses };
+  return { detector, sizes, own, fates: fateCount, misses };
 }
 
 const results: Record<string, Omit<Result, "misses">> = {};
 for (const variant of VARIANTS) {
-  const { detector: d, fates: f, misses } = await measure(variant);
-  results[variant.name] = { detector: d, fates: f };
+  const { misses, ...numbers } = await measure(variant);
+  const d = numbers.detector;
+  results[variant.name] = numbers;
   console.log(`\n${variant.name}`);
   console.log(
     `  scoreboard found ${d.found} of ${d.found + d.missed}; ` +
@@ -226,7 +256,10 @@ for (const variant of VARIANTS) {
       `    ${screen.padEnd(11)} ${String(s.flagged).padStart(3)} of ${s.pictures} taken for the scoreboard`,
     );
   }
-  console.log(`  fates ${f.right} of ${f.rows} right, ${f.wrong} wrong, ${f.unread} unread`);
+  const tallies = { "menu sizes": numbers.sizes, "own rows": numbers.own, fates: numbers.fates };
+  for (const [what, t] of Object.entries(tallies)) {
+    console.log(`  ${what}: ${t.right} of ${t.of} right, ${t.wrong} wrong, ${t.unread} unread`);
+  }
   for (const miss of misses) console.log(`    ${miss}`);
 }
 

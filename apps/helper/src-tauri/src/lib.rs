@@ -674,9 +674,9 @@ pub fn run() {
                 move |seen| {
                     let _ = tell.emit_to("main", "scoreboard", seen);
                 },
-                move |width, height, rgba, k| {
+                move |strip, k| {
                     if let Ok(dir) = scoreboards(&kept) {
-                        let _ = capture::keep_seen(&dir.join("seen"), width, height, rgba, k);
+                        let _ = capture::keep_seen(&dir.join("seen"), strip, k);
                     }
                 },
                 move |status| {
