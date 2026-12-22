@@ -9,16 +9,18 @@
  * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot,
  *   plus helper-flags.json: switches the maintainer can flip for every helper without a release.
  * Both carry this week's Shrine of Secrets too, when `pnpm shrine` has fetched it.
+ * - src/lib/generated/builds.json: a few loadouts for the card on the helper's page.
  *
  * All are gitignored: they hold Behaviour's game data and art.
  *
- * With --allow-missing (used by `pnpm check`), a checkout without synced data gets a placeholder
- * data.json instead of an error, so the app can still be type-checked, e.g. in CI.
+ * With --allow-missing (used by `pnpm check`), a checkout without synced data gets placeholders in
+ * src/lib/generated instead of an error, so the app can still be type-checked, e.g. in CI.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { createIndex, DEFAULT_PREFS, roll, rollSettingsFrom } from "@fogroll/engine";
 import { IconIndex, Manifest, Shrine, Snapshot } from "@fogroll/schema";
 
 const APP = resolve(import.meta.dirname, "..");
@@ -64,19 +66,22 @@ async function helperFlags(): Promise<{ capture: boolean; note: string | null }>
 const allowMissing = process.argv.includes("--allow-missing");
 
 if (allowMissing && !existsSync(join(GENERATED, "snapshot.json"))) {
-  const metaPath = join(META_DIR, "data.json");
-  if (!existsSync(metaPath)) {
-    await mkdir(META_DIR, { recursive: true });
-    const placeholder = {
+  const placeholders = {
+    "data.json": {
       snapshotFile: "data/missing.json",
       gameVersion: "unknown",
       generatedAt: new Date(0).toISOString(),
       sources: [],
       shrine: null,
-    };
-    await writeFile(metaPath, `${JSON.stringify(placeholder, null, 2)}\n`);
+    },
+    "builds.json": [],
+  };
+  await mkdir(META_DIR, { recursive: true });
+  for (const [name, placeholder] of Object.entries(placeholders)) {
+    const path = join(META_DIR, name);
+    if (!existsSync(path)) await writeFile(path, `${JSON.stringify(placeholder, null, 2)}\n`);
   }
-  console.log("No synced game data; using a placeholder (enough to type-check, not to run).");
+  console.log("No synced game data; using placeholders (enough to type-check, not to run).");
   process.exit(0);
 }
 
@@ -163,6 +168,48 @@ const meta = {
   shrine,
 };
 await writeFile(join(META_DIR, "data.json"), `${JSON.stringify(meta, null, 2)}\n`);
+
+/**
+ * Who's on the card shown on the helper's page, in the order its Roll button goes through them.
+ * Behaviour's own characters, with perks from their own chapters: the licensed ones belong to
+ * other companies, and aren't for advertising an app with.
+ */
+const CAST = [
+  "The Huntress",
+  "Meg Thomas",
+  "The Nurse",
+  "Dwight Fairfield",
+  "The Blight",
+  "Claudette Morel",
+  "The Plague",
+  "Feng Min",
+];
+const index = createIndex(snapshot);
+const theirs = Object.values(snapshot.perks).filter((p) => p.ownerId && licensed.has(p.ownerId));
+const prefs = { ...DEFAULT_PREFS, banned: theirs.map((perk) => perk.id) };
+const iconAddress = (kind: (typeof ICON_KINDS)[number], id: string) => {
+  const name = icons[kind]?.[id];
+  return name ? `/icons/${name}` : null;
+};
+const builds = [];
+for (const [seed, name] of CAST.entries()) {
+  const character = Object.values(snapshot.characters).find((c) => c.name === name && !c.licensed);
+  // A real roll, and the same one every time until the game's perks change.
+  const rolled =
+    character &&
+    roll(index, rollSettingsFrom(prefs, character.role), seed, { characterId: character.id });
+  if (!character || !rolled?.ok) {
+    // Renamed in the game, say: one loadout fewer to show, and nothing to hold up a deploy for.
+    console.warn(`No loadout for ${name}, so the helper's page goes without.`);
+    continue;
+  }
+  const perks = rolled.loadout.perkIds.flatMap((id) => (id && snapshot.perks[id]) || []);
+  builds.push({
+    character: { name, role: character.role, portrait: iconAddress("characters", character.id) },
+    perks: perks.map((perk) => ({ name: perk.name, icon: iconAddress("perks", perk.id) })),
+  });
+}
+await writeFile(join(META_DIR, "builds.json"), `${JSON.stringify(builds, null, 2)}\n`);
 
 // The desktop helper has no build of the site to read the hashed name from, so it asks here
 // first. Served uncached, with CORS (deploy/nginx).
