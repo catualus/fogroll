@@ -160,6 +160,9 @@ export async function digest(data: string): Promise<string> {
   return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", text.encode(data))));
 }
 
+/** Which sealed copy this is, for the relay to compare: 128 bits of its digest. */
+const printOf = async (sealed: string) => (await digest(sealed)).slice(0, 32);
+
 /** Why a sync didn't happen: no connection, a busy or full relay, or an unreadable copy. */
 export class SyncError extends Error {
   readonly kind: "offline" | "busy" | "full" | "unreadable";
@@ -183,6 +186,11 @@ export interface SlotStore {
 export class SyncSlot implements SlotStore {
   readonly #url: string;
   readonly #key: CryptoKey;
+  /**
+   * The copy as last seen here. Its print (the start of its sealed text's digest) goes along with
+   * every look, and the relay sends the copy again only once it's another one.
+   */
+  #last: { rev: number; doc: SyncDoc; print: string } | null = null;
 
   constructor(relay: string, keys: SyncKeys) {
     this.#url = `${relay}/sync/${keys.slot}`;
@@ -190,26 +198,32 @@ export class SyncSlot implements SlotStore {
   }
 
   async get() {
-    const response = await this.#fetch(this.#url);
+    const last = this.#last;
+    const response = await this.#fetch(last ? `${this.#url}?have=${last.print}` : this.#url);
+    if (last && response.status === 204) return { rev: last.rev, doc: last.doc };
+    this.#last = null;
     if (response.status === 404) return null;
     const { rev, data } = (await response.json()) as { rev: number; data: string };
     const doc = await openDoc(this.#key, data);
     if (!doc) throw new SyncError("unreadable", "The synced copy can't be read.");
+    this.#last = { rev, doc, print: await printOf(data) };
     return { rev, doc };
   }
 
   async put(rev: number, doc: SyncDoc) {
-    const response = await this.#fetch(`${this.#url}?rev=${rev}`, {
-      method: "POST",
-      body: await sealDoc(this.#key, doc),
-    });
+    const data = await sealDoc(this.#key, doc);
+    const response = await this.#fetch(`${this.#url}?rev=${rev}`, { method: "POST", body: data });
     const saved = (await response.json()) as { rev: number };
-    return response.status === 409
-      ? { ok: false as const, rev: saved.rev }
-      : { ok: true as const, ...saved };
+    if (response.status === 409) {
+      this.#last = null;
+      return { ok: false as const, rev: saved.rev };
+    }
+    this.#last = { rev: saved.rev, doc, print: await printOf(data) };
+    return { ok: true as const, ...saved };
   }
 
   async remove() {
+    this.#last = null;
     await this.#fetch(`${this.#url}/delete`, { method: "POST" });
   }
 
@@ -508,6 +522,7 @@ export class Syncer {
     } else if (saved && !this.#running) {
       // An older meeting would make what the other window took look like a change made here.
       this.saved = saved;
+      this.#written = JSON.stringify(saved);
     }
   }
 
@@ -613,7 +628,8 @@ export class Syncer {
       this.conflicts = report.conflicts;
       this.outdated = report.outdated;
       this.status = { state: "synced", at: Date.now() };
-      await this.#options.save(JSON.stringify(this.saved));
+      // Most syncs find nothing new, and then there's nothing to write.
+      if (JSON.stringify(this.saved) !== this.#written) await this.#write(this.saved);
     } catch (error) {
       if (this.saved !== saved) return;
       this.status =
@@ -622,6 +638,20 @@ export class Syncer {
           : { state: "failed", kind: "offline", message: "Syncing failed." };
     } finally {
       this.#options.changed();
+    }
+  }
+
+  /** `saved` as it was last written or read; null after a write that failed, so it's tried again. */
+  #written: string | null = null;
+
+  async #write(saved: SyncSaved) {
+    const text = JSON.stringify(saved);
+    this.#written = text;
+    try {
+      await this.#options.save(text);
+    } catch (error) {
+      this.#written = null;
+      throw error;
     }
   }
 
@@ -636,8 +666,11 @@ export class Syncer {
     this.conflicts = [];
     this.outdated = [];
     this.#choices = {};
-    this.#store = store ?? this.#open(await deriveSyncKeys(saved.code));
-    await this.#options.save(JSON.stringify(saved));
+    const opened = store ?? this.#open(await deriveSyncKeys(saved.code));
+    // Left, or on another code, meanwhile: that has written its own.
+    if (this.saved !== saved) return;
+    this.#store = opened;
+    await this.#write(saved);
     this.#options.changed();
     if (use !== this.#uses) return;
     const every = this.#options.everyMs ?? 60_000;

@@ -11,11 +11,12 @@ import {
   Syncer,
   type Peers,
 } from "@fogroll/remote";
+import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRelay, LIMITS, networkOf } from "../relay.mjs";
 
 let relay: ReturnType<typeof createRelay>;
@@ -395,6 +396,30 @@ describe("sync storage", () => {
     expect(await (await fetch(`${at}/${SLOT}`)).json()).toEqual({ rev: 2, data: "B".repeat(60) });
   });
 
+  it("sends a copy only to who hasn't got it", async () => {
+    const print = (data: string) => createHash("sha256").update(data).digest("hex").slice(0, 32);
+    const look = (have: string) => fetch(`${at}/${SLOT}?have=${have}`);
+    expect((await look(print(BLOB))).status).toBe(404);
+    await save(0);
+    const same = await look(print(BLOB));
+    expect(same.status).toBe(204);
+    expect(await same.text()).toBe("");
+    // Anything but the print of this very copy gets it.
+    for (const have of ["", print(BLOB).slice(0, 8), print("another copy")]) {
+      expect(await (await look(have)).json()).toEqual({ rev: 1, data: BLOB });
+    }
+    const next = "B".repeat(60);
+    await save(1, next);
+    expect(await (await look(print(BLOB))).json()).toEqual({ rev: 2, data: next });
+
+    // Being told so counts as use, like being sent it.
+    const old = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000);
+    await utimes(join(dir, `${SLOT}.json`), old, old);
+    expect((await look(print(next))).status).toBe(204);
+    await start();
+    expect(store.stats().slots).toBe(1);
+  });
+
   it("refuses a save over a revision someone else replaced", async () => {
     await save(0);
     await save(1);
@@ -516,39 +541,73 @@ describe("sync storage", () => {
     expect(saved).not.toContain("203.0.113.9");
   });
 
-  it("carries a streak between two devices, and the relay keeps only a sealed copy", async () => {
-    const code = newSyncCode();
-    const relayUrl = at.replace(/\/sync$/, "");
-    const side = (data: string) => {
-      const d = {
-        data,
-        side: {
-          name: "streak" as const,
-          read: () => d.data,
-          empty: (v: string) => v === "",
-          apply: (v: string) => (d.data = v),
+  /** A device with a streak, syncing through this relay as the helper and the website do. */
+  function device(streak: string) {
+    const has = { streak };
+    const syncer = new Syncer({
+      relay: at.replace(/\/sync$/, ""),
+      sides: [
+        {
+          name: "streak",
+          read: () => has.streak,
+          empty: (v) => v === "",
+          knows: () => true,
+          apply: (v) => void (has.streak = v),
           merge: () => null,
         },
-      };
-      return d;
-    };
-    const one = side("the streak: 12 wins");
-    const two = side("");
-    const syncer = (d: ReturnType<typeof side>) =>
-      new Syncer({
-        relay: relayUrl,
-        sides: [{ ...d.side, knows: () => true }],
-        load: async () => null,
-        save: () => {},
-        changed: () => {},
-        everyMs: 3_600_000,
-      });
-    const a = syncer(one);
-    const b = syncer(two);
-    await a.join(code).then((why) => expect(why).toMatch(/Nothing is synced/));
+      ],
+      load: async () => null,
+      save: () => {},
+      changed: () => {},
+      everyMs: 3_600_000,
+    });
+    return { has, syncer };
+  }
+
+  it("gives a device the copy again only once another has changed it", async () => {
+    const one = device("12 wins");
+    const code = await one.syncer.create();
+    const two = device("");
+    await two.syncer.join(code);
+    const answers: number[] = [];
+    const real = globalThis.fetch;
+    const watch = vi.spyOn(globalThis, "fetch").mockImplementation(async (...asked) => {
+      const answer = await real(...asked);
+      answers.push(answer.status);
+      return answer;
+    });
+    // Nothing new, even just after saving or taking it.
+    for (const { syncer } of [one, two, one, two]) await syncer.sync();
+    expect(answers).toEqual([204, 204, 204, 204]);
+
+    // A look and a save by the one that changed it, then two looks by the other.
+    answers.length = 0;
+    two.has.streak = "13 wins";
+    await two.syncer.sync();
+    await one.syncer.sync();
+    await one.syncer.sync();
+    expect(one.has.streak).toBe("13 wins");
+    expect(answers).toEqual([204, 200, 200, 204]);
+
+    // Deleted elsewhere: a device that has it puts its own back, rather than thinking it's there.
+    answers.length = 0;
+    await two.syncer.forget();
+    await one.syncer.sync();
+    await one.syncer.sync();
+    expect(answers).toEqual([204, 404, 200, 204]);
+    watch.mockRestore();
+    one.syncer.stop();
+    two.syncer.stop();
+  });
+
+  it("carries a streak between two devices, and the relay keeps only a sealed copy", async () => {
+    const one = device("the streak: 12 wins");
+    const two = device("");
+    const [a, b] = [one.syncer, two.syncer];
+    await a.join(newSyncCode()).then((why) => expect(why).toMatch(/Nothing is synced/));
     await a.create();
     expect(await b.join(a.code!)).toBeNull();
-    expect(two.data).toBe("the streak: 12 wins");
+    expect(two.has.streak).toBe("the streak: 12 wins");
 
     const [file] = await readdir(dir);
     const kept = await readFile(join(dir, file!), "utf8");

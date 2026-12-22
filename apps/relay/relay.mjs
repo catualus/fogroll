@@ -17,8 +17,10 @@
  *                                                  `peers` events ({"helper":true,"phones":1})
  *   POST /relay/<room>?to=phones|helper         → pass a sealed message on: 202, or 409 when
  *                                                  nobody is there to take it
- *   GET  /relay/sync/<slot>                     → {"rev":3,"data":"<sealed>"}, or 404
- *   POST /relay/sync/<slot>?rev=3               → store a new copy over revision 3 (0: a new
+ *   GET  /relay/sync/<slot>?have=<print>        → {"rev":3,"data":"<sealed>"}, or 404; just 204
+ *                                                  when the caller's own copy, whose print this
+ *                                                  is (see `read`), is still the latest
+ *   POST /relay/sync/<slot>?rev=3              → store a new copy over revision 3 (0: a new
  *                                                  slot): {"rev":4}, or 409 {"rev":5} when
  *                                                  someone else saved first
  *   POST /relay/sync/<slot>/delete              → forget it: 204
@@ -27,7 +29,7 @@
  * after), so a phone that joins sees the streak straight away. A sync copy is kept for
  * LIMITS.syncKeepMs after it was last read or written, in SYNC_DIR (sync is off without it).
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   mkdir,
   readdir,
@@ -173,7 +175,7 @@ export function createRelay(options = {}) {
           ? sync.remove(res, name)
           : reply(res, 405, "method not allowed")
         : req.method === "GET"
-          ? sync.read(res, name)
+          ? sync.read(res, name, url.searchParams.get("have"))
           : req.method === "POST"
             ? sync.write(req, res, name, url.searchParams.get("rev"), addressOf(req))
             : reply(res, 405, "method not allowed");
@@ -586,15 +588,25 @@ function createSyncStore(dir, limits) {
   }
 
   return {
-    /** @param {import("node:http").ServerResponse} res @param {string} slot */
-    async read(res, slot) {
+    /**
+     * Devices ask every minute, and nearly always have the latest copy already.
+     * @param {import("node:http").ServerResponse} res
+     * @param {string} slot
+     * @param {string | null} have The first 32 hex digits of the SHA-256 of the sealed copy the
+     *   caller has. Not its revision: a slot deleted and made again counts from 1 once more.
+     */
+    async read(res, slot, have) {
       await ready;
       const saved = await load(slot);
       if (!saved) return reply(res, 404, JSON.stringify({ rev: 0 }), JSON_TYPE);
       // Reading counts as use: a copy someone still opens isn't deleted.
       const now = new Date();
       await utimes(file(slot), now, now).catch(() => {});
-      reply(res, 200, JSON.stringify(saved), JSON_TYPE);
+      const print = createHash("sha256").update(saved.data).digest("hex").slice(0, 32);
+      if (have === print) {
+        res.writeHead(204);
+        res.end();
+      } else reply(res, 200, JSON.stringify(saved), JSON_TYPE);
     },
 
     /**

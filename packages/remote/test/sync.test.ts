@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   decide,
   deriveSyncKeys,
@@ -11,6 +11,7 @@ import {
   syncLink,
   syncOnce,
   Syncer,
+  SyncSlot,
   type SlotStore,
   type SyncDoc,
   type SyncPoint,
@@ -82,6 +83,26 @@ describe("sealed copies", () => {
     expect(await openDoc(key, flipped)).toBeUndefined();
     expect(await openDoc(key, sealed.slice(0, 20))).toBeUndefined();
     expect(await openDoc(key, "")).toBeUndefined();
+  });
+});
+
+describe("a copy on a relay that always sends it", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The relay before it could say "you have it": a page or helper may be newer than the relay.
+  it("is taken as sent, every time", async () => {
+    const keys = await deriveSyncKeys(newSyncCode());
+    const docs = [1, 1, 2].map((at): SyncDoc => ({
+      version: 1,
+      sections: { streak: { at, data: `streak ${at}` } },
+    }));
+    let looks = 0;
+    vi.stubGlobal("fetch", async () => {
+      const doc = docs[looks++]!;
+      return Response.json({ rev: looks, data: await sealDoc(keys.key, doc) });
+    });
+    const slot = new SyncSlot("https://example.test/relay", keys);
+    for (const [i, doc] of docs.entries()) expect(await slot.get()).toEqual({ rev: i + 1, doc });
   });
 });
 
@@ -409,6 +430,53 @@ describe("a device's sync", () => {
     expect(again.syncer.code).toBeNull();
     expect(again.store.text).toBeNull();
     expect(one.slot.copy).toBeNull();
+  });
+
+  it("writes what it keeps only when that changed, and again after a write that failed", async () => {
+    const slot = new MemorySlot();
+    const d = device("streak", "A1");
+    let fails = false;
+    const written: string[] = [];
+    const syncer = new Syncer({
+      relay: "unused",
+      sides: [d.side],
+      load: async () => null,
+      save: async (text) => {
+        if (fails) throw new Error("disk full");
+        written.push(text!);
+      },
+      changed: () => {},
+      everyMs: 3_600_000,
+      open: () => slot,
+    });
+    await syncer.create();
+    const before = written.length;
+    await syncer.sync();
+    await syncer.sync();
+    expect(written.length).toBe(before);
+
+    d.data = "A2";
+    fails = true;
+    await syncer.sync();
+    expect(written.length).toBe(before);
+    fails = false;
+    await syncer.sync();
+    expect(written.length).toBe(before + 1);
+    expect(parseSyncSaved(written.at(-1)!)).toEqual(syncer.saved);
+    syncer.stop();
+  });
+
+  it("stays off when left while it's still starting", async () => {
+    const { syncer, store } = setup(undefined, "A1");
+    store.text = JSON.stringify({ code: newSyncCode(), rev: 1, base: {} });
+    const starting = syncer.start();
+    // It has the code as soon as it's read, and still has the keys to work out from it.
+    for (let i = 0; i < 20 && !syncer.code; i++) await Promise.resolve();
+    expect(syncer.code).not.toBeNull();
+    await syncer.leave();
+    await starting;
+    expect(syncer.code).toBeNull();
+    expect(store.text).toBeNull();
   });
 
   it("follows what another window of the same device saved", async () => {
