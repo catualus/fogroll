@@ -253,7 +253,8 @@
           <p class="mt-1">
             Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour
             Interactive. Dead by Daylight and all related names and art are trademarks or copyrights
-            of Behaviour Interactive Inc. The helper never reads, injects into or changes the game.
+            of Behaviour Interactive Inc. The helper never changes the game, injects into it or
+            reads its memory.
           </p>
         </footer>
       </div>

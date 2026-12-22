@@ -268,7 +268,7 @@
   </main>
 
   <p class="absolute bottom-4 left-12 text-xs text-quiet/80">
-    Unofficial and fan-made. It never reads or changes the game.
+    Unofficial and fan-made. It never changes the game or reads its memory.
   </p>
   <p class="sr-only" aria-live="polite">{said}</p>
 </div>
