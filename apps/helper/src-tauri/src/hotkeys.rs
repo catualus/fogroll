@@ -448,6 +448,107 @@ mod tests {
         }
     }
 
+    /// Takes the default keys from Windows for a moment, as the running helper does, so close the
+    /// helper first. It presses nothing and makes no window: whether Windows would still give a
+    /// key to someone else says who has it.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "takes real hotkeys, and needs a keyboard layout with AltGr"]
+    fn typing_keys_are_held_only_while_the_game_is_in_front() {
+        use windows_sys::Win32::Foundation::{GetLastError, ERROR_HOTKEY_ALREADY_REGISTERED};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
+        };
+
+        const PROBE: i32 = 0xB0F;
+        /// Takes these keys the way another program would; false when they're held already.
+        fn take(keys: &Shortcut) -> bool {
+            let shift = if keys.mods.contains(Modifiers::SHIFT) { MOD_SHIFT } else { 0 };
+            // The defaults are letters and digits, whose key codes are their characters.
+            let key = keys.key.to_string().bytes().last().unwrap();
+            // SAFETY: asks for one hotkey, for this thread.
+            unsafe {
+                let mods = MOD_CONTROL | MOD_ALT | shift;
+                let took = RegisterHotKey(std::ptr::null_mut(), PROBE, mods, key.into()) != 0;
+                assert!(took || GetLastError() == ERROR_HOTKEY_ALREADY_REGISTERED);
+                took
+            }
+        }
+        fn give_back() {
+            // SAFETY: gives back what `take` took.
+            unsafe { UnregisterHotKey(std::ptr::null_mut(), PROBE) };
+        }
+
+        let app = tauri::Builder::default()
+            .any_thread()
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+            .build(tauri::generate_context!())
+            .unwrap();
+        let app = app.handle();
+        let mut hotkeys = Hotkeys { bindings: Vec::new(), paused: false, playing: false };
+        for (action, keys) in parse_saved(None) {
+            let (typing, claimed, taken) = (false, false, false);
+            hotkeys.bindings.push(Binding { action, keys, typing, claimed, taken });
+        }
+        let defaults: Vec<_> = hotkeys.bindings.iter().map(|b| (b.action, b.keys.unwrap())).collect();
+        let typed: Vec<_> =
+            defaults.iter().filter(|(_, k)| typing::types_character(k)).map(|&(a, _)| a).collect();
+        println!("also type a character here: {typed:?}");
+        assert!(!typed.is_empty() && typed.len() < defaults.len(), "nothing to tell apart here");
+
+        // Which actions' keys are held now, asked key by key.
+        let held = || -> Vec<&str> {
+            let holds = |keys: &Shortcut| {
+                let free = take(keys);
+                if free {
+                    give_back();
+                }
+                !free
+            };
+            defaults.iter().filter(|(_, k)| holds(k)).map(|&(a, _)| a).collect()
+        };
+        let all: Vec<_> = defaults.iter().map(|&(a, _)| a).collect();
+        let plain: Vec<_> = all.iter().copied().filter(|a| !typed.contains(a)).collect();
+        assert!(held().is_empty(), "held before the test: {:?}", held());
+
+        hotkeys.register(app);
+        assert_eq!(held(), plain, "outside the game");
+        assert!(hotkeys.statuses().iter().all(|s| s.registered), "none is another program's");
+        for round in 1..=3 {
+            hotkeys.set_playing(app, true);
+            assert_eq!(held(), all, "in the game, time {round}");
+            for (action, keys) in &defaults {
+                assert_eq!(hotkeys.action_for(keys), Some(*action), "a press in the game");
+            }
+            hotkeys.set_playing(app, false);
+            assert_eq!(held(), plain, "after leaving it, time {round}");
+        }
+
+        // Another program takes one while the game is behind: only that one is lost, until the
+        // game is next in front.
+        let (lost, lost_keys) = *defaults.iter().find(|(a, _)| typed.contains(a)).unwrap();
+        assert!(take(&lost_keys));
+        hotkeys.set_playing(app, true);
+        let missing: Vec<_> =
+            hotkeys.statuses().iter().filter(|s| !s.registered).map(|s| s.action).collect();
+        assert_eq!(missing, [lost]);
+        assert_eq!(hotkeys.action_for(&lost_keys), None);
+        give_back();
+        hotkeys.set_playing(app, false);
+        hotkeys.set_playing(app, true);
+        assert_eq!(held(), all, "once the other program is done with it");
+
+        // Nothing is held while a new key is picked, whatever the game does meanwhile.
+        hotkeys.pause(app);
+        hotkeys.set_playing(app, false);
+        hotkeys.set_playing(app, true);
+        assert!(held().is_empty());
+        hotkeys.register(app);
+        assert_eq!(held(), all);
+        hotkeys.pause(app);
+        assert!(held().is_empty(), "nothing is left behind");
+    }
+
     #[test]
     fn checks_keep_typing_working() {
         assert!(check(&keys("control+shift+KeyW")).is_ok());
