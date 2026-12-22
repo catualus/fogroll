@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fogroll/engine": "workspace:*",
+    "@fogroll/overlay": "workspace:*",
     "@fogroll/remote": "workspace:*",
     "@fogroll/scene": "workspace:*",
     "@fogroll/schema": "workspace:*",

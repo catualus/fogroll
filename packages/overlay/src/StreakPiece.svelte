@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Result } from "@fogroll/streak";
-  import type { OverlayView } from "../view.ts";
+  import type { CardView } from "./view.ts";
 
-  /** `animate` is off for the preview in the main window. */
-  let { view, animate = true }: { view: OverlayView; animate?: boolean } = $props();
+  /** `animate` is off for the preview in the helper's window. */
+  let { view, animate = true }: { view: CardView; animate?: boolean } = $props();
 
   const MODE_LABEL = { classic: "Streak", randomizer: "Randomizer", ironman: "Ironman" } as const;
   const NUMBER: Record<Result, string> = {

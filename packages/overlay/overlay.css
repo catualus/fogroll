@@ -1,0 +1,46 @@
+/*
+ * The overlay card's own styles. Import it after Tailwind and the theme, whose colours it uses:
+ *
+ *   @import "@fogroll/theme/theme.css";
+ *   @import "@fogroll/overlay/overlay.css";
+ */
+
+/* The card is drawn with Tailwind classes. */
+@source "./src/*.svelte";
+
+/*
+ * The card's panel. --solid (the opacity setting) thins the background, border and shadow only.
+ * The shadow stays within the overlay window's 4 px margin, so the window's edge never cuts it
+ * off. In a layer, so an OBS source's custom CSS (.fogroll-panel { background: none }) still wins.
+ */
+@layer components {
+  .fogroll-card {
+    --solid: 100%;
+    background-color: color-mix(in oklab, var(--paper) var(--solid), transparent);
+    border-color: color-mix(in oklab, var(--rule) var(--solid), transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, rgb(0 0 0 / 0.55) var(--solid), transparent),
+      0 1px 3px color-mix(in oklab, rgb(0 0 0 / 0.4) var(--solid), transparent);
+  }
+}
+
+/* The streak number when a result lands: a short pop. */
+@keyframes pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.pop {
+  animation: pop 320ms var(--ease-out);
+  :root[data-motion="off"] & {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="on"]) & {
+      animation: none;
+    }
+  }
+}

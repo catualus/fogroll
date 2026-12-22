@@ -1,9 +1,9 @@
 <script lang="ts">
+  import LoadoutPiece from "@fogroll/overlay/LoadoutPiece.svelte";
+  import OverlayCard from "@fogroll/overlay/OverlayCard.svelte";
+  import ResultsPiece from "@fogroll/overlay/ResultsPiece.svelte";
+  import StreakPiece from "@fogroll/overlay/StreakPiece.svelte";
   import { onMount } from "svelte";
-  import LoadoutPiece from "./lib/overlay/LoadoutPiece.svelte";
-  import ResultsPiece from "./lib/overlay/ResultsPiece.svelte";
-  import StreakPiece from "./lib/overlay/StreakPiece.svelte";
-  import OverlayCard from "./lib/OverlayCard.svelte";
   import { STREAM_PIECES, type StreamPiece } from "./lib/stream.ts";
   import type { OverlayView } from "./lib/view.ts";
 

@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Result } from "@fogroll/streak";
-  import type { OverlayView } from "../view.ts";
+  import type { CardView } from "./view.ts";
 
-  let { view }: { view: OverlayView } = $props();
+  let { view }: { view: CardView } = $props();
 
   const LETTER: Record<Result, string> = { win: "W", loss: "L", draw: "D", void: "V" };
   const CHIP: Record<Result, string> = {

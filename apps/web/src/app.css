@@ -1,6 +1,8 @@
 @import "tailwindcss";
 /* Colours, fonts, tiles, lights, fog and the reveal, shared with the desktop helper. */
 @import "@fogroll/theme/theme.css";
+/* The helper's card, for the page about it. */
+@import "@fogroll/overlay/overlay.css";
 /* The site also sets bold serif, in perk descriptions. */
 @import "@fontsource/spectral/600.css";
 

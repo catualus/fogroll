@@ -20,9 +20,11 @@
   },
   "dependencies": {
     "@fogroll/engine": "workspace:*",
+    "@fogroll/overlay": "workspace:*",
     "@fogroll/remote": "workspace:*",
     "@fogroll/scene": "workspace:*",
     "@fogroll/schema": "workspace:*",
+    "@fogroll/streak": "workspace:*",
     "@fogroll/theme": "workspace:*",
     "@fontsource/spectral": "5.3.1"
   },

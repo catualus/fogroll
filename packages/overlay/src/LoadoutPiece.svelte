@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { OverlayView } from "../view.ts";
+  import type { CardView } from "./view.ts";
 
-  let { view }: { view: OverlayView } = $props();
+  let { view }: { view: CardView } = $props();
 </script>
 
 <!-- The loadout: who you're playing and the win rule, then the four perks. -->

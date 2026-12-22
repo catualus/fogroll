@@ -1,0 +1,25 @@
+{
+  "name": "@fogroll/overlay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The card the desktop helper shows over the game, and its pieces: drawn in the overlay window, the OBS sources and the website's page about the helper.",
+  "license": "MIT",
+  "exports": {
+    "./overlay.css": "./overlay.css",
+    "./view.ts": "./src/view.ts",
+    "./OverlayCard.svelte": "./src/OverlayCard.svelte",
+    "./LoadoutPiece.svelte": "./src/LoadoutPiece.svelte",
+    "./ResultsPiece.svelte": "./src/ResultsPiece.svelte",
+    "./StreakPiece.svelte": "./src/StreakPiece.svelte"
+  },
+  "dependencies": {
+    "@fogroll/streak": "workspace:*"
+  },
+  "peerDependencies": {
+    "svelte": "^5.61.1"
+  },
+  "devDependencies": {
+    "svelte": "5.61.1"
+  }
+}

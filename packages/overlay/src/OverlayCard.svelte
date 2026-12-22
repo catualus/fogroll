@@ -1,22 +1,23 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
-  import LoadoutPiece from "./overlay/LoadoutPiece.svelte";
-  import ResultsPiece from "./overlay/ResultsPiece.svelte";
-  import StreakPiece from "./overlay/StreakPiece.svelte";
-  import type { OverlayView } from "./view.ts";
+  import LoadoutPiece from "./LoadoutPiece.svelte";
+  import ResultsPiece from "./ResultsPiece.svelte";
+  import StreakPiece from "./StreakPiece.svelte";
+  import type { CardView } from "./view.ts";
 
-  /** What to draw; `animate` is off for the preview in the main window. */
-  let { view, animate = true }: { view: OverlayView; animate?: boolean } = $props();
+  /** What to draw; `animate` is off for the preview in the helper's window. */
+  let { view, animate = true }: { view: CardView; animate?: boolean } = $props();
 </script>
 
 <!--
   The in-game card, as small as what it holds and at most 360 x 176 at size 100% (the overlay
   window's size; the window keeps it in its corner). Drawn in the overlay window, which is
   click-through and never focused, so nothing here is interactive: it's read at a glance
-  mid-match. The OBS browser source draws the same card, and its pieces on their own.
+  mid-match. The OBS browser source draws the same card, and its pieces on their own; the
+  website shows it on the page about the helper.
 
-  Its panel (.fogroll-card in app.css) keeps its shadow inside the 4 px margin, and the opacity
-  setting thins only the panel: the numbers and icons stay solid over a bright map.
+  Its panel (.fogroll-card in overlay.css) keeps its shadow inside the 4 px margin, and the
+  opacity setting thins only the panel: the numbers and icons stay solid over a bright map.
 -->
 <div class="w-max origin-top-left p-1" style:zoom={view.scale}>
   <div

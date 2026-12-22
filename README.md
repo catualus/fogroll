@@ -137,6 +137,7 @@ packages/
   remote/     Sync and phone messages, and their encryption
   schema/     The game-data format shared by every part
   sync/       Fetches, checks and normalizes the game data
+  overlay/    The card over the game, which the website shows too
   scene/      The night scene behind the pages (WebGL 2)
   theme/      Colours, fonts and shared styles
 ```
