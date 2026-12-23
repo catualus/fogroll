@@ -15,22 +15,25 @@ turns it into Fogroll's own format and writes three files to `generated/`:
 | `report.md`     | What changed since the last snapshot, plus errors and warnings to look at                                                                        |
 
 It is polite to the API: it asks for the version list and what the game has switched off first, and
-stops there if nothing changed. It sends one request at a time and backs off when rate limited.
+asks for the rest only if one of those changed. Otherwise it uses the answers it saved last time in
+`.cache/raw/`. It sends one request at a time and backs off when rate limited.
 
 It **fails closed**. If upstream data looks broken (a missing field, a character without three
 perks, a killer without a power, a collection that shrank by more than 5%), it writes the report
 but keeps the previous snapshot.
 
-| Command             | Use                                                              |
-| ------------------- | ---------------------------------------------------------------- |
-| `pnpm sync`         | Normal run; does nothing if upstream and overrides are unchanged |
-| `pnpm sync --force` | Rebuild even if nothing changed                                  |
-| `pnpm sync:offline` | Rebuild from the responses cached in `.cache/raw/` (no network)  |
+| Command             | Use                                                                    |
+| ------------------- | ---------------------------------------------------------------------- |
+| `pnpm sync`         | Normal run; leaves the files alone if the data comes out the same      |
+| `pnpm sync --force` | Download everything and write the files again, even if nothing changed |
+| `pnpm sync:offline` | Rebuild from the answers saved in `.cache/raw/` (no network)           |
 
 `generated/` and `.cache/` hold Behaviour's game data and are never committed. What is committed
 is `data/lock.json`, which `pnpm sync` also writes: the game version, counts, and a hash of the
 snapshot's content. It names the data without containing any, so a change to it is what a
-reviewer sees, and a deploy can check it shipped exactly that data.
+reviewer sees, and a deploy can check it shipped exactly that data. A change to the overrides or
+to `packages/sync` can change the data too: run `pnpm sync` afterwards and commit the new lock with
+it, or the deploy stops.
 
 The website copies `generated/snapshot.json` into its build with a content hash in its name, and
 writes `helper/latest.json`, which tells installed helpers which file is current.

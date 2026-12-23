@@ -1,52 +1,96 @@
-import { SCHEMA_VERSION, type Manifest } from "@fogroll/schema";
 import { describe, expect, it } from "vitest";
-import { isCurrent } from "../src/current.ts";
+import { isCurrent, readUpstream } from "../src/current.ts";
 import { normalize } from "../src/normalize.ts";
+import { DATASETS, type DatasetName, type RawData } from "../src/upstream.ts";
 import { FIXED_NOW, makeOverrides, makeRaw } from "./fixture.ts";
 
-const OVERRIDES = "0123456789abcdef";
+/** The snapshot built from `raw`. */
+const built = (raw = makeRaw()) => normalize(raw, makeOverrides(), FIXED_NOW).snapshot;
 
-function last(raw = makeRaw()) {
-  const { snapshot } = normalize(raw, makeOverrides(), FIXED_NOW);
-  const manifest: Manifest = {
-    schemaVersion: SCHEMA_VERSION,
-    gameVersion: snapshot.gameVersion,
-    generatedAt: snapshot.generatedAt,
-    upstreamVersions: snapshot.upstreamVersions,
-    counts: {},
-    overridesHash: OVERRIDES,
-    sources: [],
-  };
-  return { snapshot, manifest };
+const disabled = (...items: string[]) => items.map((item) => ({ item, type: "perk" }));
+
+/** `raw` after an update of the game's perks. */
+function updated(raw = makeRaw()): RawData {
+  raw.versions["perks"]!.version = "99.0.0";
+  raw.perks["Sprint"]!.description = "Run even faster.";
+  return raw;
 }
 
 describe("isCurrent", () => {
   it("holds while nothing changed, whatever order upstream lists things in", () => {
-    const raw = makeRaw();
-    raw.killswitch = [
-      { item: "Perk_B", type: "perk" },
-      { item: "Perk_A", type: "perk" },
-    ];
-    const previous = last(raw);
-    expect(isCurrent(raw, previous, OVERRIDES)).toBe(true);
+    const raw = { ...makeRaw(), killswitch: disabled("Perk_B", "Perk_A") };
+    const last = built(raw);
+    expect(isCurrent(raw, last)).toBe(true);
     raw.killswitch.reverse();
-    expect(isCurrent(raw, previous, OVERRIDES)).toBe(true);
+    expect(isCurrent(raw, last)).toBe(true);
   });
 
   it("ends when something is disabled or enabled again, with every version the same", () => {
-    const raw = makeRaw();
-    raw.killswitch = [{ item: "Perk_A", type: "perk" }];
-    const previous = last(raw);
-    expect(isCurrent({ ...raw, killswitch: [] }, previous, OVERRIDES)).toBe(false);
-    const more = [...raw.killswitch, { item: "Perk_B", type: "perk" }];
-    expect(isCurrent({ ...raw, killswitch: more }, previous, OVERRIDES)).toBe(false);
+    const raw = { ...makeRaw(), killswitch: disabled("Perk_A") };
+    const last = built(raw);
+    expect(isCurrent({ ...raw, killswitch: [] }, last)).toBe(false);
+    expect(isCurrent({ ...raw, killswitch: disabled("Perk_A", "Perk_B") }, last)).toBe(false);
   });
 
-  it("ends with a new version or changed overrides", () => {
-    const raw = makeRaw();
-    const previous = last(raw);
-    expect(isCurrent(raw, previous, "changed")).toBe(false);
-    raw.versions["perks"]!.version = "99.0.0";
-    expect(isCurrent(raw, previous, OVERRIDES)).toBe(false);
+  it("ends with a new version", () => {
+    expect(isCurrent(updated(), built())).toBe(false);
+  });
+
+  it("doesn't hold for anything else than those two datasets", () => {
+    expect(isCurrent({ versions: null, killswitch: null }, built())).toBe(false);
+  });
+});
+
+describe("readUpstream", () => {
+  /** An upstream that says what it was asked for, and keeps its answers as the real one does. */
+  function source(upstream: RawData, answers: Partial<RawData>) {
+    const asked: DatasetName[] = [];
+    const saved: Partial<Record<DatasetName, unknown>> = { ...answers };
+    return {
+      asked,
+      download: async (name: DatasetName) => {
+        asked.push(name);
+        return (saved[name] = upstream[name]);
+      },
+      saved: async (name: DatasetName) => saved[name] ?? null,
+    };
+  }
+
+  it("asks for two datasets when nothing changed, and uses the saved ones for the rest", async () => {
+    const from = source(makeRaw(), makeRaw());
+    expect(await readUpstream(from, built())).toEqual(makeRaw());
+    expect(from.asked).toEqual(["versions", "killswitch"]);
+  });
+
+  it("asks for everything after an update", async () => {
+    const from = source(updated(), makeRaw());
+    expect(await readUpstream(from, built())).toEqual(updated());
+    expect(from.asked.toSorted()).toEqual([...DATASETS].sort());
+  });
+
+  it("asks for everything when something was switched off", async () => {
+    const from = source({ ...makeRaw(), killswitch: disabled("Perk_A") }, makeRaw());
+    await readUpstream(from, built());
+    expect(from.asked).toHaveLength(DATASETS.length);
+  });
+
+  it("doesn't use answers that aren't the last snapshot's", async () => {
+    // An update whose sync was blocked, and that upstream has taken back since.
+    const from = source(makeRaw(), updated());
+    expect(await readUpstream(from, built())).toEqual(makeRaw());
+    expect(from.asked).toHaveLength(DATASETS.length);
+  });
+
+  it("asks again for an answer that's missing", async () => {
+    const { maps: _, ...rest } = makeRaw();
+    const from = source(makeRaw(), rest);
+    expect(await readUpstream(from, built())).toEqual(makeRaw());
+    expect(from.asked).toEqual(["versions", "killswitch", "maps"]);
+  });
+
+  it("asks for everything without a last snapshot", async () => {
+    const from = source(makeRaw(), makeRaw());
+    await readUpstream(from, null);
+    expect(from.asked).toHaveLength(DATASETS.length);
   });
 });

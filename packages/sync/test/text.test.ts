@@ -114,12 +114,22 @@ describe("sanitizeDescription", () => {
       ),
     ).toBe("<b>ok</b>link");
   });
+
+  it("lets lines break where upstream has no-break spaces", () => {
+    expect(
+      sanitizeDescription(
+        "<li>You see the\u00a0Killer's&nbsp;Aura for\u202f3s.</li><br />\u00a0<br />",
+      ),
+    ).toBe("<li>You see the Killer's Aura for 3s.</li><br /> <br />");
+  });
 });
 
 describe("cleanName", () => {
   it.each([
     ["Dark Fog", "Dark Fog"],
     ["  Padded  ", "Padded"],
+    ["Repressed\u00a0Alliance", "Repressed Alliance"],
+    ["Bent\u00a0 Nail", "Bent Nail"],
     ["@#DLC_Omelet_SHORT_NAME", null],
     ["Boots of {0}", null],
     ["", null],

@@ -50,12 +50,20 @@ export function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/**
+ * No-break spaces, wide and narrow. Upstream has them between words here and there, five in a row
+ * at times, and a line that can't break there runs out of a narrow card.
+ */
+const NO_BREAK = /[\u00a0\u202f]/g;
+
 export function sanitizeDescription(html: string): string {
   return sanitizeHtml(html, {
     allowedTags: [...ALLOWED_TAGS],
     allowedAttributes: {},
     disallowedTagsMode: "discard",
-  }).trim();
+  })
+    .replace(NO_BREAK, " ")
+    .trim();
 }
 
 export function renderDescription(
@@ -102,10 +110,13 @@ export function renderDescription(
 /**
  * Upstream marks text it couldn't localize with `@#` (e.g. `@#DLC_Omelet_SHORT_NAME`) and
  * sometimes leaves format slots (`Boots of {0}`). Returns null for such names.
+ *
+ * A few names hold a no-break space ("Repressed\u00a0Alliance"), so they'd run out of a narrow
+ * card instead of taking a second line. Any white space becomes one ordinary space.
  */
 export function cleanName(name: string | null | undefined): string | null {
   if (name == null) return null;
-  const trimmed = name.trim();
-  if (trimmed === "" || trimmed.startsWith("@#") || /\{\d+\}/.test(trimmed)) return null;
-  return trimmed;
+  const clean = name.replace(/\s+/g, " ").trim();
+  if (clean === "" || clean.startsWith("@#") || /\{\d+\}/.test(clean)) return null;
+  return clean;
 }

@@ -2,7 +2,7 @@
  * `pnpm sync`: download game data, check it, and write generated/snapshot.json.
  *
  *   --offline   build from the raw responses cached by the last online run (no network)
- *   --force     rebuild even if nothing changed upstream or in the overrides (see current.ts)
+ *   --force     download everything and rewrite the snapshot, even if nothing changed
  *
  * Exit codes: 0 written or already up to date, 1 blocked by errors (previous snapshot kept),
  * 2 crashed (network down, bad arguments, ...).
@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { COLLECTIONS, Manifest, SCHEMA_VERSION, Snapshot } from "@fogroll/schema";
-import { isCurrent } from "./current.ts";
+import { readUpstream } from "./current.ts";
 import { fetchJson } from "./fetch.ts";
 import { checkIntegrity } from "./integrity.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
@@ -22,7 +22,7 @@ import { buildLock } from "./lock.ts";
 import { normalize } from "./normalize.ts";
 import { loadOverrides } from "./overrides.ts";
 import { buildReport } from "./report.ts";
-import { DATASETS, RawData } from "./upstream.ts";
+import { DATASETS, RawData, type DatasetName } from "./upstream.ts";
 
 const API_BASE = "https://dbd.tricky.lol/api/";
 const USER_AGENT = "Fogroll-sync/0.1 (open-source DBD randomizer; daily data sync)";
@@ -59,7 +59,9 @@ async function readPrevious(): Promise<{ snapshot: Snapshot | null; manifest: Ma
   };
 }
 
-async function download(name: string): Promise<unknown> {
+const cacheFile = (name: DatasetName) => join(CACHE_DIR, `${name}.json`);
+
+async function download(name: DatasetName): Promise<unknown> {
   log(`Fetching ${name}...`);
   const data = await fetchJson(new URL(name, API_BASE).href, {
     userAgent: USER_AGENT,
@@ -68,14 +70,24 @@ async function download(name: string): Promise<unknown> {
     minRetryDelayMs: 2_000,
     log,
   });
-  await writeFileAtomic(join(CACHE_DIR, `${name}.json`), JSON.stringify(data));
+  await writeFileAtomic(cacheFile(name), JSON.stringify(data));
+  await sleep(DELAY_BETWEEN_REQUESTS_MS);
   return data;
 }
 
-async function readCached(name: string): Promise<unknown> {
-  const data = await readJsonIfExists(join(CACHE_DIR, `${name}.json`));
+/** One that's damaged counts as missing, and is downloaded again. */
+const saved = (name: DatasetName) => readJsonIfExists(cacheFile(name)).catch(() => null);
+
+async function readCached(name: DatasetName): Promise<unknown> {
+  const data = await readJsonIfExists(cacheFile(name));
   if (data === null) throw new Error(`No cached ${name}.json; run once without --offline first.`);
   return data;
+}
+
+async function readOffline(): Promise<unknown> {
+  const raw: Partial<Record<DatasetName, unknown>> = {};
+  for (const name of DATASETS) raw[name] = await readCached(name);
+  return raw;
 }
 
 async function main(): Promise<number> {
@@ -90,36 +102,9 @@ async function main(): Promise<number> {
   const overridesHash = await hashOverrides();
   const previous = await readPrevious();
 
-  const raw: Record<string, unknown> = {};
-  if (flags.offline) {
-    for (const name of DATASETS) raw[name] = await readCached(name);
-  } else {
-    raw.versions = await download("versions");
-    await sleep(DELAY_BETWEEN_REQUESTS_MS);
-    raw.killswitch = await download("killswitch");
-  }
-
-  // Skip the other seven requests when nothing upstream or in the overrides changed.
-  const small = RawData.pick({ versions: true, killswitch: true }).safeParse(raw);
-  if (!flags.force && small.success && previous.snapshot && previous.manifest) {
-    const { snapshot, manifest } = previous;
-    if (isCurrent(small.data, { snapshot, manifest }, overridesHash)) {
-      // Still write the lock, so a checkout whose lock is behind (a sync PR closed unmerged,
-      // say) shows the difference.
-      await writeFileAtomic(LOCK_FILE, toJson(buildLock(previous.snapshot, previous.manifest)));
-      log(
-        `Up to date (game ${previous.snapshot.gameVersion}); nothing to do. Use --force to rebuild.`,
-      );
-      return 0;
-    }
-  }
-
-  if (!flags.offline) {
-    for (const name of DATASETS.filter((name) => !(name in raw))) {
-      await sleep(DELAY_BETWEEN_REQUESTS_MS);
-      raw[name] = await download(name);
-    }
-  }
+  const raw = flags.offline
+    ? await readOffline()
+    : await readUpstream({ download, saved }, flags.force ? null : previous.snapshot);
 
   const issues = new IssueLog();
   const parsed = RawData.safeParse(raw);
@@ -158,10 +143,23 @@ async function main(): Promise<number> {
       overridesHash,
       sources: [{ name: "dbd.tricky.lol", url: API_BASE }],
     };
+    // Written even when nothing changed, so a checkout whose lock is behind (a sync PR closed
+    // unmerged, say) shows the difference.
+    const lock = toJson(buildLock(snapshot, manifest));
+    await writeFileAtomic(LOCK_FILE, lock);
+    // The data is built each time, as the overrides or this package's code may have changed while
+    // upstream didn't. If it comes out the same, the files stay, with the date they're from.
+    const last =
+      previous.snapshot && previous.manifest
+        ? toJson(buildLock(previous.snapshot, previous.manifest))
+        : null;
+    if (!flags.force && lock === last) {
+      log(`Up to date (game ${snapshot.gameVersion}); nothing to do. Use --force to rebuild.`);
+      return 0;
+    }
     // Manifest last: a reader that sees the new manifest can rely on the snapshot being there.
     await writeFileAtomic(join(OUT_DIR, "snapshot.json"), toJson(snapshot));
     await writeFileAtomic(join(OUT_DIR, "manifest.json"), toJson(manifest));
-    await writeFileAtomic(LOCK_FILE, toJson(buildLock(snapshot, manifest)));
   }
 
   const report = buildReport({
