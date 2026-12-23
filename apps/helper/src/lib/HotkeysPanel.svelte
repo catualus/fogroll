@@ -28,7 +28,7 @@
     undo: "Undo the last result",
     reroll: "Roll a new loadout",
     overlay: "Show or hide the overlay",
-    scoreboard: "Save a picture of the scoreboard",
+    scoreboard: "Read the scoreboard",
   };
   /** How an action is named outside the table, where the count rows lose their heading. */
   const name = (action: HotkeyAction) =>
@@ -293,8 +293,9 @@
         </table>
       </div>
       <p class="mt-3 text-sm text-quiet">
-        Pictures of the scoreboard stay on this PC. The Scoreboard page reads each survivor's fate
-        from them. The game needs to be borderless (Fullscreen Windowed), not exclusive fullscreen.
+        On the scoreboard after a match, its key reads each survivor's fate and offers you the
+        result. The picture it reads stays on this PC. The game needs to be borderless (Fullscreen
+        Windowed), not exclusive fullscreen.
         {#await borderless then can}
           {#if can === false}
             On this version of Windows, a yellow border shows around the game for the moment a

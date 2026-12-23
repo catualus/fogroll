@@ -71,7 +71,7 @@ one while the game is running.
 | Ctrl+Alt+Z      | Undo the last result                                  |
 | Ctrl+Alt+R      | Roll a new loadout                                    |
 | Ctrl+Alt+O      | Show or hide the overlay                              |
-| Ctrl+Alt+S      | Save a picture of the scoreboard                      |
+| Ctrl+Alt+S      | Read the scoreboard, and offer the result it shows    |
 
 Every hotkey can be changed or turned off on the Hotkeys page.
 

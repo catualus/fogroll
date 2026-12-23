@@ -28,7 +28,7 @@ const DEFAULTS: [(&str, &str); 16] = [
     ("undo", "control+alt+KeyZ"),
     ("reroll", "control+alt+KeyR"),
     ("overlay", "control+alt+KeyO"),
-    // A picture of the game's window, for the scoreboard reader to learn from.
+    // Reads the end scoreboard, from a picture of the game's window.
     ("scoreboard", "control+alt+KeyS"),
 ];
 
