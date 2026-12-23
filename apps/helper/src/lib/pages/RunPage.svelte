@@ -43,7 +43,7 @@
           {@const selected = helper.streak.role === role.value}
           <label
             class={[
-              "cursor-pointer rounded-md px-3 py-1 font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+              "cursor-pointer rounded-md px-3 py-1 font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent max-[22rem]:px-1.5",
               selected ? "bg-lifted text-ink" : "text-quiet hover:text-ink",
             ]}
           >
@@ -81,7 +81,9 @@
        last matches and shrine beside both, so neither column is stretched to the other's height.
        In one column the result entry comes last, as before. -->
   <div class="@container">
-    <div class="grid gap-4 @3xl:grid-cols-[minmax(0,1fr)_15rem] @3xl:grid-rows-[auto_1fr]">
+    <div
+      class="grid grid-cols-1 gap-4 @3xl:grid-cols-[minmax(0,1fr)_15rem] @3xl:grid-rows-[auto_1fr]"
+    >
       <LoadoutHero {helper} />
       <div class="flex flex-col gap-5 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
         <StreakTally {helper} />

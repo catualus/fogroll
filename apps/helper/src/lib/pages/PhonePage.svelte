@@ -92,7 +92,9 @@
 
   <!-- Wide: the controls on the left; the pairing code and how it stays private on the right. -->
   <div class="@container">
-    <div class="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_19rem] @3xl:items-start @3xl:gap-10">
+    <div
+      class="grid grid-cols-1 gap-8 @3xl:grid-cols-[minmax(0,1fr)_19rem] @3xl:items-start @3xl:gap-10"
+    >
       <div>
         <label
           class="flex cursor-pointer items-center justify-between gap-4 border-b border-rule/70 py-3"
@@ -155,7 +157,7 @@
                 Unpair every phone? Use this if the code or link was seen by someone else. Phones
                 you still want need to scan the new code.
               </p>
-              <div class="mt-2 flex gap-2">
+              <div class="mt-2 flex flex-wrap gap-2">
                 <button
                   bind:this={confirmButton}
                   type="button"

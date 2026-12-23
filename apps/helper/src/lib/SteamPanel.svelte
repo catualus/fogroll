@@ -83,7 +83,7 @@
     </p>
   {:else}
     {@const a = steam.achievements}
-    <dl class="grid grid-cols-3 gap-2.5 font-display">
+    <dl class="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2.5 font-display">
       <div class="rounded-lg border border-rule bg-raised/60 px-4 py-3">
         <dt class="text-sm text-quiet">Achievements</dt>
         <dd class="text-3xl font-semibold tabular-nums">
@@ -133,8 +133,8 @@
 
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p class="mr-auto text-sm text-quiet">
-        From <span translate="no">{steam.profile}</span>, read {when.format(steam.checkedAt)}.
-        Fogroll reads it again when it starts.
+        From <span class="wrap-anywhere" translate="no">{steam.profile}</span>, read
+        {when.format(steam.checkedAt)}. Fogroll reads it again when it starts.
       </p>
       <button type="button" class={button} disabled={helper.steamBusy} onclick={() => read()}>
         {helper.steamBusy ? "Reading…" : "Read again"}

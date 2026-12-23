@@ -43,13 +43,15 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
-# Windows Graphics Capture, for a picture of the scoreboard (already in the tree through Tauri).
+# Windows Graphics Capture, for a picture of the scoreboard, and Windows' text size (already in the
+# tree through Tauri).
 windows = { version = "0.62.2", features = [
   "Foundation",
   "Graphics_Capture",
   "Graphics_DirectX",
   "Graphics_DirectX_Direct3D11",
   "Security_Authorization_AppCapabilityAccess",
+  "UI_ViewManagement",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dxgi",

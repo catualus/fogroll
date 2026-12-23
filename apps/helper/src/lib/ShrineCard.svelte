@@ -46,10 +46,10 @@
             {#if icon}<img src={icon} alt="" class="relative size-10" />{/if}
           </span>
           <span class="min-w-0 leading-tight">
-            <span class="block truncate font-display text-base font-semibold" translate="no">
+            <span class="block font-display text-base leading-tight font-semibold" translate="no">
               {entry.perk.name}
             </span>
-            <span class="block truncate text-xs text-quiet" translate="no">
+            <span class="block text-xs text-quiet" translate="no">
               {entry.owner ? entry.owner.name : "General perk"}, {shards.format(entry.shards)} shards
             </span>
           </span>

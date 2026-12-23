@@ -92,7 +92,7 @@
     <p class="mt-1.5 text-quiet">How your matches have gone, and every result, newest first.</p>
   </header>
 
-  <div class="grid gap-8 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @4xl:items-start @4xl:gap-10">
+  <div class="grid grid-cols-1 gap-8 @4xl:grid-cols-2 @4xl:items-start @4xl:gap-10">
     <div class="space-y-8">
       <StatsPanel {helper} />
       <SteamPanel {helper} />
@@ -137,7 +137,7 @@
                 {@const src = portrait(match.loadout)}
                 {@const detail = match.result === "void" ? "" : detailLabel(match)}
                 <li
-                  class="relative flex items-center gap-3 border-t border-rule/60 py-2 pr-2 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
+                  class="relative flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule/60 py-2 pr-2 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
                   oncontextmenu={(event) => {
                     if (window.getSelection()?.toString() || !fixable(match)) return;
                     event.preventDefault();
@@ -148,8 +148,9 @@
                     class={["absolute inset-y-0 left-0 w-1", STRIPE[match.result]]}
                     aria-hidden="true"
                   ></span>
+                  <!-- Gives its room to the name where that's short, as with Windows' larger text. -->
                   <span
-                    class="grid size-10 shrink-0 place-items-end overflow-hidden rounded-full border border-rule bg-sunk"
+                    class="grid size-10 shrink-0 place-items-end overflow-hidden rounded-full border border-rule bg-sunk @max-md:hidden"
                     aria-hidden="true"
                   >
                     {#if src}<img
@@ -165,35 +166,40 @@
                   <span class={["w-12 font-display text-lg font-bold", WORD_LOOK[match.result]]}>
                     {WORD[match.result]}
                   </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate font-display text-lg font-medium" translate="no">
+                  <span class="min-w-0 grow basis-30">
+                    <span
+                      class="block font-display text-lg leading-snug font-medium"
+                      translate="no"
+                    >
                       {helper.characterName(match.loadout) || "No loadout"}
                     </span>
                     {#if detail}
-                      <span class="block truncate text-sm text-quiet">{detail}</span>
+                      <span class="block text-sm text-quiet">{detail}</span>
                     {/if}
                   </span>
-                  <time
-                    class="font-display text-base text-quiet tabular-nums"
-                    datetime={new Date(match.at).toISOString()}
-                  >
-                    {time.format(match.at)}
-                  </time>
-                  {#if fixable(match)}
-                    <button
-                      type="button"
-                      class="rounded-md px-2 py-1 font-display text-base text-quiet transition-colors hover:bg-lifted hover:text-ink"
-                      aria-haspopup="menu"
-                      onclick={(event) => {
-                        const r = event.currentTarget.getBoundingClientRect();
-                        openFix(match, r.left, r.bottom + 4);
-                      }}
+                  <span class="ml-auto flex items-center gap-3">
+                    <time
+                      class="font-display text-base text-quiet tabular-nums"
+                      datetime={new Date(match.at).toISOString()}
                     >
-                      Fix<span class="sr-only">
-                        {` ${WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
-                      </span>
-                    </button>
-                  {/if}
+                      {time.format(match.at)}
+                    </time>
+                    {#if fixable(match)}
+                      <button
+                        type="button"
+                        class="rounded-md px-2 py-1 font-display text-base text-quiet transition-colors hover:bg-lifted hover:text-ink"
+                        aria-haspopup="menu"
+                        onclick={(event) => {
+                          const r = event.currentTarget.getBoundingClientRect();
+                          openFix(match, r.left, r.bottom + 4);
+                        }}
+                      >
+                        Fix<span class="sr-only">
+                          {` ${WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
+                        </span>
+                      </button>
+                    {/if}
+                  </span>
                 </li>
               {/each}
             </ol>

@@ -5,6 +5,7 @@
 //! which would bring it to the foreground.
 
 use crate::game::GameStatus;
+use crate::text_size;
 use serde::Deserialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -86,12 +87,20 @@ struct Spot {
     on: PhysicalPosition<i32>,
     at: PhysicalPosition<i32>,
     size: PhysicalSize<u32>,
+    /// How much of the screen's width it takes, for the preview in the main window.
+    share: f64,
 }
 
 /// A corner of the screen the game is on, or of the main screen if that's unknown or gone. Over a
 /// fullscreen game (borderless or exclusive) that's the whole screen, as the game covers the
-/// taskbar; otherwise the screen less the taskbar.
-fn spot(screens: &[Screen], main: Option<Screen>, placement: Placement, game: &GameStatus) -> Option<Spot> {
+/// taskbar; otherwise the screen less the taskbar. `text` is Windows' text size.
+fn spot(
+    screens: &[Screen],
+    main: Option<Screen>,
+    placement: Placement,
+    text: f64,
+    game: &GameStatus,
+) -> Option<Spot> {
     let of_game = game
         .screen
         .and_then(|corner| screens.iter().find(|s| (s.whole.0.x, s.whole.0.y) == corner));
@@ -99,11 +108,15 @@ fn spot(screens: &[Screen], main: Option<Screen>, placement: Placement, game: &G
     let screen = of_game.copied().or(main)?;
     let (on, area) = if covers_taskbar { screen.whole } else { screen.work };
 
-    let scale = placement.scale.clamp(0.75, 1.5) * screen.dpi;
+    let width = area.width as f64;
+    let picked = placement.scale.clamp(0.75, 1.5) * screen.dpi;
+    // Larger text makes the card bigger, but by itself never wider than half the screen: past
+    // that, the page fits the card to the window (Overlay.svelte).
+    let scale = (picked * text).min(width / 2.0 / WIDTH).max(picked);
     let (w, h) = (WIDTH * scale, HEIGHT * scale);
     let margin = MARGIN * screen.dpi;
     let (left, top) = (on.x as f64 + margin, on.y as f64 + margin);
-    let right = on.x as f64 + area.width as f64 - w - margin;
+    let right = on.x as f64 + width - w - margin;
     let bottom = on.y as f64 + area.height as f64 - h - margin;
     let (x, y) = match placement.corner {
         Corner::TopLeft => (left, top),
@@ -115,6 +128,7 @@ fn spot(screens: &[Screen], main: Option<Screen>, placement: Placement, game: &G
         on,
         at: PhysicalPosition::new(x.round() as i32, y.round() as i32),
         size: PhysicalSize::new(w.round() as u32, h.round() as u32),
+        share: w / width,
     })
 }
 
@@ -125,28 +139,40 @@ fn whereabouts(overlay: &WebviewWindow) -> tauri::Result<Rect> {
     Ok((overlay.outer_position()?, overlay.outer_size()?))
 }
 
-/// Sizes the overlay and puts it where the player wants it (see `spot`). Run on the main thread,
-/// which owns the window, so each step is done before the next.
-pub fn place(app: &AppHandle, placement: Placement, game: &GameStatus) -> Result<(), String> {
+/// Sizes the overlay and puts it where the player wants it (see `spot`), and says how much of the
+/// screen's width it takes. Run on the main thread, which owns the window, so each step is done
+/// before the next.
+pub fn place(
+    app: &AppHandle,
+    placement: Placement,
+    game: &GameStatus,
+) -> Result<Option<f64>, String> {
     put(app, placement, game, true).map_err(|e| e.to_string())
 }
 
 /// Puts the overlay back in place if it no longer is: the game went to another screen, or a
 /// screen changed its resolution, scaling or taskbar, or went away (Windows then moves windows
-/// by itself). On the main thread, as `place`.
+/// by itself), or Windows' text size changed. On the main thread, as `place`.
 pub fn follow(app: &AppHandle, placement: Placement, game: &GameStatus) {
     let _ = put(app, placement, game, false);
 }
 
-fn put(app: &AppHandle, placement: Placement, game: &GameStatus, always: bool) -> tauri::Result<()> {
+fn put(
+    app: &AppHandle,
+    placement: Placement,
+    game: &GameStatus,
+    always: bool,
+) -> tauri::Result<Option<f64>> {
     let overlay = app.get_webview_window(LABEL).ok_or(tauri::Error::WindowNotFound)?;
     let screens: Vec<Screen> = overlay.available_monitors()?.iter().map(Screen::from).collect();
     let main = overlay.primary_monitor()?.as_ref().map(Screen::from);
     // No screen at all for a moment, as when the only one is switched off: it's put once one is back.
-    let Some(spot) = spot(&screens, main, placement, game) else { return Ok(()) };
+    let Some(spot) = spot(&screens, main, placement, text_size::get(), game) else {
+        return Ok(None);
+    };
     let in_place = *PUT.lock().unwrap() == Some((spot, whereabouts(&overlay)?));
     if in_place && !always {
-        return Ok(());
+        return Ok(Some(spot.share));
     }
     // Screens can have different scaling, and Windows rescales a window that crosses to one.
     // So: first onto the target screen, then the size in that screen's pixels, then the corner.
@@ -154,7 +180,7 @@ fn put(app: &AppHandle, placement: Placement, game: &GameStatus, always: bool) -
     overlay.set_size(spot.size)?;
     overlay.set_position(spot.at)?;
     *PUT.lock().unwrap() = Some((spot, whereabouts(&overlay)?));
-    Ok(())
+    Ok(Some(spot.share))
 }
 
 pub fn set_visible(app: &AppHandle, visible: bool) -> Result<(), String> {
@@ -268,7 +294,7 @@ mod tests {
     #[test]
     fn follows_a_change_of_resolution_and_scaling() {
         let playing = game(Some((0, 0)), Some(1));
-        let on = |s: Screen| spot(&[s], Some(s), at(Corner::TopRight, 1.0), &playing).unwrap();
+        let on = |s: Screen| spot(&[s], Some(s), at(Corner::TopRight, 1.0), 1.0, &playing).unwrap();
         assert_eq!(edges(on(screen(0, 0, 2560, 1440, 1.0))), (2176, 24, 2536, 200));
         // The same corner of a smaller screen, and of a scaled one.
         assert_eq!(edges(on(screen(0, 0, 1920, 1080, 1.0))), (1536, 24, 1896, 200));
@@ -276,11 +302,27 @@ mod tests {
     }
 
     #[test]
+    fn grows_with_windows_text_size() {
+        let playing = game(Some((0, 0)), Some(1));
+        let on = |width, scale, text| {
+            let s = screen(0, 0, width, 1080, 1.0);
+            spot(&[s], Some(s), at(Corner::TopRight, scale), text, &playing).unwrap()
+        };
+        assert_eq!(edges(on(1920, 1.0, 1.5)), (1356, 24, 1896, 288));
+        assert_eq!(on(1920, 1.0, 1.5).share, 0.28125);
+        // By itself it stops at half the screen's width, but it's never smaller than was picked.
+        assert_eq!(edges(on(1920, 1.5, 2.25)), (936, 24, 1896, 493));
+        assert_eq!(on(1920, 1.5, 2.25).share, 0.5);
+        assert_eq!(edges(on(900, 1.5, 2.25)), (336, 24, 876, 288));
+        assert_eq!(on(900, 1.5, 2.25), on(900, 1.5, 1.0));
+    }
+
+    #[test]
     fn keeps_off_the_taskbar_unless_the_game_covers_it() {
         let s = screen(0, 0, 1920, 1080, 1.0);
         let bottom = |mode| {
             let playing = game(Some((0, 0)), mode);
-            edges(spot(&[s], Some(s), at(Corner::BottomLeft, 1.0), &playing).unwrap())
+            edges(spot(&[s], Some(s), at(Corner::BottomLeft, 1.0), 1.0, &playing).unwrap())
         };
         assert_eq!(bottom(Some(1)), (24, 880, 384, 1056));
         assert_eq!(bottom(None), (24, 880, 384, 1056));
@@ -292,7 +334,7 @@ mod tests {
         let (main, left) = (screen(0, 0, 1920, 1080, 1.0), screen(-2560, 100, 2560, 1440, 1.25));
         let placement = at(Corner::BottomRight, 2.0);
         let on = |screens: &[Screen], corner| {
-            spot(screens, Some(main), placement, &game(corner, Some(1)))
+            spot(screens, Some(main), placement, 1.0, &game(corner, Some(1)))
         };
         // The most it's scaled to is 1.5.
         let there = on(&[main, left], Some((-2560, 100))).unwrap();
@@ -301,6 +343,6 @@ mod tests {
         for elsewhere in [on(&[main], Some((-2560, 100))), on(&[main, left], None)] {
             assert_eq!(edges(elsewhere.unwrap()), (1356, 744, 1896, 1008));
         }
-        assert_eq!(spot(&[], None, placement, &game(None, None)), None);
+        assert_eq!(spot(&[], None, placement, 1.0, &game(None, None)), None);
     }
 }

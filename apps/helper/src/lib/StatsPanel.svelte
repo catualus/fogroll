@@ -80,7 +80,7 @@
       {/if}
     </p>
   {:else}
-    <dl class="grid grid-cols-3 gap-2.5 font-display">
+    <dl class="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2.5 font-display">
       <div class="rounded-lg border border-rule bg-raised/60 px-4 py-3">
         <dt class="text-sm text-quiet">Played</dt>
         <dd class="text-3xl font-semibold tabular-nums">{s.all.matches}</dd>
@@ -120,64 +120,72 @@
     </dl>
 
     {#if s.characters.length > 0}
-      <table
-        class="w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-rule bg-raised/60"
-      >
-        <caption class="sr-only">Each character played, most played first</caption>
-        <thead class="text-left text-sm text-quiet">
-          <tr>
-            <th scope="col" class="py-2 pl-4 font-normal">Character</th>
-            <th scope="col" class="px-3 py-2 text-right font-normal">Played</th>
-            <th scope="col" class="px-3 py-2 text-right font-normal">
-              <abbr title="Wins, losses and draws" class="no-underline">W–L</abbr>
-            </th>
-            <th scope="col" class="px-3 py-2 text-right font-normal">Win rate</th>
-            <th scope="col" class="py-2 pr-4 pl-3 text-right font-normal">Average</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each listed as c (c.id)}
-            {@const src = portrait(c.id)}
-            <tr class="[&>td]:border-t [&>td]:border-rule/60">
-              <th scope="row" class="py-1.5 pl-4 text-left font-normal">
-                <span class="flex items-center gap-3">
-                  <span
-                    class="grid size-9 shrink-0 place-items-end overflow-hidden rounded-full border border-rule bg-sunk"
-                    aria-hidden="true"
-                  >
-                    {#if src}<img
-                        {src}
-                        alt=""
-                        width="36"
-                        height="36"
-                        loading="lazy"
-                        decoding="async"
-                        class="size-full object-cover object-top"
-                      />{/if}
-                  </span>
-                  <span class="truncate font-display text-lg font-medium" translate="no">
-                    {name(c.id)}
-                  </span>
-                </span>
+      <!-- Where there's no room for it all, the count goes (W–L tells nearly the same), then the
+           portraits. What's still too wide, as with Windows' larger text, scrolls in its box. -->
+      <div class="@container overflow-x-auto rounded-xl border border-rule bg-raised/60">
+        <table class="w-full border-separate border-spacing-0">
+          <caption class="sr-only">Each character played, most played first</caption>
+          <thead class="text-left text-sm whitespace-nowrap text-quiet">
+            <tr>
+              <th scope="col" class="py-2 pl-4 font-normal">Character</th>
+              <th scope="col" class="py-2 pl-3 text-right font-normal @max-[30rem]:hidden">
+                Played
               </th>
-              <td class="px-3 text-right font-display text-lg tabular-nums">{c.matches}</td>
-              <td class="px-3 text-right font-display text-lg text-quiet tabular-nums">
-                {record(c)}
-              </td>
-              <td class="px-3 text-right font-display text-lg tabular-nums">{rate(c)}</td>
-              <td class="pr-4 pl-3 text-right text-quiet tabular-nums">
-                {#if c.kills !== null}
-                  {decimal.format(c.kills)} kills
-                {:else if c.escaped !== null}
-                  {percent.format(c.escaped)} escaped
-                {:else}
-                  –
-                {/if}
-              </td>
+              <th scope="col" class="py-2 pl-3 text-right font-normal">
+                <abbr title="Wins, losses and draws" class="no-underline">W–L</abbr>
+              </th>
+              <th scope="col" class="py-2 pl-4 text-right font-normal">Win rate</th>
+              <th scope="col" class="py-2 pr-4 pl-4 text-right font-normal">Average</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each listed as c (c.id)}
+              {@const src = portrait(c.id)}
+              <tr
+                class="[&>td]:border-t [&>td]:border-rule/60 [&>td]:whitespace-nowrap [&>th]:border-t [&>th]:border-rule/60"
+              >
+                <th scope="row" class="py-1.5 pl-4 text-left font-normal">
+                  <span class="flex items-center gap-3">
+                    <span
+                      class="grid size-9 shrink-0 place-items-end overflow-hidden rounded-full border border-rule bg-sunk @max-sm:hidden"
+                      aria-hidden="true"
+                    >
+                      {#if src}<img
+                          {src}
+                          alt=""
+                          width="36"
+                          height="36"
+                          loading="lazy"
+                          decoding="async"
+                          class="size-full object-cover object-top"
+                        />{/if}
+                    </span>
+                    <span class="font-display text-lg leading-tight font-medium" translate="no">
+                      {name(c.id)}
+                    </span>
+                  </span>
+                </th>
+                <td class="pl-3 text-right font-display text-lg tabular-nums @max-[30rem]:hidden">
+                  {c.matches}
+                </td>
+                <td class="pl-3 text-right font-display text-lg text-quiet tabular-nums">
+                  {record(c)}
+                </td>
+                <td class="pl-4 text-right font-display text-lg tabular-nums">{rate(c)}</td>
+                <td class="pr-4 pl-4 text-right text-quiet tabular-nums">
+                  {#if c.kills !== null}
+                    {decimal.format(c.kills)} kills
+                  {:else if c.escaped !== null}
+                    {percent.format(c.escaped)} escaped
+                  {:else}
+                    –
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
       {#if s.characters.length > FEW}
         <button
           type="button"

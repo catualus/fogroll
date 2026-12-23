@@ -102,6 +102,12 @@
   const close = () => void getCurrentWindow().close();
   const minimize = () => void getCurrentWindow().minimize();
 
+  // The page is drawn for a window of 760 x 480. Windows' larger text makes it bigger, and on a
+  // small screen the window can't grow as much (window_size in main.rs): then it's drawn smaller.
+  let width = $state(760);
+  let height = $state(480);
+  const zoom = $derived(Math.min(width / 760, height / 480));
+
   const said = $derived(
     step === "installing"
       ? "Installing Fogroll Helper."
@@ -113,7 +119,9 @@
   );
 </script>
 
-<div class="relative h-full overflow-hidden bg-[#07090a] text-ink">
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+
+<div class="relative h-full overflow-hidden bg-[#07090a] text-ink" style:zoom>
   <FogScene
     class="absolute inset-0 size-full"
     seed={5}

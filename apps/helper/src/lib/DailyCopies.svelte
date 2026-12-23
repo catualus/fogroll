@@ -62,7 +62,7 @@
         <li
           class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule/60 py-2 pr-2 pl-4 first:border-t-0"
         >
-          <span class="min-w-0 flex-1">
+          <span class="min-w-0 grow basis-32">
             <span class="block font-display text-lg font-medium">
               Start of {dayName(copy.day)}
             </span>

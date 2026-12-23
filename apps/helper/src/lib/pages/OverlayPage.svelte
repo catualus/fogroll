@@ -35,9 +35,12 @@
     ).value,
   );
 
-  /** The preview is a screen 1600 points wide, drawn at whatever width fits here. */
+  /** The preview is a screen, drawn at whatever width fits here. */
   let width = $state(0);
-  const zoom = $derived(width / 1600);
+  /** The widest the card gets at this size, in the points it's laid out in. */
+  const full = $derived(360 * helper.overlay.scale);
+  /** The same in the preview: its share of the real screen, or of one 1600 points wide. */
+  const card = $derived(width * (helper.overlayShare ?? full / 1600));
 
   const status = $derived.by(() => {
     const { game, overlay } = helper;
@@ -87,7 +90,7 @@
   </header>
 
   <div class="@container">
-    <div class="grid gap-8 @3xl:grid-cols-[17rem_minmax(0,1fr)]">
+    <div class="grid grid-cols-1 gap-8 @3xl:grid-cols-[17rem_minmax(0,1fr)]">
       <div>
         {@render toggle("Show the overlay", helper.overlay.enabled, false, (on) =>
           helper.updateOverlay({ enabled: on }),
@@ -101,7 +104,7 @@
 
         <fieldset class="mt-5">
           <legend class="font-display text-lg font-medium">Size</legend>
-          <div class="mt-2 flex rounded-lg border border-rule bg-sunk/60 p-1">
+          <div class="mt-2 grid grid-cols-2 rounded-lg border border-rule bg-sunk/60 p-1 @3xs:flex">
             {#each SIZES as size (size.value)}
               {@const selected = chosenSize === size.value}
               <label
@@ -196,17 +199,17 @@
               />
               <span class="sr-only">{corner.label}</span>
               {#if selected}
-                <span style:zoom aria-hidden="true">
+                <span style:zoom={card / full} aria-hidden="true">
                   <OverlayCard view={helper.view} animate={false} />
                 </span>
               {:else}
                 <span
                   class="grid place-items-center rounded-md border border-dashed border-quiet/40 font-display text-sm text-quiet/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-has-focus-visible:opacity-100"
-                  style:width="{(360 * helper.overlay.scale * zoom) | 0}px"
-                  style:height="{(176 * helper.overlay.scale * zoom) | 0}px"
+                  style:width="{card | 0}px"
+                  style:height="{((card * 176) / 360) | 0}px"
                   aria-hidden="true"
                 >
-                  Put it here
+                  {card > 64 ? "Put it here" : ""}
                 </span>
               {/if}
             </label>

@@ -1,6 +1,7 @@
 //! Living beside the game: a tray icon, starting with Windows (waiting in the tray), closing the
 //! window into the tray, and putting the window back where it was.
 
+use crate::text_size;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -240,9 +241,56 @@ pub fn on_a_screen(place: &Place, screens: &[(i32, i32, u32, u32)]) -> bool {
     })
 }
 
-/// Puts the window back as it was: its size always, its place when that's still on a screen.
+/// Where the window opens the first time, with no place to go back to: `made` by Tauri at its
+/// usual size, wherever Windows puts a new window, `frame` being what its edges and title bar add
+/// to that, on a screen with `room` (corner and size) less the taskbar. Windows' larger text makes
+/// the page bigger, so the window grows as much; it opens smaller where the screen has no room for
+/// it, and in the middle where part of it would be off the screen or under the taskbar. None when
+/// it's right as made.
+fn first_place(
+    made: Place,
+    frame: (u32, u32),
+    room: (i32, i32, u32, u32),
+    text: f64,
+) -> Option<Place> {
+    let (left, top, across, down) = room;
+    let fit = |usual: u32, frame: u32, room: u32| {
+        ((f64::from(usual) * text).round() as u32).min(room.saturating_sub(frame))
+    };
+    let (width, height) = (fit(made.width, frame.0, across), fit(made.height, frame.1, down));
+    let inside = |at: i32, size: u32, start: i32, room: u32| {
+        at >= start && i64::from(at) + i64::from(size) <= i64::from(start) + i64::from(room)
+    };
+    if (width, height) == (made.width, made.height)
+        && inside(made.x, width + frame.0, left, across)
+        && inside(made.y, height + frame.1, top, down)
+    {
+        return None;
+    }
+    let x = left + (across.saturating_sub(width + frame.0) / 2) as i32;
+    let y = top + (down.saturating_sub(height + frame.1) / 2) as i32;
+    Some(Place { x, y, width, height, maximized: false })
+}
+
+/// `first_place` for this window, on the screen it was made on.
+fn opens_at(window: &WebviewWindow) -> Option<Place> {
+    let (outer, inner) = (window.outer_size().ok()?, window.inner_size().ok()?);
+    let corner = window.outer_position().ok()?;
+    let screen = window.current_monitor().ok()??;
+    let room = screen.work_area();
+    let (width, height) = (inner.width, inner.height);
+    first_place(
+        Place { x: corner.x, y: corner.y, width, height, maximized: false },
+        (outer.width.saturating_sub(width), outer.height.saturating_sub(height)),
+        (room.position.x, room.position.y, room.size.width, room.size.height),
+        text_size::get(),
+    )
+}
+
+/// Puts the window back as it was: its size always, its place when that's still on a screen. The
+/// first time it only makes sure the window suits its page and its screen (see `first_place`).
 pub fn restore(window: &WebviewWindow, place: Option<Place>) {
-    let Some(place) = place else { return };
+    let Some(place) = place.or_else(|| opens_at(window)) else { return };
     let size = PhysicalSize::new(place.width, place.height);
     let screens: Vec<_> = window
         .available_monitors()
@@ -368,6 +416,25 @@ mod tests {
         assert!(!on_a_screen(&at(-1200, 0), &SCREENS));
         assert!(!on_a_screen(&at(i32::MAX, i32::MAX), &SCREENS));
         assert!(!on_a_screen(&at(100, 100), &[]));
+    }
+
+    #[test]
+    fn opens_the_first_time_at_a_size_its_page_and_screen_suit() {
+        let made = at(300, 200);
+        let opens = |room, text| first_place(made, (16, 39), room, text);
+        // Room enough and the usual text size: left as it was made.
+        assert_eq!(opens((0, 0, 1920, 1032), 1.0), None);
+        // Put where its foot is under the taskbar: in the middle of its screen.
+        let low = first_place(at(300, 230), (16, 39), (0, 0, 1920, 1032), 1.0);
+        assert_eq!(low, Some(at(472, 106)));
+        // Larger text: as much bigger, and in the middle too.
+        let bigger = Place { x: 552, y: 175, width: 1440, height: 1170, maximized: false };
+        assert_eq!(opens((0, 0, 2560, 1560), 1.5), Some(bigger));
+        // Never bigger than its screen has room for, whether for the larger text or at all.
+        let filling = Place { x: -1920, y: 40, width: 1904, height: 953, maximized: false };
+        assert_eq!(opens((-1920, 40, 1920, 992), 2.25), Some(filling));
+        let lower = Place { x: 152, y: 0, width: 960, height: 633, maximized: false };
+        assert_eq!(opens((0, 0, 1280, 672), 1.0), Some(lower));
     }
 
     #[test]

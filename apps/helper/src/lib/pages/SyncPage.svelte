@@ -207,7 +207,9 @@
 
   <!-- Wide: setting it up and the code on the left; what syncs and where it's kept on the right. -->
   <div class="@container">
-    <div class="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_19rem] @3xl:items-start @3xl:gap-10">
+    <div
+      class="grid grid-cols-1 gap-8 @3xl:grid-cols-[minmax(0,1fr)_19rem] @3xl:items-start @3xl:gap-10"
+    >
       <div>
         <p class="flex items-center gap-2 font-display text-base text-quiet" role="status">
           <span
@@ -224,7 +226,7 @@
         </p>
 
         {#if !on}
-          <div class="mt-5 grid gap-6 sm:grid-cols-2">
+          <div class="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
             <section aria-labelledby="new-title">
               <h2 id="new-title" class="font-display text-xl font-semibold">First device</h2>
               <p class="mt-1 text-sm text-quiet">
@@ -274,7 +276,10 @@
               class="rounded-md border border-rule bg-sunk px-4 py-3 font-mono text-xl tracking-wider tabular-nums"
               aria-label={shown ? `Sync code ${sync.code}` : "Sync code, hidden"}
             >
-              {shown ? sync.code : "••••-••••-••••-••••-••••"}
+              <!-- Too long for one line, it breaks between the groups; <wbr> isn't copied along. -->
+              {#each ((shown && sync.code) || "••••-••••-••••-••••-••••").split("-") as group, at (at)}
+                {at > 0 ? "-" : ""}<wbr />{group}
+              {/each}
             </p>
             <div class="mt-3 flex flex-wrap gap-2">
               <button
@@ -331,7 +336,7 @@
                   stop syncing on them too, then start again with a new code. Every device keeps its
                   own data.
                 </p>
-                <div class="mt-2 flex gap-2">
+                <div class="mt-2 flex flex-wrap gap-2">
                   <button
                     bind:this={confirmButton}
                     type="button"

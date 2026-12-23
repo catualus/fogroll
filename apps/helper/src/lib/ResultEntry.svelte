@@ -10,7 +10,7 @@
 
   const pressable =
     "transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50";
-  const big = `flex min-w-36 flex-col items-start rounded-lg px-5 py-2.5 text-left ${pressable}`;
+  const big = `flex min-w-[min(9rem,100%)] flex-col items-start rounded-lg px-5 py-2.5 text-left ${pressable}`;
   const count = `rounded-lg py-2.5 font-display text-2xl font-semibold ${pressable}`;
   const quiet = `rounded-md px-3 py-1.5 font-display text-base font-medium text-quiet hover:bg-lifted hover:text-ink ${pressable}`;
   /** How a result button looks, by what the rules would make of it. */
@@ -94,7 +94,7 @@
   {#if helper.ask === "kills" || helper.ask === "escapes"}
     {@const killer = helper.ask === "kills"}
     <div
-      class="mt-3 grid grid-cols-5 gap-2"
+      class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(2.5rem,1fr))] gap-2"
       role="group"
       aria-label={killer ? "Kills" : "Survivors who escaped"}
     >

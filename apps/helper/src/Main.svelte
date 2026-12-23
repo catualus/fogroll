@@ -162,13 +162,15 @@
       class="relative h-full overflow-y-auto [&_h1]:outline-none"
       tabindex="-1"
     >
-      <div class="mx-auto max-w-6xl px-8 py-7">
+      <!-- Only Windows' larger text makes the page narrower than sm: it zooms the page, so the
+           window holds less of it. -->
+      <div class="mx-auto max-w-6xl px-4 py-5 sm:px-8 sm:py-7">
         {#if startError}
           <div
             class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-stain bg-raised px-4 py-3"
             role="alert"
           >
-            <p class="min-w-0 flex-1">
+            <p class="min-w-0 grow basis-64">
               The helper couldn't start: {startError}
               {#if !helper.loaded}
                 Your saved streak is untouched: nothing is saved until it can be read.
@@ -194,7 +196,7 @@
           <div
             class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
           >
-            <p class="flex-1">
+            <p class="min-w-0 grow basis-64">
               Your streak changed here and on another device. Choose which to keep before it syncs
               again.
             </p>

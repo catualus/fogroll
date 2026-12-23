@@ -42,7 +42,7 @@
   <div
     class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule/70 pt-3"
   >
-    <p class="min-w-0 flex-1 text-sm text-quiet">
+    <p class="min-w-0 grow basis-56 text-sm text-quiet">
       Closing this window keeps Fogroll in the tray, so the hotkeys still work. Quit from the tray
       icon, or change that on the Hotkeys page.
     </p>

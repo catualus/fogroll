@@ -245,7 +245,7 @@
       <p>
         Change the rules? Your streak of {helper.summary.current} ends; your best stays.
       </p>
-      <div class="mt-2 flex gap-2">
+      <div class="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
           class={`rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent hover:bg-accent-hover ${pressable}`}

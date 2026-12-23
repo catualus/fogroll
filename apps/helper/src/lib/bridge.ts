@@ -149,8 +149,9 @@ export const desktopStatus = () => invoke<DesktopStatus>("desktop_status");
 export const setCloseToTray = (on: boolean) => invoke<DesktopStatus>("set_close_to_tray", { on });
 export const setStartWithWindows = (on: boolean) =>
   invoke<DesktopStatus>("set_start_with_windows", { on });
+/** Puts the overlay in its corner, and says how much of its screen's width it takes there. */
 export const placeOverlay = (corner: Corner, scale: number) =>
-  invoke<void>("place_overlay", { corner, scale });
+  invoke<number | null>("place_overlay", { corner, scale });
 export const setOverlayVisible = (visible: boolean) =>
   invoke<void>("set_overlay_visible", { visible });
 

@@ -182,9 +182,10 @@
               <path d="M8 64c0-15 10.7-24 24-24s24 9 24 24z" />
             </svg>
           {/if}
-          <!-- The fog bank the portrait stands in, thickest at the floor. -->
+          <!-- The fog bank the portrait stands in, thickest at the floor. Beside the words it thins out
+               towards them, as it would end in a straight edge there. -->
           <div
-            class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-raised to-transparent"
+            class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-raised to-transparent @lg:[mask-image:linear-gradient(to_right,black_40%,transparent)]"
           ></div>
         </div>
 
@@ -214,7 +215,7 @@
             </p>
           {/if}
 
-          <ul class="mt-5 grid grid-cols-4 gap-2" aria-label="Perks">
+          <ul class="mt-5 grid grid-cols-2 gap-x-2 gap-y-4 @sm:grid-cols-4" aria-label="Perks">
             {#if shown.perks.length === 0}
               <li class="sr-only">No perks</li>
             {/if}
@@ -226,8 +227,10 @@
                     <img src={iconUrl(icons?.perks[perk.id])} alt="" class="relative size-16" />
                   {/if}
                 </span>
+                <!-- The whole name, however many lines: "Scourge Hook:" alone says too little. A word
+                     wider than the slot ("Troubleshooter") sticks out evenly on both sides. -->
                 <span
-                  class="mt-1 line-clamp-2 font-display text-[0.95rem] leading-tight font-medium"
+                  class="mt-1 block min-w-min font-display text-[0.95rem] leading-tight font-medium"
                   translate="no"
                 >
                   {perk.name}
@@ -254,7 +257,9 @@
           </ul>
 
           {#if shown.extras.length > 0}
-            <ul class="mt-5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-rule/70 pt-4">
+            <ul
+              class="mt-5 grid grid-cols-1 gap-x-4 gap-y-2.5 border-t border-rule/70 pt-4 @xs:grid-cols-2"
+            >
               {#each shown.extras as extra, i (i)}
                 {#snippet inside()}
                   <span
@@ -271,7 +276,10 @@
                   </span>
                   <span class="min-w-0 leading-tight">
                     <span class="block font-display text-sm text-quiet">{extra.label}</span>
-                    <span class="block truncate font-display text-base font-medium" translate="no">
+                    <span
+                      class="block font-display text-base leading-tight font-medium wrap-break-word"
+                      translate="no"
+                    >
                       {extra.name}
                     </span>
                   </span>

@@ -1,8 +1,8 @@
 name: Helper (Rust)
 
-# The helper's Rust side: clippy and its tests, on Windows (it calls the Windows API), and clippy
-# on Fogroll Setup's. Only runs when that code changes, as a Windows runner is slower than the
-# main check.
+# The Rust side of the helper and of Fogroll Setup: clippy and their tests, on Windows (they call
+# the Windows API). Only runs when that code changes, as a Windows runner is slower than the main
+# check.
 on:
   push:
     branches: [main]
@@ -57,4 +57,8 @@ jobs:
       # crates above. Without FOGROLL_INSTALLER it builds with an empty installer inside.
       - name: Clippy on Fogroll Setup
         working-directory: apps/setup/src-tauri
-        run: cargo clippy --locked -- -D warnings
+        run: cargo clippy --tests --locked -- -D warnings
+
+      - name: Fogroll Setup's tests
+        working-directory: apps/setup/src-tauri
+        run: cargo test --locked

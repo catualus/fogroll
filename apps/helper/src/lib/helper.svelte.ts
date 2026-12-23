@@ -306,6 +306,8 @@ const RESULT_WORD: Record<Result, string> = {
 export class Helper {
   streak = $state.raw<StreakState>(initialState());
   overlay = $state.raw<OverlaySettings>(DEFAULT_OVERLAY);
+  /** How much of its screen's width the overlay takes, for the preview; null while unknown. */
+  overlayShare = $state<number | null>(null);
   phoneSettings = $state.raw<PhoneSettings>({ enabled: false, secret: null });
   /** The scoreboard watcher's settings: off until the player turns it on. */
   watch = $state.raw<WatchSettings>(WATCH_OFF);
@@ -619,7 +621,7 @@ export class Helper {
     const overlay = parseSettings(settings);
     // Placed before the settings are in, as they decide whether the card shows: it never
     // shows for a moment in the wrong corner.
-    await placeOverlay(overlay.corner, overlay.scale).catch(() => {});
+    await this.#placeOverlay(overlay);
     this.streak = await this.#readStreak(streak);
     await history;
     // From here on, what's in memory came from the saved files, so saving it is safe.
@@ -1500,9 +1502,12 @@ export class Helper {
   updateOverlay(patch: Partial<OverlaySettings>) {
     const next = { ...this.overlay, ...patch };
     this.#setOverlay(next);
-    if (patch.corner !== undefined || patch.scale !== undefined) {
-      void placeOverlay(next.corner, next.scale);
-    }
+    if (patch.corner !== undefined || patch.scale !== undefined) void this.#placeOverlay(next);
+  }
+
+  /** Puts the overlay window where these settings say, and notes how big it came out. */
+  async #placeOverlay({ corner, scale }: OverlaySettings) {
+    this.overlayShare = await placeOverlay(corner, scale).catch(() => null);
   }
 
   /** Shows or hides the overlay window to match the settings and the game. */

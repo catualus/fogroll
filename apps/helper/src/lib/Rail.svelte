@@ -75,7 +75,7 @@
   The app's spine, as in other game companions: one page per job, the game's state at its foot.
 -->
 <div
-  class="flex h-full w-[76px] flex-col items-center overflow-x-hidden overflow-y-auto border-r border-rule bg-sunk py-3 [scrollbar-width:none] short:py-2"
+  class="flex h-full w-[76px] flex-col items-center overflow-x-hidden overflow-y-auto border-r border-rule bg-sunk py-3 [scrollbar-width:none] short:py-2 cramped:[scrollbar-width:thin]"
 >
   <svg viewBox="0 0 32 32" class="size-9 shrink-0 short:size-7" aria-hidden="true">
     <path

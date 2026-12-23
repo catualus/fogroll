@@ -15,6 +15,7 @@ mod scoreboard;
 mod session;
 mod steam;
 mod stream;
+mod text_size;
 mod watcher;
 
 use std::path::{Path, PathBuf};
@@ -348,13 +349,14 @@ fn reset_hotkeys(
     Ok(hotkeys.statuses())
 }
 
+/// Puts the overlay in a corner at a size, and says how much of the screen's width it takes there.
 #[tauri::command]
 fn place_overlay(
     app: AppHandle,
     state: tauri::State<Shared>,
     corner: overlay::Corner,
     scale: f64,
-) -> Result<(), String> {
+) -> Result<Option<f64>, String> {
     let placement = overlay::Placement { corner, scale };
     *state.placement.lock().unwrap() = placement;
     let game = state.game.lock().unwrap().clone();

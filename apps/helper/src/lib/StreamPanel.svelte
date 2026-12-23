@@ -81,7 +81,7 @@
       <li>Resize the source in your scene as you like: it scales without blurring.</li>
     </ol>
 
-    <div class="mt-4 overflow-hidden rounded-xl border border-rule bg-raised/60">
+    <div class="@container mt-4 overflow-hidden rounded-xl border border-rule bg-raised/60">
       <table class="w-full" aria-labelledby="stream-title">
         <tbody>
           {#each STREAM_PIECES as piece (piece.id)}
@@ -136,7 +136,7 @@
           Make new addresses? Use this if an address was seen by someone else, on stream say. Every
           OBS source on the old ones goes blank until you paste the new ones in.
         </p>
-        <div class="mt-2 flex gap-2">
+        <div class="mt-2 flex flex-wrap gap-2">
           <button
             bind:this={confirmButton}
             type="button"
@@ -173,3 +173,30 @@
     </details>
   {/if}
 </section>
+
+<style>
+  /* No room for four columns, as with Windows' larger text in a small window: the address goes
+     under the piece it's for, with Copy beside it. */
+  @container (width < 28rem) {
+    table,
+    tbody {
+      display: block;
+    }
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    th {
+      padding-bottom: 0;
+    }
+    td:nth-child(2) {
+      padding-right: 1rem;
+      padding-bottom: 0;
+    }
+    td:nth-child(3) {
+      flex: 1 0 8rem;
+      max-width: none;
+    }
+  }
+</style>

@@ -151,13 +151,13 @@
 {#snippet columns()}
   <colgroup>
     <col />
-    <col class="w-48" />
-    <col class="w-44" />
+    <col class="w-40" />
+    <col class="w-36" />
   </colgroup>
 {/snippet}
 
 {#snippet row(action: HotkeyAction, keys: string | null, registered: boolean)}
-  <tr class="border-t border-rule/60 align-middle">
+  <tr class="action border-t border-rule/60 align-middle">
     <td class="py-2.5 pr-3 pl-4 font-display text-lg font-medium">
       {#if action.startsWith("count-")}<span class="sr-only">Kills or escapes:</span>{/if}
       {LABELS[action]}
@@ -344,3 +344,38 @@
     </p>
   {/if}
 </div>
+
+<style>
+  /* No room for three columns, as with Windows' larger text in a small window: what doesn't fit
+     beside an action goes under it. */
+  @container (width < 28rem) {
+    table,
+    tbody,
+    tr,
+    th,
+    td {
+      display: block;
+    }
+    colgroup {
+      display: none;
+    }
+    .action {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      padding-block: 0.375rem;
+    }
+    .action > * {
+      padding-block: 0.25rem;
+    }
+    .action > :first-child {
+      flex: 1 1 auto;
+    }
+    .action > :nth-child(2) {
+      padding-left: 1rem;
+    }
+    .action > :last-child {
+      margin-left: auto;
+    }
+  }
+</style>

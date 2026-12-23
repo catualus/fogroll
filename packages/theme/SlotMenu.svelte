@@ -77,7 +77,10 @@
   }}
   onblur={() => close(false)}
   onresize={() => close(false)}
-  onscrollcapture={() => close(false)}
+  onscrollcapture={(event) => {
+    // Not for the menu's own scrolling, which a very low window gives it.
+    if (!(event.target instanceof Node && menu?.contains(event.target))) close(false);
+  }}
 />
 
 {#if open}
@@ -87,7 +90,7 @@
     role="menu"
     tabindex="-1"
     aria-label={title || "More"}
-    class="fixed z-50 w-64 max-w-[calc(100vw-1rem)] rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
+    class="fixed z-50 max-h-[calc(100dvh-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
     style:left="{at.x}px"
     style:top="{at.y}px"
     onkeydown={onKeydown}

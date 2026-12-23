@@ -9,6 +9,8 @@
 #[cfg(windows)]
 #[path = "../../../helper/src-tauri/src/message.rs"]
 mod message;
+#[path = "../../../helper/src-tauri/src/text_size.rs"]
+mod text_size;
 
 use serde::Serialize;
 use std::{
@@ -25,6 +27,16 @@ static INSTALLER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/installer.ex
 const VERSION: &str = env!("HELPER_VERSION");
 /// Where the installer records the helper (for this user), as Windows' Installed apps reads it.
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Fogroll Helper";
+/// The size the window's page is drawn for (see Setup.svelte).
+const PAGE: (f64, f64) = (760.0, 480.0);
+
+/// The window's size on a screen with this much room, less the taskbar: as much bigger as Windows'
+/// text size makes the page, but never more than nine tenths of the screen. The page fits itself to
+/// what it gets.
+fn window_size(room: (f64, f64), text: f64) -> (f64, f64) {
+    let scale = text.min(0.9 * room.0 / PAGE.0).min(0.9 * room.1 / PAGE.1);
+    (PAGE.0 * scale, PAGE.1 * scale)
+}
 
 /// Reads one text value from the helper's uninstall entry.
 #[cfg(windows)]
@@ -177,11 +189,15 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![status, install, launch])
         .setup(|app| {
+            let (width, height) = app.primary_monitor()?.map_or(PAGE, |screen| {
+                let room = screen.work_area().size.to_logical::<f64>(screen.scale_factor());
+                window_size((room.width, room.height), text_size::get())
+            });
             // The window's browser data goes to Temp, not to a folder of its own in AppData that
             // would outlive the setup.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Fogroll Setup")
-                .inner_size(760.0, 480.0)
+                .inner_size(width, height)
                 .resizable(false)
                 .maximizable(false)
                 .decorations(false)
@@ -196,4 +212,20 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grows_with_windows_text_size_as_far_as_the_screen_lets_it() {
+        assert_eq!(window_size((1920.0, 1032.0), 1.0), PAGE);
+        assert_eq!(window_size((2560.0, 1392.0), 1.5), (1140.0, 720.0));
+        // Nine tenths of a screen too low for it, whatever the text size.
+        let (width, height) = window_size((1280.0, 672.0), 2.25);
+        assert_eq!((width.round(), height.round()), (958.0, 605.0));
+        let (width, height) = window_size((853.0, 432.0), 1.0);
+        assert_eq!((width.round(), height.round()), (616.0, 389.0));
+    }
 }

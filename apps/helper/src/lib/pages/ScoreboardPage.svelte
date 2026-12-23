@@ -116,12 +116,12 @@
   </header>
 
   <div
-    class="grid gap-8 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] @4xl:items-start @4xl:gap-10"
+    class="grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] @4xl:items-start @4xl:gap-10"
   >
     <section aria-labelledby="last-picture" class="space-y-3">
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <h2 id="last-picture" class="font-display text-2xl font-semibold">Last picture</h2>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <button type="button" class={small} disabled={busy || fates.reading} onclick={readLatest}>
             Read the newest
           </button>
@@ -156,7 +156,7 @@
         <ol class="overflow-hidden rounded-xl border border-rule bg-raised/60">
           {#each board.rows as row (row.row)}
             {@const asking = row.marked && (!row.read || correcting.includes(row.row))}
-            <li class="flex gap-4 border-t border-rule/60 p-4 first:border-t-0">
+            <li class="flex flex-wrap gap-x-4 gap-y-2 border-t border-rule/60 p-4 first:border-t-0">
               <img
                 src={row.crop}
                 alt={row.read
@@ -166,7 +166,7 @@
                 height="72"
                 class="size-[72px] shrink-0 rounded-md border border-rule bg-sunk"
               />
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 grow basis-40">
                 <p class="text-sm text-quiet">
                   Survivor {row.row + 1}{row.row === board.me ? " (you)" : ""}
                 </p>
@@ -287,8 +287,10 @@
         </p>
         <ul class="overflow-hidden rounded-xl border border-rule bg-raised/60">
           {#each LEARNED.filter((f) => FATES.includes(f) || learned[f] > 0) as fate (fate)}
-            <li class="flex items-center gap-3 border-t border-rule/60 px-4 py-3 first:border-t-0">
-              <span class="min-w-0 flex-1">
+            <li
+              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-rule/60 px-4 py-3 first:border-t-0"
+            >
+              <span class="min-w-0 grow basis-40">
                 <span class="block font-display text-lg font-medium">{FATE_WORD[fate]}</span>
                 <span class="block text-sm text-quiet">
                   {FATE_HINT[fate].charAt(0).toUpperCase() + FATE_HINT[fate].slice(1)}.

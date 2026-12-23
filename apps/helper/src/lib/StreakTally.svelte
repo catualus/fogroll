@@ -55,7 +55,7 @@
   {/if}
 
   <div
-    class="mt-3 h-1.5 overflow-hidden rounded-full bg-lifted"
+    class="mt-3 mb-4 h-1.5 shrink-0 overflow-hidden rounded-full bg-lifted"
     role="progressbar"
     aria-label={bar.label}
     aria-valuemin={0}
@@ -72,7 +72,7 @@
   </div>
 
   {#if lives > 0}
-    <p class="mt-4 flex items-center gap-2 font-display text-base text-quiet">
+    <p class="mb-4 flex items-center gap-2 font-display text-base text-quiet">
       Lives
       <span class="flex gap-1.5" aria-hidden="true">
         {#each { length: lives }, i (i)}

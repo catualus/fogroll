@@ -17,6 +17,8 @@
   const main = `rounded-md bg-accent px-3 py-1.5 font-display text-base font-semibold text-on-accent hover:bg-accent-hover ${pressable}`;
   const box =
     "mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2.5";
+  /** What a box says: beside its buttons, or above them where that leaves it too narrow to read. */
+  const words = "min-w-0 grow basis-56";
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
   const offer = $derived(helper.offer);
@@ -55,7 +57,7 @@
 
 {#if offer?.kind === "enter"}
   <div class={box}>
-    <p class="min-w-0 flex-1">
+    <p class={words}>
       The scoreboard{from} shows
       <span class="font-display font-semibold">{offer.label}</span>.
       {#if offer.note}<span class="text-sm text-quiet">{offer.note}</span>{/if}
@@ -81,7 +83,7 @@
           only asked once.
         {/if}
       </p>
-      <ul class="mt-3 grid grid-cols-4 gap-2">
+      <ul class="mt-3 grid grid-cols-2 gap-2 @md:grid-cols-4">
         {#each rows as row (row.row)}
           {@const on = escaped.includes(row.row)}
           <li>
@@ -143,7 +145,7 @@
   </div>
 {:else if offer?.kind === "rules"}
   <div class={box}>
-    <p class="min-w-0 flex-1">
+    <p class={words}>
       {#if helper.streak.rules}
         The scoreboard{from} was seen. Choose Survivor or Killer above to have its result offered here.
       {:else}
@@ -157,7 +159,7 @@
   </div>
 {:else if offer?.kind === "side" && !offer.fixed}
   <div class={box}>
-    <p class="min-w-0 flex-1">
+    <p class={words}>
       The scoreboard{from} is from a {offer.played} match. If it counts, choose
       {offer.played === "killer" ? "Killer" : "Survivor"} above to have its result offered here.
     </p>
