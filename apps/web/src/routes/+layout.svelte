@@ -61,9 +61,10 @@
 
   <!-- Bottom padding on phones keeps the roller's pinned Roll bar from covering the footer. -->
   <div class={["relative isolate z-[1] flex min-h-dvh flex-col", onRoller && "max-sm:pb-24"]}>
-    <!-- With large text on a phone, the nav goes under the logo instead of off the screen. -->
+    <!-- With large text or a zoomed page the links stand closer, then go under the logo, instead of
+         off the screen. -->
     <header
-      class="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-5 pt-5 max-[19.4rem]:flex-wrap max-[19.4rem]:gap-y-1 sm:gap-6 sm:px-8"
+      class="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-5 pt-5 max-[21.6rem]:gap-x-2 max-[19.4rem]:flex-wrap max-[19.4rem]:gap-y-1 sm:gap-6 sm:px-8"
     >
       <!-- On narrow phones the mark alone, so the whole nav fits beside it. -->
       <a href="/" class="rounded-md text-ink" aria-label="Fogroll home">
@@ -87,7 +88,7 @@
             href={item.href}
             aria-current={current ? "page" : undefined}
             class={[
-              "rounded-md px-2 py-1.5 transition-colors max-[19.4rem]:px-1 sm:px-3",
+              "rounded-md px-2 py-1.5 transition-colors max-[21.6rem]:px-1 sm:px-3",
               current ? "text-ink" : "text-quiet hover:bg-raised hover:text-ink",
             ]}
           >

@@ -37,7 +37,10 @@
 </script>
 
 {#if open}
-  <section aria-labelledby="shrine-title" class="shrine rounded-xl border border-rule p-5 sm:p-6">
+  <section
+    aria-labelledby="shrine-title"
+    class="shrine rounded-xl border border-rule p-5 max-[15rem]:p-3 sm:p-6"
+  >
     <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
       <h2 id="shrine-title" class="font-display text-3xl font-semibold text-ink">
         Shrine of Secrets
@@ -55,12 +58,14 @@
     <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {#each shrine.perks as slot, i (slot.id)}
         {@const entry = entries?.find((e) => e.perk.id === slot.id)}
-        <li class="min-h-[5.5rem]">
+        <li class="@container min-h-[5.5rem]">
           {#if entry}
             {@const icon = iconUrl(data?.icons.perks[entry.perk.id])}
+            <!-- With large text or a zoomed page there's no room beside the picture: the words go
+                 under it. -->
             <a
               href="/perks/?side={entry.perk.role}#{perkAnchor(entry.perk.id)}"
-              class="group flex h-full items-center gap-3 rounded-lg border border-transparent bg-raised/70 p-2.5 pr-3 transition-[border-color,transform] duration-150 ease-out hover:border-rule active:scale-[0.98]"
+              class="group flex h-full items-center gap-3 rounded-lg border border-transparent bg-raised/70 p-2.5 pr-3 transition-[border-color,transform] duration-150 ease-out hover:border-rule active:scale-[0.98] @max-[12.5rem]:flex-col @max-[12.5rem]:items-start @max-[12.5rem]:gap-1"
               onclick={(event) => {
                 if (!onPick) return;
                 event.preventDefault();
@@ -80,7 +85,7 @@
                   />
                 {/if}
               </span>
-              <span class="min-w-0">
+              <span class="max-w-full min-w-0 wrap-break-word">
                 <span
                   class="block font-display text-xl leading-tight font-semibold text-ink group-hover:underline group-hover:decoration-accent group-hover:underline-offset-2"
                   translate="no"

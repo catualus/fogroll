@@ -164,7 +164,7 @@
           Enter the code from the helper's Sync page or another browser, or paste its link. This
           browser takes the synced settings in place of its own; roll histories are combined.
         </label>
-        <div class="mt-2 flex gap-2">
+        <div class="mt-2 flex flex-wrap gap-2">
           <input
             id="sync-code"
             bind:value={input}
@@ -173,7 +173,7 @@
             placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
             aria-invalid={error ? "true" : undefined}
             aria-describedby={error ? "sync-error" : undefined}
-            class="min-w-0 flex-1 rounded-md border border-rule bg-raised px-3 py-1.5 font-mono tracking-wider uppercase placeholder:text-quiet/60 focus:border-quiet"
+            class="min-w-0 flex-[1_1_12rem] rounded-md border border-rule bg-raised px-3 py-1.5 font-mono tracking-wider uppercase placeholder:text-quiet/60 focus:border-quiet"
           />
           <button type="submit" class={button} disabled={busy || input.trim() === ""}>Join</button>
         </div>

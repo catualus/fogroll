@@ -52,39 +52,42 @@
   aria-labelledby="picker-title"
 >
   <div class="flex h-full flex-col">
-    <div class="flex items-start justify-between gap-4 px-6 pt-5 pb-3">
-      <div>
-        <h2 id="picker-title" class="font-display text-3xl font-semibold">Choose a character</h2>
-        <p class="text-sm text-quiet">
-          The perks, item, add-ons and offering are rolled for them. Any character, owned or not.
-        </p>
-      </div>
+    <div class="panel-head flex items-center justify-between gap-4 px-(--side) pt-5 pb-1">
+      <h2
+        id="picker-title"
+        class="min-w-0 font-display text-3xl font-semibold max-[15rem]:text-2xl max-[15rem]:leading-none"
+      >
+        Choose a character
+      </h2>
       <button
         type="button"
-        class="shrink-0 rounded-md border border-rule px-4 py-1 font-display text-lg text-ink transition-[border-color,transform] duration-150 ease-out hover:border-quiet active:scale-[0.97]"
+        class="shrink-0 rounded-md border border-rule px-4 py-1 font-display text-lg text-ink transition-[border-color,transform] duration-150 ease-out hover:border-quiet active:scale-[0.97] max-[15rem]:px-3"
         onclick={() => dialog?.close()}
       >
         Close
       </button>
     </div>
+    <p class="px-(--side) pb-3 text-sm text-quiet">
+      The perks, item, add-ons and offering are rolled for them. Any character, owned or not.
+    </p>
 
-    <div class="px-6">
+    <div class="px-(--side)">
       <Tabs {tabs} bind:selected={side} prefix="picker" label="Side" />
     </div>
 
     <div
-      class="flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+      class="panel-list flex-1 overflow-y-auto overscroll-contain px-(--side) py-5"
       role="tabpanel"
       id="picker-panel-{side}"
       aria-labelledby="picker-tab-{side}"
     >
       <div class="flex flex-wrap items-center gap-2">
-        <label class="min-w-0 flex-1">
+        <label class="min-w-0 flex-[1_1_9rem]">
           <span class="sr-only">Find a {side}</span>
           <input
             type="search"
             bind:value={query}
-            placeholder="Find by name or chapter"
+            placeholder="Find a {side}"
             class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
           />
         </label>

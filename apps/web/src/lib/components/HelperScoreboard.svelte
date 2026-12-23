@@ -41,7 +41,7 @@
 -->
 <div class="@container">
   <div
-    class="relative h-[32rem] @xl:h-[22rem]"
+    class="drawn relative h-[32rem] @xl:h-[22rem]"
     role="img"
     aria-label="A drawn end scoreboard. Of its four survivors two were sacrificed, one was killed and one escaped, and the killer's row is yours. The card in the corner says: {view
       .notice?.text}."

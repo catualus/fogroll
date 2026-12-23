@@ -61,93 +61,103 @@
   aria-labelledby="history-title"
 >
   <div class="flex h-full flex-col">
-    <div class="flex items-start justify-between gap-4 px-6 pt-5 pb-3">
-      <div>
-        <h2 id="history-title" class="font-display text-3xl font-semibold">History</h2>
-        <p class="text-sm text-quiet">
-          Your last {HISTORY_LIMIT} loadouts, kept on this device. Pick one to bring it back.
-        </p>
-      </div>
+    <div class="panel-head flex items-center justify-between gap-4 px-(--side) pt-5 pb-1">
+      <h2 id="history-title" class="font-display text-3xl font-semibold max-[15rem]:text-2xl">
+        History
+      </h2>
       <button
         type="button"
-        class="shrink-0 rounded-md border border-rule px-4 py-1 font-display text-lg text-ink transition-[border-color,transform] duration-150 ease-out hover:border-quiet active:scale-[0.97]"
+        class="shrink-0 rounded-md border border-rule px-4 py-1 font-display text-lg text-ink transition-[border-color,transform] duration-150 ease-out hover:border-quiet active:scale-[0.97] max-[15rem]:px-3"
         bind:this={closeButton}
         onclick={() => dialog?.close()}
       >
         Close
       </button>
     </div>
+    <p class="px-(--side) pb-3 text-sm text-quiet">
+      Your last {HISTORY_LIMIT} loadouts, kept on this device. Pick one to bring it back.
+    </p>
 
-    <div class="flex-1 overflow-y-auto overscroll-contain px-6 pt-2 pb-6">
+    <div class="panel-list flex-1 overflow-y-auto overscroll-contain px-(--side) pt-2 pb-6">
       {#if rows.length === 0}
         <p class="py-8 text-quiet italic">Nothing yet. Every loadout you roll shows up here.</p>
       {:else}
-        <ol class="space-y-2">
+        <!-- Each is a portrait beside the name and the perks; with little room for the text, the
+             perks go under both. -->
+        <ol class="@container space-y-2">
           {#each rows as { entry, character, perks, challenge } (entry.code)}
             {const isCurrent = $derived(entry.code === current)}
             {#snippet body()}
               <Portrait
                 src={iconUrl(icons.characters[character.id])}
                 class={[
-                  "size-14 shrink-0 overflow-hidden rounded-md border border-rule",
+                  "row-span-2 size-14 overflow-hidden rounded-md border border-rule @max-[16rem]:row-span-1 @max-[16rem]:size-10",
                   character.role === "killer" ? "light-killer" : "light-survivor",
                 ]}
                 fade={false}
                 loading="lazy"
               />
-              <span class="min-w-0 flex-1">
-                <span class="flex items-baseline justify-between gap-3">
-                  <span
-                    class="truncate font-display text-xl leading-tight font-semibold text-ink"
-                    translate="no"
-                  >
-                    {character.name}
-                  </span>
-                  <span class="shrink-0 text-sm text-quiet">
-                    {isCurrent ? "On screen" : ago(entry.at, now)}
-                  </span>
+              <span
+                class="flex min-w-0 items-baseline justify-between gap-x-3 @max-[16rem]:flex-wrap"
+              >
+                <span
+                  class="min-w-0 font-display text-xl leading-tight font-semibold wrap-break-word text-ink"
+                  translate="no"
+                >
+                  {character.name}
                 </span>
-                <span class="mt-1 flex items-center gap-1" aria-hidden="true">
-                  {#if perks.length === 0}
-                    <span class="grid h-8 items-center text-sm text-quiet italic">No perks</span>
-                  {/if}
-                  {#each perks as perk (perk.id)}
-                    <span class="relative grid size-8 place-items-center">
-                      <span class="tile-frame size-[1.4rem] rotate-45" data-rarity="veryrare"
-                      ></span>
-                      <img
-                        src={iconUrl(icons.perks[perk.id])}
-                        alt=""
-                        width="128"
-                        height="128"
-                        loading="lazy"
-                        class="relative size-8"
-                      />
-                    </span>
-                  {/each}
-                  {#if challenge}
-                    <span class="ml-1 truncate text-sm text-quiet">{challenge}</span>
-                  {/if}
-                </span>
-                <span class="sr-only">
-                  {character.role === "killer" ? "Killer" : "Survivor"}, with {perks.length > 0
-                    ? perks.map((p) => p.name).join(", ")
-                    : "no perks"}.{challenge ? ` ${challenge}.` : ""}
+                <span class="shrink-0 text-sm text-quiet">
+                  {isCurrent ? "On screen" : ago(entry.at, now)}
                 </span>
               </span>
+              <span
+                class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 @max-[16rem]:col-span-2"
+                aria-hidden="true"
+              >
+                {#if perks.length === 0}
+                  <span class="grid h-8 items-center text-sm text-quiet italic">No perks</span>
+                {:else}
+                  <span class="flex flex-wrap gap-1">
+                    {#each perks as perk (perk.id)}
+                      <span class="relative grid size-8 shrink-0 place-items-center">
+                        <span class="tile-frame size-[1.4rem] rotate-45" data-rarity="veryrare"
+                        ></span>
+                        <img
+                          src={iconUrl(icons.perks[perk.id])}
+                          alt=""
+                          width="128"
+                          height="128"
+                          loading="lazy"
+                          class="relative size-8"
+                        />
+                      </span>
+                    {/each}
+                  </span>
+                {/if}
+                {#if challenge}
+                  <span class="text-sm text-quiet">{challenge}</span>
+                {/if}
+              </span>
+              <span class="sr-only">
+                {character.role === "killer" ? "Killer" : "Survivor"}, with {perks.length > 0
+                  ? perks.map((p) => p.name).join(", ")
+                  : "no perks"}.{challenge ? ` ${challenge}.` : ""}
+              </span>
             {/snippet}
+            {const row =
+              "grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-lg border bg-raised p-2.5 text-left"}
             <li>
               {#if isCurrent}
-                <div
-                  class="flex items-center gap-3 rounded-lg border border-accent bg-raised p-2.5"
-                  aria-current="true"
-                >
+                <div class={[row, "border-accent"]} aria-current="true">
                   {@render body()}
                 </div>
               {:else}
                 <button
                   type="button"
-                  class="flex w-full items-center gap-3 rounded-lg border border-rule bg-raised p-2.5 text-left transition-[border-color,background-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.99]"
+                  class={[
+                    row,
+                    "border-rule transition-[border-color,background-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.99]",
+                  ]}
                   onclick={() => {
                     dialog?.close();
                     onRestore(entry.code);

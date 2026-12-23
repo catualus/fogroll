@@ -154,7 +154,7 @@
       offering, from the characters you own.
     </p>
 
-    <ul class="mt-10 grid gap-4 md:grid-cols-2">
+    <ul class="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
       {#each doors as door (door.role)}
         {const fan = $derived(sides ? fanOf(sides[door.role]) : [])}
         <li>
@@ -184,10 +184,12 @@
               <span class="absolute inset-x-0 bottom-0 flex items-end justify-center">
                 {#each fan as entry, i (entry.character.id)}
                   {const centre = $derived(i === 2)}
+                  <!-- Faded at the sides: the game cuts its portraits off 13% inside the picture,
+                       some in the middle of an arm or a blade. -->
                   <Portrait
                     src={iconUrl(data?.icons.characters[entry.character.id])}
                     class={[
-                      "-mx-6 shrink-0 transition-transform duration-300 ease-out sm:-mx-8",
+                      "-mx-6 shrink-0 mask-x-from-78% mask-x-to-87% transition-transform duration-300 ease-out sm:-mx-8",
                       centre
                         ? "z-10 size-44 sm:size-56"
                         : i === 1 || i === 3
@@ -208,7 +210,7 @@
               ></span>
             </span>
             <span class="relative flex flex-1 flex-col gap-1 border-t border-rule px-5 pt-4 pb-5">
-              <span class="flex items-baseline justify-between gap-3">
+              <span class="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span class="font-display text-3xl font-bold text-ink">{door.action}</span>
                 {#if sides}
                   <span class="text-sm text-quiet tabular-nums">

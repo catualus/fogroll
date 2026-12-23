@@ -41,12 +41,13 @@
   }
 </script>
 
+<!-- Tabs that don't fit go on to a second row: off the edge, nothing would say they're there. -->
 <div
   bind:this={list}
   role="tablist"
   aria-label={label}
   tabindex="-1"
-  class="flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--rule)] [scrollbar-width:none]"
+  class="flex flex-wrap gap-x-1 shadow-[inset_0_-1px_0_var(--rule)]"
   onkeydown={move}
 >
   {#each tabs as tab (tab.id)}

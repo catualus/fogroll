@@ -43,28 +43,30 @@
   the helper puts it to begin with. A night in our own woods stands in for the game, lit as the
   roller lights each side: a campfire for survivors, the red stain for killers.
 -->
-<div class="@container relative h-64 sm:h-96 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-full">
-  <div class="screen absolute inset-0 overflow-hidden lg:-left-16" aria-hidden="true">
-    <FogScene
-      class="size-full"
-      seed={23}
-      horizon={0.56}
-      near="left"
-      lights={[
-        killer
-          ? { x: 0.4, y: 0.72, reach: 0.4, color: BLOODLIGHT, kind: "pulse", strength: 1.3 }
-          : { x: 0.4, y: 0.72, reach: 0.32, color: FIRELIGHT, kind: "flame", strength: 1.1 },
-        { x: 0.7, y: -0.1, reach: 1, color: MOONLIGHT, strength: 0.9 },
-      ]}
-      embers={killer || motion.lite ? 0 : 40}
-      exposure={1.5}
-      fps={30}
-      maxScale={motion.lite ? 1 : 1.5}
-      still={!motion.on}
-    />
-  </div>
-  <div class="absolute top-7 right-7 [zoom:0.75] @xs:[zoom:0.85] @sm:[zoom:1]" aria-hidden="true">
-    <OverlayCard {view} animate={motion.on} />
+<div class="@container lg:col-start-2 lg:row-span-2 lg:row-start-1">
+  <div class="drawn relative h-64 sm:h-96 lg:h-full" aria-hidden="true">
+    <div class="screen absolute inset-0 overflow-hidden lg:-left-16">
+      <FogScene
+        class="size-full"
+        seed={23}
+        horizon={0.56}
+        near="left"
+        lights={[
+          killer
+            ? { x: 0.4, y: 0.72, reach: 0.4, color: BLOODLIGHT, kind: "pulse", strength: 1.3 }
+            : { x: 0.4, y: 0.72, reach: 0.32, color: FIRELIGHT, kind: "flame", strength: 1.1 },
+          { x: 0.7, y: -0.1, reach: 1, color: MOONLIGHT, strength: 0.9 },
+        ]}
+        embers={killer || motion.lite ? 0 : 40}
+        exposure={1.5}
+        fps={30}
+        maxScale={motion.lite ? 1 : 1.5}
+        still={!motion.on}
+      />
+    </div>
+    <div class="absolute top-7 right-7 [zoom:0.75] @xs:[zoom:0.85] @sm:[zoom:1]">
+      <OverlayCard {view} animate={motion.on} />
+    </div>
   </div>
   <p class="sr-only">
     The card in the corner of the screen. Streak {view.current}, best {view.best}.
@@ -77,7 +79,11 @@
 <!-- Then its hotkeys, as buttons. -->
 <div class="lg:col-start-1 lg:row-start-2 lg:self-end">
   <p class="leading-relaxed text-quiet">Try the card. Each of these does what its hotkey does:</p>
-  <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Hotkeys to try">
+  <div
+    class="mt-3 grid grid-cols-2 gap-2 max-[15rem]:grid-cols-1 sm:grid-cols-4"
+    role="group"
+    aria-label="Hotkeys to try"
+  >
     {#each hotkeys as { label, keys, look, press } (label)}
       <button
         type="button"

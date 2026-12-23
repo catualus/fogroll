@@ -42,6 +42,19 @@
   }
 }
 
+/*
+ * A picture made of page elements, laid out for a phone's width or more. Where a zoomed page or
+ * large text leaves less, it shrinks whole, as a photo would. Goes inside an @container.
+ */
+.drawn {
+  @container (width < 17rem) {
+    zoom: 0.7;
+  }
+  @container (width < 13rem) {
+    zoom: 0.47;
+  }
+}
+
 /* Perk descriptions arrive as sanitized HTML: b, em, br, ul and li only. */
 .perk-text em {
   font-style: normal;
@@ -255,6 +268,41 @@
    every frame. */
 :root:has(dialog[open]) .fog-bank {
   animation-play-state: paused;
+}
+
+/*
+ * A side panel keeps its title and what stands under it in place, over a list that scrolls. Where
+ * the screen is low for its text (a phone on its side, a zoomed page, large text) that would leave
+ * the list a strip: there the panel scrolls whole, and only its title and button stay.
+ */
+dialog.panel {
+  /* The room to the left and right of all that's in it. */
+  --side: 1.5rem;
+  @media (width < 15rem) {
+    --side: 0.75rem;
+  }
+  /* Holds the hidden inputs inside (sr-only is position: absolute), so they scroll along. Placed
+     against the panel, one below its edge made the browser scroll the panel itself once it was
+     tapped: the title and button were gone, and half the screen was empty. */
+  .panel-list {
+    position: relative;
+  }
+  @media (height < 30rem) {
+    overscroll-behavior: contain;
+    > div {
+      height: auto;
+    }
+    .panel-head {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      padding-block: 0.5rem;
+      background: var(--paper);
+    }
+    .panel-list {
+      overflow: visible;
+    }
+  }
 }
 
 /* Side panels (settings, character picker): slide in from the right, leave faster. */

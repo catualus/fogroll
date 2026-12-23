@@ -21,7 +21,7 @@
 -->
 <div class="w-max origin-top-left p-1" style:zoom={view.scale}>
   <div
-    class="fogroll-card fogroll-panel flex max-w-[352px] gap-3 rounded-xl border p-3"
+    class="fogroll-card fogroll-panel flex max-w-88 gap-3 rounded-xl border p-3"
     style:--solid="{Math.round(view.opacity * 100)}%"
   >
     <div class="flex min-w-[4.25rem] shrink-0 border-r border-rule/70 pr-3 [&>*]:flex-1">

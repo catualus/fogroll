@@ -21,13 +21,11 @@
     entries: RosterEntry[];
     icons: Icons;
     mode: Mode;
-    /** Tile width floor; tiles grow to fill the row. */
-    min?: "sm" | "md";
     /** Said when the filter leaves nothing. */
     empty?: string;
   }
 
-  let { entries, icons, mode, min = "md", empty = "No one matches." }: Props = $props();
+  let { entries, icons, mode, empty = "No one matches." }: Props = $props();
 
   const tile =
     "group relative flex h-full flex-col overflow-hidden rounded-md border text-left transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97]";
@@ -36,14 +34,9 @@
 {#if entries.length === 0}
   <p class="py-8 text-quiet italic">{empty}</p>
 {:else}
-  <ul
-    class={[
-      "grid gap-2.5",
-      min === "sm"
-        ? "grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))]"
-        : "grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]",
-    ]}
-  >
+  <!-- With large text or a zoomed page there are still two in a row, narrower than usual, for as
+       long as a name has room; then one. In narrow tiles the chapter takes a second line too. -->
+  <ul class="@container grid grid-cols-[repeat(auto-fill,minmax(min(8.5rem,47%),1fr))] gap-2.5">
     {#each entries as entry (entry.character.id)}
       {const character = $derived(entry.character)}
       {const chapter = $derived(entry.chapter)}
@@ -94,12 +87,15 @@
         </span>
         <span class="relative block border-t border-rule px-2.5 pt-1.5 pb-2">
           <span
-            class="block truncate font-display text-lg leading-tight font-semibold text-ink"
+            class="block font-display text-lg leading-tight font-semibold wrap-break-word text-ink"
             translate="no"
           >
             {character.name}
           </span>
-          <span class="block truncate text-xs text-quiet italic" translate="no">
+          <span
+            class="block truncate text-xs text-quiet italic @max-[17.5rem]:wrap-break-word @max-[17.5rem]:whitespace-normal"
+            translate="no"
+          >
             {mode.kind === "toggle" && off ? "Not owned" : chapter}
           </span>
         </span>

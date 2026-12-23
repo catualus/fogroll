@@ -250,11 +250,11 @@
           </label>
         {/each}
       </fieldset>
-      <label class="flex items-center gap-2 text-quiet">
+      <label class="flex max-w-full items-center gap-2 text-quiet">
         Type
         <select
           bind:value={category}
-          class="rounded-md border border-rule bg-raised px-2 py-1.5 text-ink focus:border-quiet"
+          class="min-w-0 rounded-md border border-rule bg-raised px-2 py-1.5 text-ink focus:border-quiet"
         >
           <option value="">Any</option>
           {#each categories as name (name)}
@@ -309,7 +309,7 @@
           {#if filtered}
             <button
               type="button"
-              class="mt-2 rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+              class="mt-2 rounded text-left text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
               onclick={resetFilters}
             >
               Show all {role} perks
@@ -320,19 +320,21 @@
         <p class="sr-only" role="status">
           {filtered ? `${shown.length} perk${shown.length === 1 ? "" : "s"} shown.` : ""}
         </p>
-        <ul class="mt-4 grid items-start gap-3 md:grid-cols-2">
+        <ul class="mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2">
           {#each shown as entry (entry.perk.id)}
             {const banned = $derived(settings.banned.has(entry.perk.id))}
             {const icon = $derived(iconUrl(data?.icons.perks[entry.perk.id]))}
             <li
               id={perkAnchor(entry.perk.id)}
               class={[
-                "perk-card scroll-mt-24 rounded-lg border bg-raised p-4 transition-[border-color,opacity] duration-150",
+                "perk-card @container scroll-mt-24 rounded-lg border bg-raised p-4 transition-[border-color,opacity] duration-150",
                 banned ? "border-stain/60" : "border-rule",
                 target === entry.perk.id && "linked",
               ]}
             >
-              <div class="flex items-start gap-3">
+              <!-- With less room than a phone has (large text, a zoomed page), the name goes under
+                   the picture and the button, on a row of its own. -->
+              <div class="flex items-start gap-3 @max-[17rem]:flex-wrap @max-[17rem]:gap-x-2">
                 <span
                   class={[
                     "relative grid size-16 shrink-0 place-items-center transition-[filter,opacity] duration-150",
@@ -353,7 +355,7 @@
                     />
                   {/if}
                 </span>
-                <div class="min-w-0 flex-1">
+                <div class="min-w-0 flex-1 @max-[17rem]:order-last @max-[17rem]:basis-full">
                   <h3
                     class="font-display text-2xl leading-tight font-semibold text-ink"
                     translate="no"
@@ -383,7 +385,7 @@
                   data-ban
                   disabled={!settings.ready}
                   class={[
-                    "shrink-0 rounded-md border px-3 py-1 font-display text-base disabled:opacity-50",
+                    "shrink-0 rounded-md border px-3 py-1 font-display text-base disabled:opacity-50 @max-[17rem]:ml-auto",
                     pressable,
                     banned
                       ? "border-stain/70 bg-stain/15 text-ink hover:bg-stain/30"
@@ -425,6 +427,15 @@
   .perk-card {
     content-visibility: auto;
     contain-intrinsic-size: auto 14rem;
+  }
+  /* In a card that narrow a long word breaks, rather than run out of it. */
+  @container (width < 17rem) {
+    .perk-card h3,
+    .perk-text {
+      hyphens: auto;
+      hyphenate-limit-chars: 10 4 4;
+      overflow-wrap: break-word;
+    }
   }
   /* The perk a link pointed at glows once. */
   .linked {

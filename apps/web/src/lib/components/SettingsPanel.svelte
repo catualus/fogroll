@@ -238,8 +238,8 @@
     <h4 class="mt-4 font-display text-lg text-quiet">{group.title}</h4>
     <ul class="mt-1 divide-y divide-rule rounded-md border border-rule">
       {#each group.entries as entry (entry.id)}
-        <li class="flex items-center justify-between gap-3 px-3 py-1.5">
-          <span class="min-w-0 truncate" translate="no">{entry.name}</span>
+        <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5">
+          <span class="min-w-0 flex-[1_1_8rem] wrap-break-word" translate="no">{entry.name}</span>
           <button type="button" class={smallButton} onclick={() => onUndo(entry.id)}>
             {undo}<span class="sr-only">{` ${entry.name}`}</span>
           </button>
@@ -261,22 +261,24 @@
   aria-labelledby="settings-title"
 >
   <div class="flex h-full flex-col">
-    <div class="flex items-center justify-between gap-4 px-6 pt-5 pb-3">
-      <h2 id="settings-title" class="font-display text-3xl font-semibold">Settings</h2>
+    <div class="panel-head flex items-center justify-between gap-4 px-(--side) pt-5 pb-3">
+      <h2 id="settings-title" class="font-display text-3xl font-semibold max-[15rem]:text-2xl">
+        Settings
+      </h2>
       <button
         type="button"
-        class="rounded-md bg-ink px-4 py-1 font-display text-lg text-paper transition-transform duration-150 ease-out active:scale-[0.97]"
+        class="shrink-0 rounded-md bg-ink px-4 py-1 font-display text-lg text-paper transition-transform duration-150 ease-out active:scale-[0.97] max-[15rem]:px-3"
         onclick={() => dialog?.close()}
       >
         Done
       </button>
     </div>
 
-    <div class="px-6">
+    <div class="px-(--side)">
       <Tabs {tabs} bind:selected={tab} prefix="settings" label="Settings sections" />
     </div>
 
-    <div class="flex-1 overflow-y-auto overscroll-contain px-6 py-6">
+    <div class="panel-list flex-1 overflow-y-auto overscroll-contain px-(--side) py-6">
       {#if tab === "rolling"}
         <div
           role="tabpanel"
@@ -315,7 +317,12 @@
               {/each}
             </div>
             <p class="mt-3 text-sm text-quiet">
-              Right-click anything rolled to ban it or skip it for now; middle-click bans it.
+              <span class="max-sm:hidden">
+                Right-click anything rolled to ban it or skip it for now; middle-click bans it.
+              </span>
+              <span class="sm:hidden">
+                Tap anything rolled, or the character’s menu, to ban it or skip it for now.
+              </span>
               <button
                 type="button"
                 class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
@@ -430,12 +437,12 @@
             Tap a portrait to mark it owned or not. The randomizer only picks characters you own.
           </p>
           <div class="mt-3 flex flex-wrap items-center gap-2">
-            <label class="min-w-0 flex-1">
+            <label class="min-w-0 flex-[1_1_9rem]">
               <span class="sr-only">Find a {role}</span>
               <input
                 type="search"
                 bind:value={query}
-                placeholder="Find by name or chapter"
+                placeholder="Find a {role}"
                 class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
               />
             </label>
@@ -480,8 +487,13 @@
           <section aria-labelledby="bans-title">
             <h3 id="bans-title" class="font-display text-xl font-semibold">Banned</h3>
             <p class="mt-1 text-sm text-quiet">
-              Never rolled, here or in the desktop helper, unless you lock it yourself. Right-click
-              anything rolled to ban it, or middle-click it.
+              Never rolled, here or in the desktop helper, unless you lock it yourself.
+              <span class="max-sm:hidden">
+                Right-click anything rolled to ban it, or middle-click it.
+              </span>
+              <span class="sm:hidden">
+                Tap anything rolled, or the character’s menu, to ban it.
+              </span>
               <a
                 href="/perks/"
                 class="text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
@@ -662,28 +674,32 @@
                     onchange={(event) =>
                       settings.setOwned(ids, event.currentTarget.checked, allIds)}
                   />
-                  <span class="flex shrink-0 -space-x-2">
-                    {#each chapter.characters as character (character.id)}
-                      <Portrait
-                        src={iconUrl(icons.characters[character.id])}
-                        class={[
-                          "size-10 overflow-hidden rounded-full border border-rule bg-raised",
-                          !settings.isOwned(character.id) && "opacity-40 grayscale",
-                        ]}
-                        fade={false}
-                        loading="lazy"
-                      />
-                    {/each}
-                  </span>
-                  <span class="min-w-0">
-                    <span
-                      class="block font-display text-lg leading-tight font-semibold"
-                      translate="no"
-                    >
-                      {chapter.name}
+                  <!-- The name goes under the portraits where they leave it no room, as the base
+                       game's dozen do on a phone. -->
+                  <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                    <span class="flex flex-wrap gap-y-1 -space-x-2">
+                      {#each chapter.characters as character (character.id)}
+                        <Portrait
+                          src={iconUrl(icons.characters[character.id])}
+                          class={[
+                            "size-10 overflow-hidden rounded-full border border-rule bg-raised",
+                            !settings.isOwned(character.id) && "opacity-40 grayscale",
+                          ]}
+                          fade={false}
+                          loading="lazy"
+                        />
+                      {/each}
                     </span>
-                    <span class="block truncate text-sm text-quiet" translate="no">
-                      {chapter.characters.map((c) => c.name).join(", ")}
+                    <span class="min-w-0 flex-[1_1_9rem]">
+                      <span
+                        class="block font-display text-lg leading-tight font-semibold"
+                        translate="no"
+                      >
+                        {chapter.name}
+                      </span>
+                      <span class="block text-sm text-quiet" translate="no">
+                        {chapter.characters.map((c) => c.name).join(", ")}
+                      </span>
                     </span>
                   </span>
                 </label>
