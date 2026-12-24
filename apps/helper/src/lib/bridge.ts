@@ -1,7 +1,7 @@
 /** The Rust side's commands and events (src-tauri/src/lib.rs), typed. */
+import type { CardView } from "@fogroll/overlay/view.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { OverlayView } from "./view.ts";
 
 export type HelperFile =
   "streak.json" | "history.json" | "settings.json" | "data-cache.json" | "sync.json" | "fates.json";
@@ -43,6 +43,12 @@ export interface GameStatus {
 }
 
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+/** What the overlay draws and where. The main window works it out (view.ts) and sends it over. */
+export interface OverlayView extends CardView {
+  /** The screen corner the overlay sits in; the card keeps to that corner of its window. */
+  corner: Corner;
+}
 
 export const loadText = (name: HelperFile) => invoke<string | null>("load_text", { name });
 /** The copy of a file from before its last save. */

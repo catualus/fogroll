@@ -10,6 +10,7 @@ PLAN.md
 apps/web/.svelte-kit/
 apps/web/build/
 apps/web/static/data/
+apps/web/static/icons/
 apps/web/src/lib/generated/
 apps/web/static/helper/
 apps/helper/dist/

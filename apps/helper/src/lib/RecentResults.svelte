@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { MatchEntry, Result } from "@fogroll/streak";
-  import { detailLabel, type Helper } from "./helper.svelte.ts";
+  import type { Helper } from "./helper.svelte.ts";
+  import { detailLabel, RESULT_WORD } from "./labels.ts";
 
   let { helper, onall }: { helper: Helper; onall: () => void } = $props();
 
@@ -10,7 +11,6 @@
     draw: "bg-lifted text-ink border-rule",
     void: "border-dashed border-rule text-quiet",
   };
-  const WORD: Record<Result, string> = { win: "Win", loss: "Loss", draw: "Draw", void: "Void" };
   const SHORT: Record<Result, string> = { win: "W", loss: "L", draw: "D", void: "V" };
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -53,7 +53,7 @@
             LOOK[match.result],
             i === 0 && "fog-clear",
           ]}
-          title="{WORD[match.result]}{detail ? `, ${detail}` : ''}: {helper.characterName(
+          title="{RESULT_WORD[match.result]}{detail ? `, ${detail}` : ''}: {helper.characterName(
             match.loadout,
           )}, {time.format(match.at)}"
         >
@@ -62,7 +62,7 @@
             <span class="text-xs" aria-hidden="true">{short(match)}</span>
           {/if}
           <span class="sr-only">
-            {WORD[match.result]}{detail ? `, ${detail}` : ""} as {helper.characterName(
+            {RESULT_WORD[match.result]}{detail ? `, ${detail}` : ""} as {helper.characterName(
               match.loadout,
             )} at {time.format(match.at)}
           </span>

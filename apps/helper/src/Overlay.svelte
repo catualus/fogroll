@@ -1,8 +1,7 @@
 <script lang="ts">
   import OverlayCard from "@fogroll/overlay/OverlayCard.svelte";
   import { onMount } from "svelte";
-  import { askForView, onView } from "./lib/bridge.ts";
-  import type { OverlayView } from "./lib/view.ts";
+  import { askForView, onView, type OverlayView } from "./lib/bridge.ts";
 
   let view = $state.raw<OverlayView | null>(null);
 

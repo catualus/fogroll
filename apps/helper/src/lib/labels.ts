@@ -1,6 +1,19 @@
 /** What the win rules ask for and how results read, in a few words. Plain functions, no state. */
-import { MAX_HOOKS, type MatchDetails, type MatchEntry, type Rules } from "@fogroll/streak";
+import {
+  MAX_HOOKS,
+  type MatchDetails,
+  type MatchEntry,
+  type Result,
+  type Rules,
+} from "@fogroll/streak";
 import type { Role } from "@fogroll/schema";
+
+export const RESULT_WORD: Record<Result, string> = {
+  win: "Win",
+  loss: "Loss",
+  draw: "Draw",
+  void: "Void",
+};
 
 /**
  * What the current rules ask for after a match on this side:

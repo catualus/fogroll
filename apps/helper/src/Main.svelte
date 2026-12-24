@@ -58,13 +58,13 @@
     helper.phone.update();
   });
   $effect(() => {
-    void helper.overlayShowing;
-    helper.syncOverlayWindow();
+    void helper.overlay.showing;
+    helper.overlay.sync();
   });
   $effect(() => {
-    void helper.watching;
-    void helper.watch.keep;
-    helper.syncWatcher();
+    void helper.scoreboard.watching;
+    void helper.scoreboard.watch.keep;
+    helper.scoreboard.syncWatcher();
   });
 
   // The live region empties, then takes the new text a moment later: a screen reader only
@@ -85,7 +85,7 @@
     const text = helper.announcement;
     // Only a new message shows: going to another page doesn't bring the last one back.
     const ownLine = untrack(
-      () => page === "run" || (page === "history" && helper.fixedFrom !== null),
+      () => page === "run" || (page === "history" && helper.results.fixedFrom !== null),
     );
     if (!text || ownLine) {
       notice = "";

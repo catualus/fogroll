@@ -303,10 +303,10 @@
           {/if}
         {/await}
       </p>
-      {#if helper.capturePaused}
-        <p class="mt-2 text-sm text-stain-text">{helper.capturePaused}</p>
+      {#if helper.scoreboard.paused}
+        <p class="mt-2 text-sm text-stain-text">{helper.scoreboard.paused}</p>
       {/if}
-      <button type="button" class="{small} mt-2" onclick={() => helper.openScoreboards()}>
+      <button type="button" class="{small} mt-2" onclick={() => helper.scoreboard.openFolder()}>
         Open the pictures folder
       </button>
     </section>

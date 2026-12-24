@@ -23,7 +23,8 @@ import {
 import { recentMatches } from "@fogroll/streak";
 import { stats, winRate, type CharacterStats } from "@fogroll/streak/stats";
 import { iconUrl, SITE } from "./data.ts";
-import { detailLabel, type Helper } from "./helper.svelte.ts";
+import type { Helper } from "./helper.svelte.ts";
+import { detailLabel } from "./labels.ts";
 
 /** Three decimals are plenty for a percentage or an average, and keep the message small. */
 const round = (value: number | null) => (value === null ? null : Math.round(value * 1000) / 1000);
@@ -125,7 +126,7 @@ export class Phone {
       helper.announced !== before
         ? helper.announcement
         : action.action === "overlay"
-          ? `Overlay ${helper.overlay.enabled ? "on" : "off"}.`
+          ? `Overlay ${helper.overlay.settings.enabled ? "on" : "off"}.`
           : "Done.";
     this.#answers.set(action.id, said);
     if (this.#answers.size > ANSWERS) {
@@ -188,7 +189,7 @@ export class Phone {
     const characters = helper.data?.index.snapshot.characters;
     const s = stats(helper.streak, {
       roleOf: (id) => characters?.[id]?.role ?? null,
-      older: helper.older,
+      older: helper.file.older,
     });
     const remote = (c: CharacterStats): RemoteCharacter => ({
       name: characters?.[c.id]?.name ?? "Unknown",

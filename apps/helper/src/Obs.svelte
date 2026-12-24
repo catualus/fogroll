@@ -4,8 +4,8 @@
   import ResultsPiece from "@fogroll/overlay/ResultsPiece.svelte";
   import StreakPiece from "@fogroll/overlay/StreakPiece.svelte";
   import { onMount } from "svelte";
+  import type { OverlayView } from "./lib/bridge.ts";
   import { STREAM_PIECES, type StreamPiece } from "./lib/stream.ts";
-  import type { OverlayView } from "./lib/view.ts";
 
   // The address is /obs/<token>/<piece>, served by the helper (src-tauri/src/stream.rs).
   const [, , token = "", name = ""] = location.pathname.split("/");

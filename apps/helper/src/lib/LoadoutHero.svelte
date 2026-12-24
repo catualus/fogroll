@@ -20,7 +20,8 @@
   let stage: HTMLElement | undefined = $state();
 
   /** Whether a slot has a menu. */
-  const opens = (slot: Slot) => helper.canChange(slot) && !(adept && typeof slot === "number");
+  const opens = (slot: Slot) =>
+    helper.roller.canChange(slot) && !(adept && typeof slot === "number");
 
   /** The slot an event happened in, and what's in it, from the `data-slot` marks. */
   function slotAt(target: EventTarget | null) {
@@ -68,12 +69,12 @@
       {
         label: `Re-roll this ${kind}`,
         hint: "Keeps the rest",
-        action: () => void change(slot, () => helper.rerollSlot(slot)),
+        action: () => void change(slot, () => helper.roller.rerollSlot(slot)),
       },
     ];
     if (thing) {
       const drop = (how: "skip" | "ban") => () =>
-        void change(slot, () => helper.dropFrom(slot, thing.id, thing.name, how));
+        void change(slot, () => helper.roller.dropFrom(slot, thing.id, thing.name, how));
       items.push(
         {
           label: "Skip for now",
@@ -104,7 +105,7 @@
     const hit = slotAt(event.target);
     if (!hit?.thing) return;
     event.preventDefault();
-    helper.dropFrom(hit.slot, hit.thing.id, hit.thing.name, "ban");
+    helper.roller.dropFrom(hit.slot, hit.thing.id, hit.thing.name, "ban");
   }
 </script>
 
@@ -299,8 +300,8 @@
     {/key}
   {:else}
     <div class="grid min-h-72 place-items-center p-6 text-center">
-      {#if helper.problem}
-        <p class="max-w-md">{helper.problem}</p>
+      {#if helper.roller.problem}
+        <p class="max-w-md">{helper.roller.problem}</p>
       {:else if helper.dataError}
         <p class="max-w-md text-quiet">No game data yet, so nothing to roll.</p>
       {:else}

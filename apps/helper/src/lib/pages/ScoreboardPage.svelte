@@ -30,7 +30,8 @@
     refused: { title: "Windows won't let it watch", more: "", dot: "bg-stain" },
   } as const;
 
-  const fates = $derived(helper.fates);
+  const scoreboard = $derived(helper.scoreboard);
+  const fates = $derived(scoreboard.fates);
   const board = $derived(fates.board);
   const learned = $derived(counts(fates.samples));
   const keys = $derived(helper.hotkeys.find((h) => h.action === "scoreboard")?.keys ?? null);
@@ -125,7 +126,7 @@
           <button type="button" class={small} disabled={busy || fates.reading} onclick={readLatest}>
             Read the newest
           </button>
-          <button type="button" class={small} onclick={() => helper.openScoreboards()}>
+          <button type="button" class={small} onclick={() => scoreboard.openFolder()}>
             Open the folder
           </button>
         </div>
@@ -219,8 +220,8 @@
               the whole time the helper watches it.
             </p>
           {/if}
-          {#if helper.watching}
-            {@const now = WATCH_SAYS[helper.watchStatus.state]}
+          {#if scoreboard.watching}
+            {@const now = WATCH_SAYS[scoreboard.status.state]}
             <p class="flex items-baseline gap-2.5">
               <span
                 aria-hidden="true"
@@ -229,8 +230,8 @@
               <span>
                 <span class="font-display text-lg font-medium">{now.title}</span>
                 <span class="block text-sm text-quiet">
-                  {helper.watchStatus.state === "refused"
-                    ? `${helper.watchStatus.why} It tries again every minute.`
+                  {scoreboard.status.state === "refused"
+                    ? `${scoreboard.status.why} It tries again every minute.`
                     : now.more}
                 </span>
               </span>
@@ -241,10 +242,10 @@
               <input
                 type="checkbox"
                 class="size-4 translate-y-0.5 accent-[var(--accent)]"
-                checked={helper.watch.on}
+                checked={scoreboard.watch.on}
                 disabled={can === false}
                 aria-describedby="watch-hint"
-                onchange={(event) => helper.setWatch({ on: event.currentTarget.checked })}
+                onchange={(event) => scoreboard.setWatch({ on: event.currentTarget.checked })}
               />
               <span>
                 <span class="font-display text-base">Look for the scoreboard by itself</span>
@@ -259,10 +260,10 @@
               <input
                 type="checkbox"
                 class="size-4 translate-y-0.5 accent-[var(--accent)]"
-                checked={helper.watch.keep}
-                disabled={can === false || !helper.watch.on}
+                checked={scoreboard.watch.keep}
+                disabled={can === false || !scoreboard.watch.on}
                 aria-describedby="keep-hint"
-                onchange={(event) => helper.setWatch({ keep: event.currentTarget.checked })}
+                onchange={(event) => scoreboard.setWatch({ keep: event.currentTarget.checked })}
               />
               <span>
                 <span class="font-display text-base">Keep a picture of each one</span>
@@ -275,8 +276,8 @@
             </label>
           </div>
         {/await}
-        {#if helper.capturePaused}
-          <p class="text-sm text-stain-text">{helper.capturePaused}</p>
+        {#if scoreboard.paused}
+          <p class="text-sm text-stain-text">{scoreboard.paused}</p>
         {/if}
       </section>
 

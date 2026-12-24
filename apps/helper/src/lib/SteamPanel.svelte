@@ -8,13 +8,14 @@
   let error = $state("");
 
   const steam = $derived(helper.steam);
+  const saved = $derived(steam.saved);
   /** Adepts Steam lists but that aren't earned, of characters the player owns. */
   const toEarn = $derived.by(() => {
-    if (!steam) return [];
-    const earned = new Set(steam.achievements.adepts);
+    if (!saved) return [];
+    const earned = new Set(saved.achievements.adepts);
     const owned = helper.prefs.owned === null ? null : new Set(helper.prefs.owned);
     const characters = helper.data?.index.snapshot.characters ?? {};
-    return steam.achievements.adeptsListed
+    return saved.achievements.adeptsListed
       .filter((id) => !earned.has(id) && (owned === null || owned.has(id)))
       .map((id) => characters[id]?.name)
       .filter((name): name is string => name !== undefined)
@@ -31,13 +32,13 @@
 
   async function read(event?: SubmitEvent) {
     event?.preventDefault();
-    const profile = steam && !event ? steam.profile : input;
-    error = (await helper.readSteam(profile)) ?? "";
+    const profile = saved && !event ? saved.profile : input;
+    error = (await steam.read(profile)) ?? "";
     if (!error) input = "";
   }
 
   function forget() {
-    helper.forgetSteam();
+    steam.forget();
     error = "";
   }
 
@@ -49,7 +50,7 @@
 
 <section aria-labelledby="steam-title" class="space-y-3">
   <h2 id="steam-title" class="font-display text-2xl font-semibold">Steam achievements</h2>
-  {#if !steam}
+  {#if !saved}
     <p class="text-quiet">
       See how many Dead by Daylight achievements you have and whose Adepts, from your public Steam
       profile. Your profile and its game details need to be public on Steam.
@@ -69,8 +70,8 @@
           aria-describedby={error ? "steam-error" : undefined}
           class="min-w-0 flex-1 rounded-md border border-rule bg-sunk px-3 py-1.5 text-base placeholder:text-quiet/60 focus-visible:border-accent focus-visible:outline-none"
         />
-        <button type="submit" class={primary} disabled={helper.steamBusy || input.trim() === ""}>
-          {helper.steamBusy ? "Reading…" : "Read"}
+        <button type="submit" class={primary} disabled={steam.busy || input.trim() === ""}>
+          {steam.busy ? "Reading…" : "Read"}
         </button>
       </div>
       {#if error}
@@ -82,7 +83,7 @@
       nothing is sent to Fogroll.
     </p>
   {:else}
-    {@const a = steam.achievements}
+    {@const a = saved.achievements}
     <dl class="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2.5 font-display">
       <div class="rounded-lg border border-rule bg-raised/60 px-4 py-3">
         <dt class="text-sm text-quiet">Achievements</dt>
@@ -119,9 +120,9 @@
       <input
         type="checkbox"
         class="size-4 translate-y-0.5 accent-[var(--accent)]"
-        checked={steam.skipAdepts}
+        checked={saved.skipAdepts}
         aria-describedby="skip-adepts-hint"
-        onchange={(event) => helper.setSkipAdepts(event.currentTarget.checked)}
+        onchange={(event) => steam.setSkipAdepts(event.currentTarget.checked)}
       />
       <span>
         <span class="font-display text-lg">Adept challenge: roll Adepts you haven't earned</span>
@@ -133,11 +134,11 @@
 
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p class="mr-auto text-sm text-quiet">
-        From <span class="wrap-anywhere" translate="no">{steam.profile}</span>, read
-        {when.format(steam.checkedAt)}. Fogroll reads it again when it starts.
+        From <span class="wrap-anywhere" translate="no">{saved.profile}</span>, read
+        {when.format(saved.checkedAt)}. Fogroll reads it again when it starts.
       </p>
-      <button type="button" class={button} disabled={helper.steamBusy} onclick={() => read()}>
-        {helper.steamBusy ? "Reading…" : "Read again"}
+      <button type="button" class={button} disabled={steam.busy} onclick={() => read()}>
+        {steam.busy ? "Reading…" : "Read again"}
       </button>
       <button type="button" class={button} onclick={forget}>Forget</button>
     </div>

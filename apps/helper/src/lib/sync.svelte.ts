@@ -76,7 +76,7 @@ export class HelperSync {
         helper.tell(checked.note);
         // A streak lost this start (it and its backup unreadable) must not be sent over the
         // good synced copy: this PC counts as never having met it, so sync takes the copy.
-        return helper.streakLost ? forgetSection(checked.text, "streak") : checked.text;
+        return helper.file.lost ? forgetSection(checked.text, "streak") : checked.text;
       },
       // Leaving deletes nothing on disk: an empty file reads as "not syncing".
       save: (text) => saveText("sync.json", text ?? ""),

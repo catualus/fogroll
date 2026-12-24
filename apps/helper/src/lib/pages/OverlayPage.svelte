@@ -6,6 +6,8 @@
 
   let { helper }: { helper: Helper } = $props();
 
+  const overlay = $derived(helper.overlay);
+
   const CORNERS: { value: Corner; label: string; place: string }[] = [
     { value: "top-left", label: "Top left", place: "top-0 left-0 items-start justify-start" },
     { value: "top-right", label: "Top right", place: "top-0 right-0 items-start justify-end" },
@@ -29,7 +31,7 @@
   /** The size shown as chosen: the nearest, for a saved value between them. */
   const chosenSize = $derived(
     SIZES.reduce((best, size) =>
-      Math.abs(size.value - helper.overlay.scale) < Math.abs(best.value - helper.overlay.scale)
+      Math.abs(size.value - overlay.settings.scale) < Math.abs(best.value - overlay.settings.scale)
         ? size
         : best,
     ).value,
@@ -38,19 +40,19 @@
   /** The preview is a screen, drawn at whatever width fits here. */
   let width = $state(0);
   /** The widest the card gets at this size, in the points it's laid out in. */
-  const full = $derived(360 * helper.overlay.scale);
+  const full = $derived(360 * overlay.settings.scale);
   /** The same in the preview: its share of the real screen, or of one 1600 points wide. */
-  const card = $derived(width * (helper.overlayShare ?? full / 1600));
+  const card = $derived(width * (overlay.share ?? full / 1600));
 
   const status = $derived.by(() => {
-    const { game, overlay } = helper;
-    if (helper.peeking) return "Showing on screen for a few seconds.";
-    if (!overlay.enabled) return "Turned off.";
+    const { game } = helper;
+    const { enabled, autoHide } = overlay.settings;
+    if (overlay.peeking) return "Showing on screen for a few seconds.";
+    if (!enabled) return "Turned off.";
     if (game.running && game.fullscreenMode === 0) {
       return "The game is in exclusive fullscreen, so the card can't show over it.";
     }
-    if (helper.overlayShowing)
-      return overlay.autoHide ? "Showing now, over the game." : "Showing now.";
+    if (overlay.showing) return autoHide ? "Showing now, over the game." : "Showing now.";
     return game.running
       ? "Hidden while another window is in front of the game."
       : "Appears over Dead by Daylight once it starts.";
@@ -92,14 +94,14 @@
   <div class="@container">
     <div class="grid grid-cols-1 gap-8 @3xl:grid-cols-[17rem_minmax(0,1fr)]">
       <div>
-        {@render toggle("Show the overlay", helper.overlay.enabled, false, (on) =>
-          helper.updateOverlay({ enabled: on }),
+        {@render toggle("Show the overlay", overlay.settings.enabled, false, (on) =>
+          overlay.update({ enabled: on }),
         )}
         {@render toggle(
           "Only over the game",
-          helper.overlay.autoHide,
-          !helper.overlay.enabled,
-          (on) => helper.updateOverlay({ autoHide: on }),
+          overlay.settings.autoHide,
+          !overlay.settings.enabled,
+          (on) => overlay.update({ autoHide: on }),
         )}
 
         <fieldset class="mt-5">
@@ -118,7 +120,7 @@
                   name="size"
                   class="sr-only"
                   checked={selected}
-                  onchange={() => helper.updateOverlay({ scale: size.value })}
+                  onchange={() => overlay.update({ scale: size.value })}
                 />
                 {size.label}
               </label>
@@ -130,7 +132,7 @@
           <span class="flex items-baseline justify-between font-display text-lg font-medium">
             Background
             <span class="text-base text-quiet tabular-nums">
-              {Math.round(helper.overlay.opacity * 100)}%
+              {Math.round(overlay.settings.opacity * 100)}%
             </span>
           </span>
           <input
@@ -139,9 +141,9 @@
             max="1"
             step="0.05"
             class="mt-2 block w-full accent-[var(--accent)]"
-            value={helper.overlay.opacity}
+            value={overlay.settings.opacity}
             aria-describedby="background-note"
-            oninput={(e) => helper.updateOverlay({ opacity: Number(e.currentTarget.value) })}
+            oninput={(e) => overlay.update({ opacity: Number(e.currentTarget.value) })}
           />
           <span id="background-note" class="mt-1 block text-sm text-quiet">
             How solid the card is behind its text. The streak and icons stay sharp.
@@ -151,18 +153,15 @@
         <button
           type="button"
           class="mt-5 rounded-md border border-rule px-3 py-1.5 font-display text-base text-ink transition-[color,background-color,border-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.97] disabled:opacity-50"
-          disabled={helper.peeking}
-          onclick={() => helper.peek()}
+          disabled={overlay.peeking}
+          onclick={() => overlay.peek()}
         >
           Show it for 10 seconds
         </button>
 
         <p class="mt-3 flex items-center gap-2 font-display text-base text-quiet" role="status">
           <span
-            class={[
-              "size-2 rounded-full",
-              helper.overlayShowing ? "bg-win" : "border border-quiet",
-            ]}
+            class={["size-2 rounded-full", overlay.showing ? "bg-win" : "border border-quiet"]}
             aria-hidden="true"
           ></span>
           {status}
@@ -183,7 +182,7 @@
             aria-hidden="true"
           ></div>
           {#each CORNERS as corner (corner.value)}
-            {@const selected = helper.overlay.corner === corner.value}
+            {@const selected = overlay.settings.corner === corner.value}
             <label
               class={[
                 "group absolute flex h-1/2 w-1/2 cursor-pointer p-[1.5%] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent",
@@ -195,7 +194,7 @@
                 name="corner"
                 class="sr-only"
                 checked={selected}
-                onchange={() => helper.updateOverlay({ corner: corner.value })}
+                onchange={() => overlay.update({ corner: corner.value })}
               />
               <span class="sr-only">{corner.label}</span>
               {#if selected}

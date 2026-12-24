@@ -1,0 +1,133 @@
+import { DEFAULT_PREFS, REPEAT_WINDOW, type RoleChoice, type RollPrefs } from "@fogroll/engine";
+import { characterOf, initialState, type StreakState } from "@fogroll/streak";
+import { describe, expect, it } from "vitest";
+import type { Helper } from "./helper.svelte.ts";
+import { lookUp, type ShownLoadout } from "./loadout.ts";
+import { Roller } from "./roller.svelte.ts";
+import { DATA } from "./test-data.ts";
+
+const KILLERS = ["k0", "k1", "k2"];
+
+/** A roller with as much of the helper as it uses. */
+function rolling(role: RoleChoice, prefs: Partial<RollPrefs> = {}) {
+  const helper = {
+    announcement: "",
+    data: DATA,
+    ironman: null,
+    prefs: { ...DEFAULT_PREFS, ...prefs } as RollPrefs,
+    shown: null as ShownLoadout | null,
+    steam: { skipped: [] as string[] },
+    streak: { ...initialState(), role } as StreakState,
+    setPrefs(next: RollPrefs) {
+      helper.prefs = next;
+    },
+    setStreak(next: StreakState) {
+      helper.streak = next;
+      helper.shown = lookUp(DATA, next.loadout);
+    },
+  };
+  const roller = new Roller(helper as unknown as Helper);
+  /** Who comes up in `times` rolls. */
+  const met = (times = 25) => {
+    const ids = Array.from({ length: times }, () => {
+      roller.reroll();
+      return characterOf(helper.streak.loadout)!;
+    });
+    return [...new Set(ids)].sort();
+  };
+  return { helper, roller, met };
+}
+
+describe("the first loadout", () => {
+  it("is rolled only when nothing is on show, and said", () => {
+    const { helper, roller } = rolling("killer");
+    roller.first();
+    const { loadout } = helper.streak;
+    expect(helper.announcement).toMatch(/^New loadout: Character k\d, with Perk /);
+    helper.announcement = "";
+    roller.first();
+    expect(helper.streak.loadout).toBe(loadout);
+    expect(helper.announcement).toBe("");
+  });
+
+  it("isn't announced when there can't be one: the page says why", () => {
+    const { helper, roller } = rolling("killer", { banned: KILLERS });
+    roller.first();
+    expect(helper.announcement).toBe("");
+    expect(roller.problem).toMatch(/^No killer can be rolled\./);
+    helper.setPrefs(DEFAULT_PREFS);
+    roller.reroll();
+    expect(roller.problem).toBeNull();
+  });
+});
+
+describe("banning and skipping", () => {
+  it("rolls something else there, and can be taken back", () => {
+    const { helper, roller, met } = rolling("killer");
+    roller.reroll();
+    const { id, name } = helper.shown!.character;
+    const perks = helper.shown!.perks.map((p) => p.id);
+    roller.dropFrom("character", id, name, "ban");
+    expect(helper.prefs.banned).toEqual([id]);
+    expect(roller.lastDrop).toEqual({ id, name, how: "ban" });
+    expect(helper.shown!.character.id).not.toBe(id);
+    // The rest of the build stays.
+    expect(helper.shown!.perks.map((p) => p.id)).toEqual(perks);
+    expect(met()).not.toContain(id);
+    roller.unban(id);
+    expect(helper.prefs.banned).toEqual([]);
+    expect(met(60)).toContain(id);
+  });
+
+  it("only this session for a skip, which gives way when nothing else is left", () => {
+    const { helper, roller, met } = rolling("killer");
+    roller.reroll();
+    roller.dropFrom("character", "k0", "Character k0", "skip");
+    expect(helper.prefs.banned).toEqual([]);
+    expect(roller.lastDrop?.how).toBe("skip");
+    expect(met()).toEqual(["k1", "k2"]);
+    roller.avoided = new Set(KILLERS);
+    expect(met(60)).toEqual(KILLERS);
+    roller.unban("k0");
+    expect([...roller.avoided]).toEqual(["k1", "k2"]);
+    expect(met()).toEqual(["k0"]);
+  });
+
+  it("isn't for an empty slot, or the killer Ironman picked", () => {
+    const { helper, roller } = rolling("killer");
+    roller.reroll();
+    const { loadout } = helper.streak;
+    roller.dropFrom("item", "none", "No item", "ban");
+    helper.streak = { ...helper.streak, mode: "ironman" };
+    expect(roller.canChange("character")).toBe(false);
+    expect(roller.canChange(0)).toBe(true);
+    roller.dropFrom("character", helper.shown!.character.id, "", "ban");
+    roller.rerollSlot("character");
+    expect(helper.streak.loadout).toBe(loadout);
+    expect(helper.prefs.banned).toEqual([]);
+  });
+});
+
+describe("what a roll leaves out", () => {
+  it("is the last few characters, with no repeats", () => {
+    const { helper, roller } = rolling("survivor", { noRepeats: true });
+    const last: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      roller.reroll();
+      const { id } = helper.shown!.character;
+      expect(last.slice(0, REPEAT_WINDOW)).not.toContain(id);
+      last.unshift(id);
+    }
+  });
+
+  it("is whoever's Adept is earned, in the Adept challenge and while there's anyone else", () => {
+    const { helper, met } = rolling("killer", { challenge: "adept" });
+    helper.steam.skipped = ["k0", "k1"];
+    expect(met()).toEqual(["k2"]);
+    helper.steam.skipped = KILLERS;
+    expect(met(60)).toEqual(KILLERS);
+    helper.steam.skipped = ["k0", "k1"];
+    helper.setPrefs(DEFAULT_PREFS);
+    expect(met(60)).toEqual(KILLERS);
+  });
+});

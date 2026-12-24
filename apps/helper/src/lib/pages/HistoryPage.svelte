@@ -4,7 +4,8 @@
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import DailyCopies from "../DailyCopies.svelte";
   import { iconUrl } from "../data.ts";
-  import { detailLabel, type Helper } from "../helper.svelte.ts";
+  import type { Helper } from "../helper.svelte.ts";
+  import { detailLabel, RESULT_WORD } from "../labels.ts";
   import StatsPanel from "../StatsPanel.svelte";
   import SteamPanel from "../SteamPanel.svelte";
 
@@ -16,7 +17,7 @@
   /** Every match kept, newest first: the streak's own, then older ones. */
   const all = $derived([
     ...recentMatches(helper.streak, LOG_LIMIT),
-    ...helper.older.filter((entry) => entry.kind === "match").toReversed(),
+    ...helper.file.older.filter((entry) => entry.kind === "match").toReversed(),
   ]);
   const matches = $derived(all.slice(0, most));
   const hidden = $derived(all.length - matches.length);
@@ -28,7 +29,6 @@
     draw: "bg-quiet",
     void: "bg-rule",
   };
-  const WORD: Record<Result, string> = { win: "Win", loss: "Loss", draw: "Draw", void: "Void" };
   const WORD_LOOK: Record<Result, string> = {
     win: "text-win",
     loss: "text-stain-text",
@@ -63,18 +63,18 @@
   function openFix(match: MatchEntry, x: number, y: number) {
     const others = (["win", "loss", "draw", "void"] as const).filter((r) => r !== match.result);
     const items: SlotMenuItem[] = others.map((result) => ({
-      label: result === "void" ? "Void it" : `Count it as a ${WORD[result].toLowerCase()}`,
+      label: result === "void" ? "Void it" : `Count it as a ${RESULT_WORD[result].toLowerCase()}`,
       hint: result === "void" ? "It won’t count either way" : undefined,
-      action: () => helper.fixMatch(match.at, result),
+      action: () => helper.results.fix(match.at, result),
     }));
     items.push({
       label: "Remove it",
       hint: "For a match entered twice or by mistake",
       danger: true,
-      action: () => helper.fixMatch(match.at, null),
+      action: () => helper.results.fix(match.at, null),
     });
     const name = helper.characterName(match.loadout) || "No loadout";
-    void menu?.show(`${WORD[match.result]}, ${name}, ${time.format(match.at)}`, items, x, y);
+    void menu?.show(`${RESULT_WORD[match.result]}, ${name}, ${time.format(match.at)}`, items, x, y);
   }
 
   function portrait(code: string | null): string | null {
@@ -105,17 +105,17 @@
         {#if matches.length > 0}
           <p class="mt-1 text-sm text-quiet">
             Entered one wrong? Use Fix, or right-click it, to count it as another result or take it
-            out. The streak and stats are counted again.{#if helper.older.length > 0}
+            out. The streak and stats are counted again.{#if helper.file.older.length > 0}
               {" "}Only the newest {LOG_LIMIT} can be fixed.{/if}
           </p>
         {/if}
-        {#if helper.fixedFrom}
+        {#if helper.results.fixedFrom}
           <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-quiet">
             <span role="status">{helper.announcement}</span>
             <button
               type="button"
               class="rounded-md border border-rule px-2 py-0.5 font-display text-sm text-quiet transition-colors hover:border-quiet hover:text-ink"
-              onclick={() => helper.undoFix()}
+              onclick={() => helper.results.undoFix()}
             >
               Undo<span class="sr-only"> that change</span>
             </button>
@@ -164,7 +164,7 @@
                       />{/if}
                   </span>
                   <span class={["w-12 font-display text-lg font-bold", WORD_LOOK[match.result]]}>
-                    {WORD[match.result]}
+                    {RESULT_WORD[match.result]}
                   </span>
                   <span class="min-w-0 grow basis-30">
                     <span
@@ -195,7 +195,7 @@
                         }}
                       >
                         Fix<span class="sr-only">
-                          {` ${WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
+                          {` ${RESULT_WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
                         </span>
                       </button>
                     {/if}

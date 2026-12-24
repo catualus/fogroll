@@ -62,7 +62,7 @@
         type="button"
         class="rounded-lg border border-accent/70 px-4 py-1.5 font-display text-lg font-semibold text-accent transition-[color,background-color,transform] duration-150 ease-out hover:bg-accent/10 active:scale-[0.97] disabled:opacity-50"
         disabled={!helper.data}
-        onclick={() => helper.reroll()}
+        onclick={() => helper.roller.reroll()}
       >
         {ironman ? "Another killer" : "New loadout"}
       </button>
@@ -73,8 +73,8 @@
     <WelcomeGuide {helper} {ongo} />
   {/if}
 
-  {#if helper.problem && helper.shown}
-    <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{helper.problem}</p>
+  {#if helper.roller.problem && helper.shown}
+    <p class="rounded-md border-l-4 border-accent bg-raised px-4 py-3">{helper.roller.problem}</p>
   {/if}
 
   <!-- Two columns when there's room: the loadout with the result entry under it, and the streak,

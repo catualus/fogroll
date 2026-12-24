@@ -21,14 +21,16 @@
   const words = "min-w-0 grow basis-56";
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-  const offer = $derived(helper.offer);
+  const scoreboard = $derived(helper.scoreboard);
+  const offer = $derived(scoreboard.offer);
+  const board = $derived(scoreboard.fates.board);
   /** The survivors whose fate shows. Your own can be the only one, while the others play on. */
-  const rows = $derived(helper.fates.board?.rows.filter((r) => r.marked) ?? []);
-  const from = $derived(helper.seenAt ? ` from ${clock.format(helper.seenAt)}` : "");
+  const rows = $derived(board?.rows.filter((r) => r.marked) ?? []);
+  const from = $derived(scoreboard.seenAt ? ` from ${clock.format(scoreboard.seenAt)}` : "");
 
   /** The rows ticked as escaped: those read so already, until the player says otherwise. */
   let escaped = $derived(rows.filter((r) => r.read?.fate === "escaped").map((r) => r.row));
-  const answer = $derived(helper.impliedBy(escaped));
+  const answer = $derived(scoreboard.impliedBy(escaped));
   let busy = $state(false);
 
   function tick(row: number, on: boolean) {
@@ -36,13 +38,12 @@
   }
 
   /** Whose row it is: "You", or "Survivor 3" counted from the top. */
-  const who = (row: ShownRow) =>
-    row.row === helper.fates.board?.me ? "You" : `Survivor ${row.row + 1}`;
+  const who = (row: ShownRow) => (row.row === board?.me ? "You" : `Survivor ${row.row + 1}`);
 
   async function submit(entered: boolean) {
     busy = true;
     try {
-      await helper.answerFates(escaped, entered);
+      await scoreboard.answer(escaped, entered);
     } finally {
       busy = false;
     }
@@ -50,7 +51,7 @@
 </script>
 
 {#snippet dismiss()}
-  <button type="button" class={quiet} disabled={busy} onclick={() => helper.declineImplied()}>
+  <button type="button" class={quiet} disabled={busy} onclick={() => scoreboard.decline()}>
     Not this
   </button>
 {/snippet}
@@ -65,7 +66,7 @@
         <span class="text-sm text-quiet">It looks like the match you just entered.</span>
       {/if}
     </p>
-    <button type="button" class={offer.likely ? quiet : main} onclick={() => helper.enterImplied()}>
+    <button type="button" class={offer.likely ? quiet : main} onclick={() => scoreboard.enter()}>
       {offer.likely ? "Enter it anyway" : `Enter ${offer.entry}`}
     </button>
     {@render dismiss()}

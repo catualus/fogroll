@@ -4,6 +4,8 @@
 
   let { helper }: { helper: Helper } = $props();
 
+  const roller = $derived(helper.roller);
+
   /** Banned and skipped ids by name, banned first; ids no longer in the game keep their id. */
   const entries = $derived.by(() => {
     const snapshot = helper.data?.index.snapshot;
@@ -18,7 +20,7 @@
       [...ids]
         .map((id) => ({ id, name: nameOf(id), how }))
         .sort((a, b) => a.name.localeCompare(b.name));
-    return [...list(helper.prefs.banned, "Banned"), ...list(helper.avoided, "Skipped")];
+    return [...list(helper.prefs.banned, "Banned"), ...list(roller.avoided, "Skipped")];
   });
 
   const quietButton =
@@ -27,20 +29,20 @@
 
 <!-- What's left out of rolls, with the way back, and the one rolling setting the helper owns. -->
 <section aria-labelledby="bans-title" class="rounded-lg border border-rule bg-raised/40 px-4 py-3">
-  {#if helper.lastDrop}
+  {#if roller.lastDrop}
     <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule/70 pb-3">
       <p class="text-quiet" role="status">
-        <span class="text-ink" translate="no">{helper.lastDrop.name}</span>
-        {helper.lastDrop.how === "ban"
+        <span class="text-ink" translate="no">{roller.lastDrop.name}</span>
+        {roller.lastDrop.how === "ban"
           ? "is banned and won’t be rolled again."
           : "is skipped until you close the helper."}
       </p>
       <button
         type="button"
         class={quietButton}
-        onclick={() => helper.lastDrop && helper.unban(helper.lastDrop.id)}
+        onclick={() => roller.lastDrop && roller.unban(roller.lastDrop.id)}
       >
-        Undo<span class="sr-only"> {helper.lastDrop.how === "ban" ? "the ban" : "the skip"}</span>
+        Undo<span class="sr-only"> {roller.lastDrop.how === "ban" ? "the ban" : "the skip"}</span>
       </button>
     </div>
   {/if}
@@ -63,7 +65,7 @@
               <span translate="no">{entry.name}</span>
               <span class="text-sm text-quiet">{entry.how}</span>
             </span>
-            <button type="button" class={quietButton} onclick={() => helper.unban(entry.id)}>
+            <button type="button" class={quietButton} onclick={() => roller.unban(entry.id)}>
               {entry.how === "Banned" ? "Unban" : "Stop skipping"}<span class="sr-only">
                 {` ${entry.name}`}
               </span>

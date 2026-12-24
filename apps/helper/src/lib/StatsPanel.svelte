@@ -22,7 +22,7 @@
     stats(helper.streak, {
       mode: mode === "all" ? undefined : mode,
       roleOf: (id) => helper.data?.index.snapshot.characters[id]?.role ?? null,
-      older: helper.older,
+      older: helper.file.older,
     }),
   );
   const listed = $derived(showAll ? s.characters : s.characters.slice(0, FEW));

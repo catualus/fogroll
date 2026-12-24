@@ -22,6 +22,8 @@ const PICTURES = [
   "watchedPicture",
   "saveScoreboard",
   "latestScoreboard",
+  ".scoreboard",
+  "scoreboard.svelte",
   ".fates",
   "fates.svelte",
   "@fogroll/scoreboard",

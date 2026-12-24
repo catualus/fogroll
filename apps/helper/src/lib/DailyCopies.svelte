@@ -18,7 +18,7 @@
   let error = $state("");
   /** The day last gone back to, while that can still be undone. */
   let restored = $state<string | null>(null);
-  const undoable = $derived(helper.fixedFrom ? restored : null);
+  const undoable = $derived(helper.results.fixedFrom ? restored : null);
 
   async function load() {
     try {
@@ -36,7 +36,7 @@
   }
 
   function goBack(copy: Copy) {
-    helper.restoreStreak(copy.streak, copy.day);
+    helper.results.restore(copy.streak, copy.day);
     restored = copy.day;
   }
 
@@ -69,7 +69,7 @@
             <span class="block text-sm text-quiet">Streak {copy.current}, best {copy.best}</span>
           </span>
           {#if undoable === copy.day}
-            <button type="button" class={small} onclick={() => helper.undoFix()}>
+            <button type="button" class={small} onclick={() => helper.results.undoFix()}>
               Undo<span class="sr-only"> going back to {dayName(copy.day)}</span>
             </button>
           {:else}
