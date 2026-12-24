@@ -27,3 +27,17 @@ export function rarityLabel(rarity: Rarity, noun: string): string {
 export function itemTypeLabel(itemType: string): string {
   return ITEM_TYPE[itemType] ?? itemType;
 }
+
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+
+/**
+ * "December 24, 2026": the day of a date in UTC, as Intl.DateTimeFormat writes it in English. By
+ * hand, as every page shows one while it starts, and getting Intl's going holds up a slow phone.
+ */
+export function longDate(date: string): string {
+  const at = new Date(date);
+  return `${MONTHS[at.getUTCMonth()]} ${at.getUTCDate()}, ${at.getUTCFullYear()}`;
+}

@@ -7,16 +7,11 @@
   import MotionToggle from "#lib/components/MotionToggle.svelte";
   import SoundToggle from "#lib/components/SoundToggle.svelte";
   import { DATA_URL, meta } from "#lib/data.ts";
+  import { longDate } from "#lib/labels.ts";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
 
-  const dataDate = new Intl.DateTimeFormat("en", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(meta.generatedAt));
   const iconSource = (meta.sources as { name: string; url: string }[]).find(
     (source) => source.name === "deadbydaylight.wiki.gg",
   );
@@ -122,7 +117,8 @@
         <div>
           <Logo size="size-6" />
           <p class="mt-2 tabular-nums">
-            Dead by Daylight <span translate="no">{meta.gameVersion}</span>, data from {dataDate}
+            Dead by Daylight <span translate="no">{meta.gameVersion}</span>, data from
+            {longDate(meta.generatedAt)}
           </p>
         </div>
         <div class="max-w-[70ch] space-y-2">

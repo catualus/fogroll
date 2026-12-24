@@ -74,6 +74,12 @@
   let settingsPanel: SettingsPanel | undefined = $state();
   let picker: CharacterPicker | undefined = $state();
   let historyPanel: HistoryPanel | undefined = $state();
+  /**
+   * The side panels built so far. They hold a card for every character and more, which takes a slow
+   * phone a while, so the first roll goes first: they follow one at a time once it has landed, or
+   * as soon as one is opened.
+   */
+  const panels = $state({ settings: false, picker: false, history: false });
 
   const index = $derived(data.status === "ready" ? data.index : null);
   const icons = $derived(data.status === "ready" ? data.icons : null);
@@ -288,10 +294,18 @@
     return leave;
   });
 
-  // A sync link asks before it does anything (or says why it can't be used), in Settings once
-  // that's there.
+  // A sync link asks before it does anything (or says why it can't be used), in Settings, as soon
+  // as the game data is there.
   $effect(() => {
-    if (settingsPanel && (sync.offered || sync.linkError)) untrack(() => openSettings("sync"));
+    if (index && (sync.offered || sync.linkError)) untrack(() => openSettings("sync"));
+  });
+
+  // Whenever a roll has been left alone for a moment, the next panel is built, ready to open.
+  $effect(() => {
+    const next = (["settings", "picker", "history"] as const).find((panel) => !panels[panel]);
+    if (!next || !loadout || reveal.active) return;
+    const timer = setTimeout(() => (panels[next] = true), 500);
+    return () => clearTimeout(timer);
   });
 
   /** The settings to roll with; with "no repeats" on, the last few rolls are left out too. */
@@ -587,7 +601,7 @@
       items.push({
         label: "Choose another",
         hint: "Anyone from the roster",
-        action: () => picker?.open(loadout?.role),
+        action: openPicker,
       });
     }
     if (!locked) {
@@ -666,9 +680,7 @@
 
   /** The actions a wide toolbar shows as buttons, which phones keep behind one. */
   function openMore(event: MouseEvent & { currentTarget: HTMLElement }) {
-    const items: SlotMenuItem[] = [
-      { label: "Choose character", action: () => picker?.open(loadout?.role) },
-    ];
+    const items: SlotMenuItem[] = [{ label: "Choose character", action: openPicker }];
     if (perks.length > 0) {
       items.push({
         label: allEffectsOpen ? "Hide all effects" : "Show all effects",
@@ -677,7 +689,7 @@
     }
     if (loadout) items.push({ label: "Copy link", action: () => void copyLink() });
     items.push(
-      { label: "History", action: () => historyPanel?.open() },
+      { label: "History", action: openHistory },
       { label: "Settings", action: () => openSettings() },
     );
     const { left, top } = event.currentTarget.getBoundingClientRect();
@@ -716,10 +728,25 @@
     pinned = new Set();
   }
 
+  // Each opens its panel, which is built first if it isn't there yet.
+  async function openPicker() {
+    panels.picker = true;
+    await tick();
+    picker?.open(loadout?.role);
+  }
+
+  async function openHistory() {
+    panels.history = true;
+    await tick();
+    historyPanel?.open();
+  }
+
   /** The roll settings as they were when Settings opened, to tell on closing if they changed. */
   let settingsBefore = "";
 
-  function openSettings(tab?: Parameters<SettingsPanel["open"]>[0]) {
+  async function openSettings(tab?: Parameters<SettingsPanel["open"]>[0]) {
+    panels.settings = true;
+    await tick();
     settingsBefore = JSON.stringify([settings.role, settings.prefs]);
     settingsPanel?.open(tab);
   }
@@ -754,9 +781,9 @@
       else if (pinned.has(slot)) notice = `Perk ${key} is locked. Unlock it to re-roll it.`;
       else rerollOne(slot);
     } else if (key === "c") {
-      picker?.open(loadout?.role);
+      void openPicker();
     } else if (key === "h") {
-      historyPanel?.open();
+      void openHistory();
     } else {
       return;
     }
@@ -864,7 +891,7 @@
         type="button"
         class={[...quietButton, "max-sm:hidden"]}
         disabled={!index}
-        onclick={() => picker?.open(loadout?.role)}
+        onclick={openPicker}
       >
         Choose character
       </button>
@@ -880,7 +907,7 @@
         type="button"
         class={[...quietButton, "max-sm:hidden"]}
         disabled={!index}
-        onclick={() => historyPanel?.open()}
+        onclick={openHistory}
       >
         History
       </button>
@@ -1175,36 +1202,42 @@
 </div>
 
 {#if index && icons}
-  <SettingsPanel
-    bind:this={settingsPanel}
-    snapshot={index.snapshot}
-    {icons}
-    {settings}
-    {sync}
-    onClose={settingsClosed}
-  />
-  <CharacterPicker
-    bind:this={picker}
-    snapshot={index.snapshot}
-    {icons}
-    current={pinned.has("character") ? (loadout?.characterId ?? null) : null}
-    onPick={pickCharacter}
-    onRandom={() => {
-      const next = new Set(pinned);
-      next.delete("character");
-      pinned = next;
-      rollAll();
-    }}
-  />
-  <HistoryPanel
-    bind:this={historyPanel}
-    snapshot={index.snapshot}
-    {icons}
-    entries={history.entries}
-    current={loadout ? encodeLoadout(loadout) : null}
-    onRestore={restore}
-    onClear={() => history.clear()}
-  />
+  {#if panels.settings}
+    <SettingsPanel
+      bind:this={settingsPanel}
+      snapshot={index.snapshot}
+      {icons}
+      {settings}
+      {sync}
+      onClose={settingsClosed}
+    />
+  {/if}
+  {#if panels.picker}
+    <CharacterPicker
+      bind:this={picker}
+      snapshot={index.snapshot}
+      {icons}
+      current={pinned.has("character") ? (loadout?.characterId ?? null) : null}
+      onPick={pickCharacter}
+      onRandom={() => {
+        const next = new Set(pinned);
+        next.delete("character");
+        pinned = next;
+        rollAll();
+      }}
+    />
+  {/if}
+  {#if panels.history}
+    <HistoryPanel
+      bind:this={historyPanel}
+      snapshot={index.snapshot}
+      {icons}
+      entries={history.entries}
+      current={loadout ? encodeLoadout(loadout) : null}
+      onRestore={restore}
+      onClear={() => history.clear()}
+    />
+  {/if}
 {/if}
 
 <style>
