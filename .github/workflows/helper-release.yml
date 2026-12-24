@@ -5,7 +5,8 @@ name: Helper release
 # gets it until the draft is tried and published by hand; installed helpers then offer it.
 # Tag a commit that has passed Check, and set the version first (docs/maintaining.md).
 #
-#   build ── sign
+#   build ─┬─ sign
+#   rust ──┘
 #
 # Every installed helper runs what the updater's key signs, so only sign can read that key, in the
 # "release" environment, which can ask for approval first. build runs hundreds of packages' code
@@ -13,6 +14,8 @@ name: Helper release
 on:
   push:
     tags: ["helper-v*"]
+  # A rehearsal: run by hand on a branch, it builds and checks everything and stops before sign.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,6 +25,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The same Rust checks as on main, beside the build: the release build doesn't run the tests, and
+  # a tag can be pushed on a commit whose checks never ran (they only run when that code changes).
+  # They may use their cache, as nothing they build is kept.
+  rust:
+    name: Rust checks
+    if: github.repository == 'catualus/fogroll'
+    uses: ./.github/workflows/helper-rust.yml
+
   build:
     name: Check and build
     if: github.repository == 'catualus/fogroll'
@@ -47,10 +58,12 @@ jobs:
 
       - name: Check the tag matches the helper's version
         run: |
-          $version = $env:TAG -replace '^helper-v', ''
           $conf = (Get-Content apps/helper/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $pkg = (Get-Content apps/helper/package.json -Raw | ConvertFrom-Json).version
           $cargo = (Select-String -Path apps/helper/src-tauri/Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          # A rehearsal has no tag: it goes by the version it finds.
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { $env:TAG = "helper-v$conf" }
+          $version = $env:TAG -replace '^helper-v', ''
           if ($env:TAG -notmatch '^helper-v\d+\.\d+\.\d+$' -or $conf -ne $version -or $pkg -ne $version -or $cargo -ne $version) {
             throw "Tag $env:TAG doesn't match the helper's version (tauri.conf.json $conf, package.json $pkg, Cargo.toml $cargo)."
           }
@@ -68,19 +81,13 @@ jobs:
           # GitHub rewrites spaces in asset names, so give it one without.
           Copy-Item "apps/helper/src-tauri/target/release/bundle/nsis/Fogroll Helper_${env:VERSION}_x64-setup.exe" "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe"
 
-      # The release build above doesn't run the Rust tests, and a tag can be pushed on a commit
-      # whose Rust checks never ran (they only run when that code changes).
-      - name: Test the helper's Rust side
-        working-directory: apps/helper/src-tauri
-        run: cargo test --locked
-
       # Windows code signing through SignPath Foundation. Off until the project is approved and
       # the repository variable SIGNPATH_ORGANIZATION_ID and secret SIGNPATH_API_TOKEN are set.
       # Here, because Fogroll Setup is built around the signed installer. The token can only ask
-      # SignPath for a signature: keep requests there on manual approval.
+      # SignPath for a signature: keep requests there on manual approval. Not in a rehearsal.
       - name: Upload the installer for signing
         id: unsigned
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-installer
@@ -88,7 +95,7 @@ jobs:
           retention-days: 1
 
       - name: Sign the installer with SignPath
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag'
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -101,7 +108,7 @@ jobs:
 
       # Fogroll Setup: our own window over the installer, which it carries inside it. Built after
       # any code signing above, so it carries the signed installer. It builds beside the helper
-      # (apps/setup/src-tauri/.cargo/config.toml), so the Tauri crates compile once.
+      # (apps/setup/src-tauri/.cargo/config.toml), so most crates they share compile only once.
       - name: Build Fogroll Setup
         run: |
           $env:FOGROLL_INSTALLER = (Resolve-Path "out/Fogroll-Helper_${env:VERSION}_x64-setup.exe").Path
@@ -122,7 +129,8 @@ jobs:
 
   sign:
     name: Sign and make the draft release
-    needs: build
+    needs: [build, rust]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release

@@ -2,7 +2,7 @@ name: Helper (Rust)
 
 # The Rust side of the helper and of Fogroll Setup: clippy and their tests, on Windows (they call
 # the Windows API). Only runs when that code changes, as a Windows runner is slower than the main
-# check.
+# check, and beside the build of a helper release (helper-release.yml).
 on:
   push:
     branches: [main]
@@ -15,12 +15,14 @@ on:
       - "apps/helper/src-tauri/**"
       - "apps/setup/src-tauri/**"
       - ".github/workflows/helper-rust.yml"
+  workflow_call:
 
 permissions:
   contents: read
 
+# By the workflow that called it, too: a push to main leaves a release's rehearsal there alone.
 concurrency:
-  group: helper-rust-${{ github.ref }}
+  group: helper-rust-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,6 +42,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/helper/src-tauri
+          # Every run can use main's cache, but nobody else could use a tag's.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The app embeds its built pages; the tests don't use them, so a stand-in page will do.
       - name: Stand in for the built pages

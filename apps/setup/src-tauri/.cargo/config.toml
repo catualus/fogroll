@@ -1,4 +1,4 @@
-# Build beside the helper, so the two share the Tauri crates they have in common instead of
-# compiling them twice.
+# Build beside the helper, so the crates that both compile alike are compiled only once. That takes
+# the same release profile in both, and no other kind of library than an rlib in the helper.
 [build]
 target-dir = "../../helper/src-tauri/target"

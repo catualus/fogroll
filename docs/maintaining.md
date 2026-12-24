@@ -83,10 +83,10 @@ Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm syn
 | Workflow                                                  | When                                                                  | What it does                                                                                                                                                                                     |
 | --------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Check](../.github/workflows/check.yml)                   | Every push and PR                                                     | `pnpm check`, with no game data                                                                                                                                                                  |
-| [Helper (Rust)](../.github/workflows/helper-rust.yml)     | Pushes and PRs that change the helper's Rust code                     | Clippy and the Rust tests, on Windows                                                                                                                                                            |
+| [Helper (Rust)](../.github/workflows/helper-rust.yml)     | Pushes and PRs that change the helper's Rust code, and every release  | Clippy and the Rust tests, on Windows                                                                                                                                                            |
 | [Data sync](../.github/workflows/sync.yml)                | Daily, 05:23 UTC                                                      | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                 |
 | [Deploy](../.github/workflows/deploy.yml)                 | Every push to `main`, and Tuesdays 15:20 and 18:30 UTC for the shrine | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons and the shrine, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
-| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag                                                     | Builds the helper's installers as a draft release (below)                                                                                                                                        |
+| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag, or by hand as a rehearsal                          | Builds the helper's installers as a draft release (below)                                                                                                                                        |
 
 The shrine API doesn't allow browsers to ask it directly, so the deploy fetches the Shrine of
 Secrets and bakes it into the site, and runs again each Tuesday after the shrine changes at
@@ -165,17 +165,22 @@ undo.
    `Cargo.lock`) and `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
 2. Once Check has passed on that commit, tag it and push the tag:
    `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
-3. The Helper release workflow checks and tests the helper, builds the installer, and builds Fogroll
-   Setup around it.
-4. It then waits for your approval, if the `release` environment asks for one (below). Approve it
-   on the run's page: a second job signs the installer for the updater, writes `latest.json` and
-   makes a **draft** release. Nobody sees a draft: the updater and the site's download button read
-   the latest published release.
+3. The Helper release workflow builds the installer, and Fogroll Setup around it. The Rust checks
+   and tests run beside that, on a runner of their own.
+4. When both are through, it waits for your approval, if the `release` environment asks for one
+   (below). Approve it on the run's page: a last job signs the installer for the updater, writes
+   `latest.json` and makes a **draft** release. Nobody sees a draft: the updater and the site's
+   download button read the latest published release.
 5. Download the draft's `Fogroll-Setup`, install it over your own helper and try it: the tray,
    Start with Windows, the window's place, a result, and an update from the version before.
    Then publish it: `gh release edit helper-v0.2.0 --draft=false --latest`. Installed helpers
    offer it within six hours. Keep this repository's releases for the helper only: the updater
    reads the latest one.
+
+**A rehearsal**, after a change to the release workflow or to how the helper is built:
+`gh workflow run helper-release.yml --ref main` checks and builds everything as a release does,
+leaves both installers on the run's page for two weeks, and stops before the signing. It needs no
+tag and makes no release.
 
 **The update key.** Updates are signed with a key made once:
 
