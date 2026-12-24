@@ -29,6 +29,9 @@ files on the server) and `activate` with a 40-character commit id.
 **Updating the script** after a change to `deploy/fogroll-deploy`: fetch it from that commit as
 below, compare its hash, then `sudo install -m 755 deploy/fogroll-deploy /usr/local/bin/`.
 
+**Updating nginx's rules** after a change to `deploy/nginx/fogroll.catualus.dev.conf`: the same, with
+the commands that give nginx the `/relay/` route below. A deploy never changes them.
+
 ## One-time setup on the VPS
 
 Run these as your own user with sudo. The commands below expect the three files in `deploy/`
