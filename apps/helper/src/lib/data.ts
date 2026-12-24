@@ -92,6 +92,14 @@ function build(meta: DataMeta, text: string, source: GameData["source"]): GameDa
   };
 }
 
+/**
+ * Keeps a copy for starts without a connection. When it can't be saved (a full disk), the data is
+ * used all the same: only the next start has to download it again.
+ */
+async function keep(cache: Cache) {
+  await saveText("data-cache.json", JSON.stringify(cache)).catch(() => {});
+}
+
 async function fetchLive(cache: Cache | null, current: GameData | null): Promise<GameData> {
   const response = await fetch(`${SITE}/helper/latest.json`, {
     cache: "no-store",
@@ -106,15 +114,13 @@ async function fetchLive(cache: Cache | null, current: GameData | null): Promise
       return current;
     }
     if (cache && JSON.stringify(cache.meta) !== JSON.stringify(meta)) {
-      await saveText("data-cache.json", JSON.stringify({ ...cache, meta } satisfies Cache));
+      await keep({ ...cache, meta });
     }
     return { ...current, meta, source: "live" };
   }
   if (cache?.meta.snapshotFile === meta.snapshotFile) {
     // Same game data; the shrine may still be new, so keep the saved copy's up to date.
-    if (JSON.stringify(cache.meta) !== JSON.stringify(meta)) {
-      await saveText("data-cache.json", JSON.stringify({ ...cache, meta } satisfies Cache));
-    }
+    if (JSON.stringify(cache.meta) !== JSON.stringify(meta)) await keep({ ...cache, meta });
     return build(meta, cache.snapshot, "live");
   }
   const snapshot = await fetch(`${SITE}/${meta.snapshotFile}`, {
@@ -123,7 +129,7 @@ async function fetchLive(cache: Cache | null, current: GameData | null): Promise
   if (!snapshot.ok) throw new Error(`The site answered HTTP ${snapshot.status} for the data.`);
   const text = await snapshot.text();
   const data = build(meta, text, "live");
-  await saveText("data-cache.json", JSON.stringify({ meta, snapshot: text } satisfies Cache));
+  await keep({ meta, snapshot: text });
   return data;
 }
 
