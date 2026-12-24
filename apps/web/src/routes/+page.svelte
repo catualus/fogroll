@@ -23,12 +23,12 @@
   onMount(() => {
     // Share links made before the roller had its own page pointed here.
     if (isLoadoutLink(location.search)) {
-      void goto(`/roll/${location.search}`, { replaceState: true });
+      void goto(`/roll/${location.search}`, { replace: true });
       return;
     }
     // A sync link to the front page: the roller is where syncing starts.
     if (location.hash.startsWith("#sync=")) {
-      void goto(`/roll/${location.hash}`, { replaceState: true });
+      void goto(`/roll/${location.hash}`, { replace: true });
       return;
     }
     siteData().then(

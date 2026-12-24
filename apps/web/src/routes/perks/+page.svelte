@@ -2,8 +2,7 @@
   import { openShrine, perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
   import { onMount, tick } from "svelte";
-  import { replaceState } from "$app/navigation";
-  import { page } from "$app/state";
+  import { goto } from "$app/navigation";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
   import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
@@ -113,7 +112,7 @@
     if (category) params.set("category", category);
     const search = params.size ? `?${params}` : "";
     if (search === location.search) return;
-    replaceState(`${location.pathname}${search}${location.hash}`, page.state);
+    void goto(`${location.pathname}${search}${location.hash}`, { shallow: true, replace: true });
   });
 
   /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */

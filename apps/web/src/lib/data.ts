@@ -8,6 +8,9 @@ import meta from "./generated/data.json";
 
 export { meta };
 
+/** Where the data is. The layout has the browser ask for it early, and `loadData` picks that up. */
+export const DATA_URL = `/${meta.snapshotFile}`;
+
 /** This week's Shrine of Secrets as of the build (`pnpm shrine`); null when there was none. */
 export const shrine: Shrine | null = (meta as { shrine?: Shrine | null }).shrine ?? null;
 
@@ -36,7 +39,7 @@ export function siteData(): Promise<SiteData> {
 }
 
 export async function loadData(fetchImpl: typeof fetch = fetch): Promise<SiteData> {
-  const response = await fetchImpl(`/${meta.snapshotFile}`);
+  const response = await fetchImpl(DATA_URL);
   if (!response.ok) throw new Error(`Couldn't load game data (HTTP ${response.status}).`);
   // Validated with the full schema when the site was built; not re-validated here to keep
   // the schema library out of the browser bundle.

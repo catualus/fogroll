@@ -6,7 +6,7 @@
   import Logo from "#lib/components/Logo.svelte";
   import MotionToggle from "#lib/components/MotionToggle.svelte";
   import SoundToggle from "#lib/components/SoundToggle.svelte";
-  import { meta } from "#lib/data.ts";
+  import { DATA_URL, meta } from "#lib/data.ts";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
@@ -24,6 +24,12 @@
   const onRoller = $derived(page.url.pathname.startsWith("/roll"));
   /** Phone control is a tool of its own, held during a match: no menu around it to press. */
   const onRemote = $derived(page.route.id === "/remote");
+  /**
+   * Whether the page this visit starts on waits for the game data. The front page's characters do
+   * too, but came no sooner: a slow phone is still busy with the scripts by then. Later pages ask
+   * for it as soon as they open, and mostly find it loaded.
+   */
+  const startsWithData = ["/roll", "/perks"].includes(page.route.id ?? "");
   const here = (path: string) => page.url.pathname.startsWith(path);
   const nav = [
     { href: "/perks/", path: "/perks", label: "Perks" },
@@ -34,11 +40,16 @@
 </script>
 
 <!-- The fonts of the first screen start loading with the page, not once the CSS asks for them,
-     so headings don't swap face after they've drawn. Same-origin fonts still need crossorigin. -->
+     so headings don't swap face after they've drawn. The game data does too, not once the scripts
+     have run, but gives way to all the first words need. Both need crossorigin, though they're the
+     site's own: it's how they're asked for. -->
 <svelte:head>
   {#each PRELOAD_FONTS as href (href)}
     <link rel="preload" as="font" type="font/woff2" {href} crossorigin="anonymous" />
   {/each}
+  {#if startsWithData}
+    <link rel="preload" as="fetch" href={DATA_URL} crossorigin="anonymous" fetchpriority="low" />
+  {/if}
   <!-- Phone control has its own, so that added to a home screen it opens itself. -->
   <link rel="manifest" href={onRemote ? "/remote/manifest.json" : "/manifest.webmanifest"} />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
