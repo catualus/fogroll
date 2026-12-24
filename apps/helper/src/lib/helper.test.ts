@@ -584,9 +584,9 @@ describe("a paired phone", () => {
     const { key } = await deriveKeys(helper.phoneSettings.secret!);
     stream.onopen();
     heard.get("peers")!({ data: '{"helper":true,"phones":1}' });
-    /** What the phone is sent next. */
+    /** What the phone is sent next. Sealing it is real work: a busy PC can need more than 1 s. */
     const next = async (count = sent.length) => {
-      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(count));
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(count), { timeout: 30_000 });
       return (await open(key, "to-phones", sent.at(-1)!)) as StateMessage;
     };
     await next(0);

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "./session.ts";
 
 const ALL = ["dwight", "meg", "claudette", "trapper"];
+/** Making a sync code's keys is real work, for which a busy PC can need more than waitFor's 1 s. */
+const PATIENT = { timeout: 30_000 };
 
 let saved: Map<string, string>;
 let hash: string;
@@ -105,11 +107,11 @@ describe("two tabs", () => {
     const two = tab();
     const code = await one.sync.create();
     two.hear("fogroll:sync");
-    await vi.waitFor(() => expect(two.sync.status.state).toBe("synced"));
+    await vi.waitFor(() => expect(two.sync.status.state).toBe("synced"), PATIENT);
     expect(two.sync.code).toBe(code);
     await one.sync.leave();
     two.hear("fogroll:sync");
-    await vi.waitFor(() => expect(two.sync.code).toBeNull());
+    await vi.waitFor(() => expect(two.sync.code).toBeNull(), PATIENT);
     expect(saved.has("fogroll:sync")).toBe(false);
   });
 });
@@ -159,7 +161,7 @@ describe("a sync link", () => {
     leaves.pop()!();
     const other = newSyncCode();
     const again = tab(`#sync=${other}`);
-    await vi.waitFor(() => expect(again.sync.status.state).toBe("synced"));
+    await vi.waitFor(() => expect(again.sync.status.state).toBe("synced"), PATIENT);
     expect(again.sync.offered).toBe(other);
     expect(again.sync.code).toBe(mine);
     leaves.pop()!();
