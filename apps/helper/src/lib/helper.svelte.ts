@@ -32,7 +32,6 @@ import {
   pauseHotkeys,
   resetHotkeys,
   resumeHotkeys,
-  saveText,
   setHotkey,
   type GameStatus,
   type HotkeyAction,
@@ -45,7 +44,7 @@ import { askFor } from "./labels.ts";
 import { characterName, lookUp } from "./loadout.ts";
 import { OverlayWindow } from "./overlay-window.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
-import { readChecked, versioned, withRetries } from "./recover.ts";
+import { readChecked, saver, versioned, withRetries } from "./recover.ts";
 import { Results } from "./results.svelte.ts";
 import { Roller } from "./roller.svelte.ts";
 import { Scoreboard } from "./scoreboard.svelte.ts";
@@ -374,24 +373,24 @@ export class Helper {
     this.saveSettings();
   }
 
-  /** The last settings write; each waits for the one before, so a slider's writes land in order. */
-  #settingsSaved: Promise<unknown> = Promise.resolve();
-
   /** Saves settings.json, from what each part holds of it. */
   saveSettings() {
     if (!this.loaded) return;
-    const text = serializeSettings({
-      overlay: this.overlay.settings,
-      phone: this.phoneSettings,
-      prefs: this.prefs,
-      welcomed: this.welcomed,
-      steam: this.steam.saved,
-      watch: this.scoreboard.watch,
-    });
-    this.#settingsSaved = this.#settingsSaved
-      .catch(() => {})
-      .then(() => saveText("settings.json", text));
+    this.#saveSettings(
+      serializeSettings({
+        overlay: this.overlay.settings,
+        phone: this.phoneSettings,
+        prefs: this.prefs,
+        welcomed: this.welcomed,
+        steam: this.steam.saved,
+        watch: this.scoreboard.watch,
+      }),
+    );
   }
+
+  #saveSettings = saver("settings.json", (why) => {
+    this.announcement = `Couldn't save your latest settings (${why}). They work until you close the helper, and the next change saves them all again.`;
+  });
 
   setMode(mode: Mode) {
     this.setStreak(setMode(this.streak, mode, Date.now()));

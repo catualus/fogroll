@@ -78,7 +78,7 @@
     return () => clearTimeout(timer);
   });
 
-  /** The last message, shown for a few seconds on pages without a place for it. */
+  /** The last message, shown on pages without a place for it for as long as it takes to read. */
   let notice = $state("");
   $effect(() => {
     void helper.announced;
@@ -92,7 +92,7 @@
       return;
     }
     notice = text;
-    const timer = setTimeout(() => (notice = ""), 5000);
+    const timer = setTimeout(() => (notice = ""), Math.max(5000, text.length * 60));
     return () => clearTimeout(timer);
   });
 

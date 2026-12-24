@@ -37,6 +37,8 @@ const rust = vi.hoisted(() => ({
   files: {} as Record<string, string | null>,
   /** A file that can't be read, though it's there. */
   locked: null as string | null,
+  /** One that can't be saved. */
+  unsaved: null as string | null,
   picture: null as { data: ArrayLike<number> } | null,
   /** The hotkeys pressed while the helper starts. */
   early: [] as unknown[],
@@ -59,6 +61,7 @@ vi.mock("./bridge.ts", () => {
     streakCopies: async () => [],
     setAside: nothing,
     saveText: async (name: string, text: string) => {
+      if (name === rust.unsaved) throw new Error("no space left");
       rust.files[name] = text;
     },
     gameStatus: async () => ({ running: false, store: null, fullscreenMode: null, inFront: false }),
@@ -135,6 +138,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 22, 20, 0) });
   rust.files = {};
   rust.locked = null;
+  rust.unsaved = null;
   rust.early = [];
   rust.data = null;
   vi.stubGlobal(
@@ -303,6 +307,27 @@ describe("matches past the streak log's limit", () => {
     // This session still counts it.
     expect(helper.summary.wins).toBe(LOG_LIMIT + 1);
     expect(saved("history.json")).toBe("locked");
+  });
+});
+
+describe("settings that can't be saved", () => {
+  it("are said, and all saved with the next change that can be", async () => {
+    const helper = await started();
+    rust.unsaved = "settings.json";
+    helper.setNoRepeats(true);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(helper.announcement).toMatch(
+      /^Couldn't save your latest settings \(Error: no space left\)\. They work until you close/,
+    );
+    expect(helper.prefs.noRepeats).toBe(true);
+
+    rust.unsaved = null;
+    helper.overlay.update({ enabled: false });
+    await vi.advanceTimersByTimeAsync(0);
+    const next = new Helper();
+    await next.start();
+    expect(next.prefs.noRepeats).toBe(true);
+    expect(next.overlay.settings.enabled).toBe(false);
   });
 });
 

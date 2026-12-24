@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The files on "disk", and what was done to them. */
 const disk = vi.hoisted(() => ({
   backups: new Map<string, string>(),
   aside: [] as string[],
+  /** The saves asked for, those that failed too. */
   saved: [] as [string, string][],
+  /** How many saves fail before one works. */
+  failing: 0,
 }));
 
 vi.mock("../src/lib/bridge.ts", () => ({
@@ -15,11 +18,14 @@ vi.mock("../src/lib/bridge.ts", () => ({
   },
   saveText: (name: string, text: string) => {
     disk.saved.push([name, text]);
-    return Promise.resolve();
+    if (disk.failing-- <= 0) return Promise.resolve();
+    // As the Rust side says it: a string, not an Error.
+    return Promise.reject("There is not enough space on the disk. (os error 112)");
   },
 }));
 
-const { dayName, readChecked, versioned, withRetries } = await import("../src/lib/recover.ts");
+const { dayName, readChecked, saver, versioned, withRetries } =
+  await import("../src/lib/recover.ts");
 
 const options = { valid: versioned(1), what: "settings", otherwise: "so the defaults are back" };
 
@@ -27,6 +33,7 @@ beforeEach(() => {
   disk.backups.clear();
   disk.aside = [];
   disk.saved = [];
+  disk.failing = 0;
 });
 
 describe("reading a saved file that might be damaged", () => {
@@ -86,5 +93,49 @@ describe("trying a read again", () => {
     await expect(withRetries(() => Promise.reject(new Error("gone")), [0, 0])).rejects.toThrow(
       "gone",
     );
+  });
+});
+
+describe("saving a file after every change", () => {
+  const failed = vi.fn();
+  const texts = () => disk.saved.map(([, text]) => text);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    failed.mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("tries once more when one fails, and says nothing when that works", async () => {
+    const save = saver("settings.json", failed);
+    disk.failing = 1;
+    save("a");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(texts()).toEqual(["a"]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(texts()).toEqual(["a", "a"]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("says once that a slider's many saves failed, after trying the last one again", async () => {
+    const save = saver("settings.json", failed);
+    disk.failing = Infinity;
+    for (const text of ["a", "b", "c"]) {
+      save(text);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(texts()).toEqual(["a", "b", "c", "c"]);
+    expect(failed).toHaveBeenCalledExactlyOnceWith("There is not enough space on the disk");
+  });
+
+  it("never puts an older text back over a newer one", async () => {
+    const save = saver("settings.json", failed);
+    disk.failing = 1;
+    save("a");
+    await vi.advanceTimersByTimeAsync(4000);
+    save("b");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(texts()).toEqual(["a", "b"]);
+    expect(failed).not.toHaveBeenCalled();
   });
 });

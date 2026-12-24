@@ -19,10 +19,7 @@ import {
 } from "@fogroll/streak/history";
 import { loadText, saveText, streakCopies } from "./bridge.ts";
 import type { Helper } from "./helper.svelte.ts";
-import { readChecked, versioned, withRetries } from "./recover.ts";
-
-/** How long after a failed save it's tried once more (ms). */
-const RETRY = 5000;
+import { readChecked, saver, versioned, whyNot, withRetries } from "./recover.ts";
 
 /** Nothing is saved until the helper has `loaded`: it would go over the real files. */
 type Uses = Pick<Helper, "announcement" | "loaded" | "tell">;
@@ -94,7 +91,7 @@ export class StreakFile {
       this.#due = true;
       queueMicrotask(() => {
         this.#due = false;
-        this.#save(this.streak, true);
+        if (this.#helper.loaded) this.#save(serializeState(this.streak));
       });
     }
     return true;
@@ -102,29 +99,17 @@ export class StreakFile {
 
   #due = false;
 
+  #save = saver("streak.json", (why) => {
+    this.#helper.announcement = `Couldn't save the streak (${why}). It's still here, and the next result saves it again.`;
+  });
+
   /** Saves the matches the streak's log let go of; each save holds all of them, so none is retried. */
   #keepOlder(entries: readonly Entry[]) {
     if (entries.length === 0 || !this.#helper.loaded) return;
     this.#history = withHistory(this.#history, entries);
     if (!this.#historyRead) return;
     saveText("history.json", serializeHistory(this.#history)).catch((error: unknown) => {
-      this.#helper.announcement = `Couldn't save your older matches (${String(error)}). The next result saves them again.`;
-    });
-  }
-
-  /** Saves the streak; a failed save is said, and tried once more a few seconds later. */
-  #save(state: StreakState, retry: boolean) {
-    if (!this.#helper.loaded) return;
-    saveText("streak.json", serializeState(state)).catch((error: unknown) => {
-      // A newer streak has its own save coming.
-      if (this.streak !== state) return;
-      if (retry) {
-        setTimeout(() => {
-          if (this.streak === state) this.#save(state, false);
-        }, RETRY);
-        return;
-      }
-      this.#helper.announcement = `Couldn't save the streak (${String(error)}). It's still here, and the next result saves it again.`;
+      this.#helper.announcement = `Couldn't save your older matches (${whyNot(error)}). The next result saves them again.`;
     });
   }
 }

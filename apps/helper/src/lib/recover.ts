@@ -1,5 +1,6 @@
 /**
- * Reading a saved file that might be damaged (a crash or power cut mid-save, or a bad edit).
+ * Reading a saved file that might be damaged (a crash or power cut mid-save, or a bad edit), and
+ * saving one that Windows might not let us write (a full disk, a program holding it).
  *
  * A damaged file is never saved over: saving keeps the file on disk as the backup, so the first
  * save after a bad read would replace the good backup with the damaged file. Instead it's renamed
@@ -84,6 +85,35 @@ export async function withRetries<T>(read: () => Promise<T>, waits = [200, 500, 
     }
   }
   return read();
+}
+
+/** Why a file couldn't be saved, in Windows' own words without their number, for a message. */
+export function whyNot(error: unknown): string {
+  return String(error).replace(/\.? \(os error \d+\)$/, "");
+}
+
+/** How long after a failed save it's tried once more (ms). */
+const RETRY = 5000;
+
+/**
+ * Makes what saves `name` after every change. A save that fails is tried once more a few seconds
+ * later, and only when that fails too does `failed` say why. Once there's a newer change, an older
+ * one's failure doesn't matter: the newer one holds all of it, and has a save of its own.
+ */
+export function saver(name: HelperFile, failed: (why: string) => void): (text: string) => void {
+  let newest = 0;
+  return (text) => {
+    const id = ++newest;
+    const save = (retry: boolean): Promise<void> =>
+      saveText(name, text).catch((error: unknown) => {
+        if (id !== newest) return;
+        if (!retry) return failed(whyNot(error));
+        setTimeout(() => {
+          if (id === newest) void save(false);
+        }, RETRY);
+      });
+    void save(true);
+  };
 }
 
 /** Text that parses as JSON with a version this helper knows. */
