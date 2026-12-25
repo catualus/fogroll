@@ -421,6 +421,7 @@
     spun = true;
     flight += 1;
     if (loadout.role === "killer" && sound.enabled) {
+    sound.wake();
       sound.heartbeat();
       heartbeatTimer = setInterval(() => sound.heartbeat(), 430);
     }
