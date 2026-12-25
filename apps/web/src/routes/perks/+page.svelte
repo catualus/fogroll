@@ -17,8 +17,8 @@
     type PerkEntry,
     type PerkShow,
   } from "#lib/perks.ts";
-  import { session } from "#lib/session.ts";
   import { asTyped } from "#lib/search.ts";
+  import { session } from "#lib/session.ts";
 
   const { settings } = session;
   let data = $state.raw<SiteData | null>(null);
@@ -61,6 +61,13 @@
     data ? perkPoolFor(data.index, { ...settings.rollSettings, role }, role).length : 0,
   );
   const filtered = $derived(query.trim() !== "" || show !== "all" || category !== "");
+  /** Where the linked perk stands in the list. */
+  const targetAt = $derived(target ? shown.findIndex((e) => e.perk.id === target) : -1);
+  /**
+   * So many cards before and after it are drawn before the page scrolls there. One that's drawn
+   * later takes another height than was kept for it, and Safari doesn't make up for that.
+   */
+  const NEARBY = 20;
 
   const tabs = $derived([
     {
@@ -134,8 +141,10 @@
     target = perk.id;
     await tick();
     const element = document.getElementById(perkAnchor(perk.id));
-    element?.scrollIntoView({ block: "center" });
-    element?.querySelector<HTMLElement>("[data-ban]")?.focus({ preventScroll: true });
+    if (!element) return;
+    // A card taller than the window (large text, a zoomed page) starts at its name.
+    element.scrollIntoView({ block: element.offsetHeight < innerHeight ? "center" : "start" });
+    focusOn(element.querySelector<HTMLElement>("[data-ban]"), { preventScroll: true });
   }
 
   async function toggleBan(entry: PerkEntry) {
@@ -207,6 +216,7 @@
       <span class="sr-only">Find a perk</span>
       <input
         type="search"
+        {...asTyped}
         bind:value={query}
         placeholder="Find by name, owner or effect"
         class="w-full rounded-md border border-rule bg-raised px-3 py-2 text-ink placeholder:text-quiet focus:border-quiet"
@@ -218,7 +228,6 @@
     <div class="mt-8">
       <ShrinePanel {shrine} {data} onPick={(id) => void showPerk(id)} />
     </div>
-        {...asTyped}
   {/if}
 
   <div class="mt-6">
@@ -323,21 +332,24 @@
         <p class="sr-only" role="status">
           {filtered ? `${shown.length} perk${shown.length === 1 ? "" : "s"} shown.` : ""}
         </p>
-        <ul class="mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2">
-          {#each shown as entry (entry.perk.id)}
+        <!-- The list is the container, not each card: Firefox counts a card far off screen as empty
+             when it is one itself (Mozilla bug 1979805). -->
+        <ul class="@container mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+          {#each shown as entry, i (entry.perk.id)}
             {const banned = $derived(settings.banned.has(entry.perk.id))}
             {const icon = $derived(iconUrl(data?.icons.perks[entry.perk.id]))}
             <li
               id={perkAnchor(entry.perk.id)}
               class={[
-                "perk-card @container scroll-mt-24 rounded-lg border bg-raised p-4 transition-[border-color,opacity] duration-150",
+                "perk-card scroll-mt-24 rounded-lg border bg-raised p-4 transition-[border-color,opacity] duration-150",
                 banned ? "border-stain/60" : "border-rule",
                 target === entry.perk.id && "linked",
+                targetAt >= 0 && Math.abs(i - targetAt) <= NEARBY && "near",
               ]}
             >
               <!-- With less room than a phone has (large text, a zoomed page), the name goes under
                    the picture and the button, on a row of its own. -->
-              <div class="flex items-start gap-3 @max-[17rem]:flex-wrap @max-[17rem]:gap-x-2">
+              <div class="flex items-start gap-3 @max-[19rem]:flex-wrap @max-[19rem]:gap-x-2">
                 <span
                   class={[
                     "relative grid size-16 shrink-0 place-items-center transition-[filter,opacity] duration-150",
@@ -358,7 +370,7 @@
                     />
                   {/if}
                 </span>
-                <div class="min-w-0 flex-1 @max-[17rem]:order-last @max-[17rem]:basis-full">
+                <div class="min-w-0 flex-1 @max-[19rem]:order-last @max-[19rem]:basis-full">
                   <h3
                     class="font-display text-2xl leading-tight font-semibold text-ink"
                     translate="no"
@@ -388,7 +400,7 @@
                   data-ban
                   disabled={!settings.ready}
                   class={[
-                    "shrink-0 rounded-md border px-3 py-1 font-display text-base disabled:opacity-50 @max-[17rem]:ml-auto",
+                    "shrink-0 rounded-md border px-3 py-1 font-display text-base disabled:opacity-50 @max-[19rem]:ml-auto",
                     pressable,
                     banned
                       ? "border-stain/70 bg-stain/15 text-ink hover:bg-stain/30"
@@ -431,8 +443,11 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 14rem;
   }
+  .near {
+    content-visibility: visible;
+  }
   /* In a card that narrow a long word breaks, rather than run out of it. */
-  @container (width < 17rem) {
+  @container (width < 19rem) {
     .perk-card h3,
     .perk-text {
       hyphens: auto;
