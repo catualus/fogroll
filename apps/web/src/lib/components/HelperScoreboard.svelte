@@ -41,7 +41,7 @@
 -->
 <div class="@container">
   <div
-    class="drawn relative h-[32rem] @xl:h-[22rem]"
+    class="drawn relative h-(--tall) [--tall:32rem] @xl:[--tall:22rem]"
     role="img"
     aria-label="A drawn end scoreboard. Of its four survivors two were sacrificed, one was killed and one escaped, and the killer's row is yours. The card in the corner says: {view
       .notice?.text}."
@@ -120,7 +120,9 @@
       </ul>
     </div>
 
-    <div class="absolute top-7 right-7 [zoom:0.75] @xs:[zoom:0.85] @2xl:[zoom:1]">
+    <div
+      class="absolute top-5 right-5 origin-top-right scale-75 @xs:top-6 @xs:right-6 @xs:scale-85 @2xl:top-7 @2xl:right-7 @2xl:scale-none"
+    >
       <OverlayCard {view} animate={false} />
     </div>
   </div>

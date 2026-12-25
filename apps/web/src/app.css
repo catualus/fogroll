@@ -44,14 +44,20 @@
 
 /*
  * A picture made of page elements, laid out for a phone's width or more. Where a zoomed page or
- * large text leaves less, it shrinks whole, as a photo would. Goes inside an @container.
+ * large text leaves less, it shrinks whole, as a photo would. Goes inside an @container, and has
+ * its height in --tall. Not by `zoom`: Safari (26.0 for one) leaves what's sized in rem as it is.
  */
 .drawn {
   @container (width < 17rem) {
-    zoom: 0.7;
+    --fit: 0.7;
+    width: calc(100% / var(--fit));
+    /* It still takes its full height below: this gives back what it no longer fills. */
+    margin-bottom: calc(var(--tall) * (var(--fit) - 1));
+    transform-origin: 0 0;
+    scale: var(--fit);
   }
   @container (width < 13rem) {
-    zoom: 0.47;
+    --fit: 0.47;
   }
 }
 

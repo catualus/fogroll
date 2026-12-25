@@ -44,7 +44,10 @@
   roller lights each side: a campfire for survivors, the red stain for killers.
 -->
 <div class="@container lg:col-start-2 lg:row-span-2 lg:row-start-1">
-  <div class="drawn relative h-64 sm:h-96 lg:h-full" aria-hidden="true">
+  <div
+    class="drawn relative h-(--tall) [--tall:16rem] sm:[--tall:24rem] lg:h-full"
+    aria-hidden="true"
+  >
     <div class="screen absolute inset-0 overflow-hidden lg:-left-16">
       <FogScene
         class="size-full"
@@ -64,7 +67,9 @@
         still={!motion.on}
       />
     </div>
-    <div class="absolute top-7 right-7 [zoom:0.75] @xs:[zoom:0.85] @sm:[zoom:1]">
+    <div
+      class="absolute top-5 right-5 origin-top-right scale-75 @xs:top-6 @xs:right-6 @xs:scale-85 @sm:top-7 @sm:right-7 @sm:scale-none"
+    >
       <OverlayCard {view} animate={motion.on} />
     </div>
   </div>
