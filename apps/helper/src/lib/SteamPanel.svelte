@@ -112,7 +112,9 @@
         <summary class="cursor-pointer font-display text-lg">
           Adepts still to earn: {toEarn.length}
         </summary>
-        <p class="mt-1.5 pb-1 text-quiet" translate="no">{toEarn.join(", ")}</p>
+        <p class="mt-1.5 pb-1 text-quiet" lang={helper.language.shown} translate="no">
+          {toEarn.join(", ")}
+        </p>
       </details>
     {/if}
 

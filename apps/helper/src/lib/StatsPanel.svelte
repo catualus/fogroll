@@ -160,7 +160,11 @@
                           class="size-full object-cover object-top"
                         />{/if}
                     </span>
-                    <span class="font-display text-lg leading-tight font-medium" translate="no">
+                    <span
+                      class="font-display text-lg leading-tight font-medium"
+                      lang={helper.language.shown}
+                      translate="no"
+                    >
                       {name(c.id)}
                     </span>
                   </span>

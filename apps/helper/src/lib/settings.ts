@@ -4,6 +4,7 @@
  */
 import { DEFAULT_PREFS, parsePrefs, serializePrefs, type RollPrefs } from "@fogroll/engine";
 import { isSecret } from "@fogroll/remote";
+import { isLanguage, type LanguageCode } from "@fogroll/schema/languages";
 import type { Corner } from "./bridge.ts";
 import { parseAchievements, type SteamAchievements } from "./steam-profile.ts";
 
@@ -41,6 +42,9 @@ export interface SteamSaved {
   skipAdepts: boolean;
 }
 
+/** What the game's names are in (language.svelte.ts). "game": the one it's played in. */
+export type LanguageChoice = "game" | LanguageCode;
+
 export interface Settings {
   overlay: OverlaySettings;
   phone: PhoneSettings;
@@ -51,6 +55,7 @@ export interface Settings {
   /** Null until a profile is read. */
   steam: SteamSaved | null;
   watch: WatchSettings;
+  language: LanguageChoice;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -60,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   welcomed: false,
   steam: null,
   watch: { on: false, keep: false },
+  language: "game",
 };
 
 /** The file. Whatever was added after the first version is missing from older files. */
@@ -72,6 +78,8 @@ interface SettingsV1 {
   welcomed?: boolean;
   steam?: SteamSaved;
   watch?: WatchSettings;
+  /** Missing while the names follow the game's. */
+  language?: LanguageCode;
 }
 
 export function parseSettings(text: string | null): Settings {
@@ -86,11 +94,12 @@ export function parseSettings(text: string | null): Settings {
     welcomed: saved.welcomed === true,
     steam: steamFrom(saved.steam),
     watch: { on: saved.watch?.on === true, keep: saved.watch?.keep === true },
+    language: isLanguage(saved.language) ? saved.language : "game",
   };
 }
 
 export function serializeSettings(settings: Settings): string {
-  const { overlay, phone, prefs, welcomed, steam, watch } = settings;
+  const { overlay, phone, prefs, welcomed, steam, watch, language } = settings;
   return JSON.stringify({
     version: 1,
     overlay,
@@ -99,6 +108,7 @@ export function serializeSettings(settings: Settings): string {
     ...(welcomed ? { welcomed } : {}),
     ...(steam ? { steam } : {}),
     ...(watch.on || watch.keep ? { watch } : {}),
+    ...(language === "game" ? {} : { language }),
   } satisfies SettingsV1);
 }
 

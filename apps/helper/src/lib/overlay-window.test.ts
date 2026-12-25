@@ -20,7 +20,13 @@ vi.mock("./bridge.ts", () => ({
 
 const { OverlayWindow } = await import("./overlay-window.svelte.ts");
 
-const AWAY: GameStatus = { running: false, store: null, fullscreenMode: null, inFront: false };
+const AWAY: GameStatus = {
+  running: false,
+  store: null,
+  fullscreenMode: null,
+  language: null,
+  inFront: false,
+};
 
 function made(game: Partial<GameStatus> = {}, settings: Partial<OverlaySettings> = {}) {
   const saveSettings = vi.fn();

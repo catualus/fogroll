@@ -135,6 +135,7 @@
             <ol class="mt-2 overflow-hidden rounded-xl border border-rule bg-raised/60">
               {#each group.items as match (match.at)}
                 {@const src = portrait(match.loadout)}
+                {@const name = helper.characterName(match.loadout)}
                 {@const detail = match.result === "void" ? "" : detailLabel(match)}
                 <li
                   class="relative flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule/60 py-2 pr-2 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
@@ -168,10 +169,11 @@
                   </span>
                   <span class="min-w-0 grow basis-30">
                     <span
-                      class="block font-display text-lg leading-snug font-medium"
+                      class="block font-display text-lg leading-snug font-medium wrap-break-word"
+                      lang={name ? helper.language.shown : undefined}
                       translate="no"
                     >
-                      {helper.characterName(match.loadout) || "No loadout"}
+                      {name || "No loadout"}
                     </span>
                     {#if detail}
                       <span class="block text-sm text-quiet">{detail}</span>
@@ -195,7 +197,7 @@
                         }}
                       >
                         Fix<span class="sr-only">
-                          {` ${RESULT_WORD[match.result]}, ${helper.characterName(match.loadout) || "no loadout"}, ${time.format(match.at)}`}
+                          {` ${RESULT_WORD[match.result]}, ${name || "no loadout"}, ${time.format(match.at)}`}
                         </span>
                       </button>
                     {/if}

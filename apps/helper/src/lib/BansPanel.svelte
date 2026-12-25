@@ -6,16 +6,21 @@
 
   const roller = $derived(helper.roller);
 
-  /** Banned and skipped ids by name, banned first; ids no longer in the game keep their id. */
-  const entries = $derived.by(() => {
+  /** Ids no longer in the game keep their id. */
+  function nameOf(id: string): string {
     const snapshot = helper.data?.index.snapshot;
-    const nameOf = (id: string) =>
+    return (
       snapshot?.characters[id]?.name ??
       snapshot?.perks[id]?.name ??
       snapshot?.items[id]?.name ??
       snapshot?.addons[id]?.name ??
       snapshot?.offerings[id]?.name ??
-      id;
+      id
+    );
+  }
+
+  /** Banned and skipped ids by name, banned first. */
+  const entries = $derived.by(() => {
     const list = (ids: Iterable<string>, how: "Banned" | "Skipped") =>
       [...ids]
         .map((id) => ({ id, name: nameOf(id), how }))
@@ -32,7 +37,9 @@
   {#if roller.lastDrop}
     <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule/70 pb-3">
       <p class="text-quiet" role="status">
-        <span class="text-ink" translate="no">{roller.lastDrop.name}</span>
+        <span class="text-ink" lang={helper.language.shown} translate="no">
+          {nameOf(roller.lastDrop.id)}
+        </span>
         {roller.lastDrop.how === "ban"
           ? "is banned and won’t be rolled again."
           : "is skipped until you close the helper."}
@@ -61,8 +68,8 @@
       <ul class="mt-2 divide-y divide-rule/70">
         {#each entries as entry (entry.id)}
           <li class="flex items-center justify-between gap-3 py-1">
-            <span class="min-w-0 truncate">
-              <span translate="no">{entry.name}</span>
+            <span class="min-w-0 leading-tight wrap-break-word">
+              <span lang={helper.language.shown} translate="no">{entry.name}</span>
               <span class="text-sm text-quiet">{entry.how}</span>
             </span>
             <button type="button" class={quietButton} onclick={() => roller.unban(entry.id)}>

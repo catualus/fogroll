@@ -29,7 +29,7 @@ import { stats } from "@fogroll/streak/stats";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { alike, board, FOUR, ICONS, part } from "../../../../packages/scoreboard/test/boards.ts";
 import type { EarlyPress, HotkeyAction, SeenScoreboard, WatchStatus } from "./bridge.ts";
-import { DATA } from "./test-data.ts";
+import { DATA, GERMAN, WITH_GERMAN } from "./test-data.ts";
 
 type Picture = ReturnType<typeof board>;
 
@@ -44,6 +44,11 @@ const rust = vi.hoisted(() => ({
   early: [] as unknown[],
   /** The saved game data; null when offline with none saved. */
   data: null as unknown,
+  /** None saved yet, as at the very first start: it comes from the site. */
+  first: false,
+  /** The language the game is played in. */
+  language: null as string | null,
+  game: (_: unknown) => {},
   hotkey: (_: string) => {},
   seen: (_: unknown) => {},
   watch: (_: unknown) => {},
@@ -51,7 +56,6 @@ const rust = vi.hoisted(() => ({
 
 vi.mock("./bridge.ts", () => {
   const nothing = async () => {};
-  const listen = async () => () => {};
   return {
     loadText: async (name: string) => {
       if (name === rust.locked) throw new Error("in use");
@@ -64,10 +68,19 @@ vi.mock("./bridge.ts", () => {
       if (name === rust.unsaved) throw new Error("no space left");
       rust.files[name] = text;
     },
-    gameStatus: async () => ({ running: false, store: null, fullscreenMode: null, inFront: false }),
+    gameStatus: async () => ({
+      running: false,
+      store: null,
+      fullscreenMode: null,
+      language: rust.language,
+      inFront: false,
+    }),
     pauseHotkeys: nothing,
     resumeHotkeys: async () => [],
-    onGame: listen,
+    onGame: async (handler: (status: unknown) => void) => {
+      rust.game = handler;
+      return () => {};
+    },
     onHotkey: async (handler: (action: string) => void) => {
       rust.hotkey = handler;
       return () => {};
@@ -91,7 +104,7 @@ vi.mock("./bridge.ts", () => {
 });
 vi.mock("./data.ts", async (original) => ({
   ...(await original<typeof import("./data.ts")>()),
-  loadCachedData: async () => rust.data,
+  loadCachedData: async () => (rust.first ? null : rust.data),
   loadGameData: async () => {
     if (!rust.data) throw new Error("offline");
     return rust.data;
@@ -141,6 +154,8 @@ beforeEach(() => {
   rust.unsaved = null;
   rust.early = [];
   rust.data = null;
+  rust.first = false;
+  rust.language = "en";
   vi.stubGlobal(
     "ImageData",
     class {
@@ -328,6 +343,75 @@ describe("settings that can't be saved", () => {
     await next.start();
     expect(next.prefs.noRepeats).toBe(true);
     expect(next.overlay.settings.enabled).toBe(false);
+  });
+});
+
+describe("names in the language of the game", () => {
+  /** The site, which answers with the German names once `ready`. */
+  function site(ready: Promise<void> = Promise.resolve()) {
+    vi.stubGlobal("fetch", async () => {
+      await ready;
+      return Response.json(GERMAN);
+    });
+  }
+  const GERMAN_NAME = /^Fräulein Dr\. k\d$/;
+
+  it("are what's rolled, said and sent to the overlay", async () => {
+    rust.data = WITH_GERMAN;
+    rust.language = "de";
+    site();
+    const helper = await started();
+    press("reroll");
+    const { character, perks } = helper.shown!;
+    expect(character.name).toMatch(GERMAN_NAME);
+    expect(perks[0]!.name).toMatch(/^K\. o\., Stufe /);
+    expect(helper.announcement).toContain(character.name);
+    expect(helper.view).toMatchObject({ lang: "de", character: { name: character.name } });
+  });
+
+  it("follow the game to another language, unless one is picked", async () => {
+    rust.data = WITH_GERMAN;
+    site();
+    const helper = await started();
+    press("reroll");
+    expect(helper.view).toMatchObject({ lang: "en", character: { name: /^Character k\d$/ } });
+    const { character } = helper.shown!;
+
+    const game = { running: true, store: "steam", fullscreenMode: 1, inFront: true };
+    rust.game({ ...game, language: "de" });
+    await vi.waitFor(() => expect(helper.view.lang).toBe("de"));
+    // The same loadout under another name, not a new one.
+    expect(helper.shown!.character).toMatchObject({ id: character.id, name: GERMAN_NAME });
+
+    helper.language.pick("en");
+    rust.game({ ...game, language: "de" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(helper.view.lang).toBe("en");
+    // Still picked at the next start.
+    rust.language = "de";
+    const next = new Helper();
+    await next.start();
+    expect(next.language.choice).toBe("en");
+    expect(next.view).toMatchObject({ lang: "en", character: { name: character.name } });
+  });
+
+  it("don't hold up the very first loadout for long", async () => {
+    rust.data = WITH_GERMAN;
+    rust.first = true;
+    rust.language = "de";
+    let arrive!: () => void;
+    site(new Promise((done) => (arrive = done)));
+    const helper = new Helper();
+    const starting = helper.start();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(helper.shown).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    await starting;
+    const inEnglish = helper.shown!.character;
+    expect(inEnglish.name).toMatch(/^Character /);
+    arrive();
+    await vi.waitFor(() => expect(helper.view.lang).toBe("de"));
+    expect(helper.shown!.character).toMatchObject({ id: inEnglish.id, name: /^Fräulein Dr\. / });
   });
 });
 
@@ -603,7 +687,8 @@ describe("a paired phone", () => {
         close() {}
       },
     );
-    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(".json")) return Response.json(GERMAN);
       sent.push(String(init.body));
       return new Response(null, { status: 202 });
     });
@@ -642,6 +727,19 @@ describe("a paired phone", () => {
     helper.phone.close();
   });
 
+  it("is told of a new loadout without its perks, whatever language the names are in", async () => {
+    rust.data = WITH_GERMAN;
+    rust.language = "de";
+    const { helper, ask } = await paired();
+    const { view, reply } = await ask("a", "reroll");
+    const { name } = helper.shown!.character;
+    expect(view).toMatchObject({ lang: "de", character: { name } });
+    // The full stops and commas in these names don't end it early.
+    expect(name).toBe(GERMAN.names.characters[helper.shown!.character.id]);
+    expect(reply!.text).toBe(`New loadout: ${name}.`);
+    helper.phone.close();
+  });
+
   it("is sent what it shows, not the overlay's notice or look", async () => {
     const { helper, ask } = await paired();
     press("win");
@@ -654,6 +752,7 @@ describe("a paired phone", () => {
       "current",
       "hooks",
       "ironman",
+      "lang",
       "last",
       "lives",
       "mode",

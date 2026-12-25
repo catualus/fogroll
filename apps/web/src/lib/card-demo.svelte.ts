@@ -54,6 +54,7 @@ export function cardView(
     ironman: null,
     character: build?.character ?? null,
     perks: build?.perks ?? [],
+    lang: "en",
     challenge: null,
     recent: recentMatches(streak, 6).map((match) => match.result),
     last: null,

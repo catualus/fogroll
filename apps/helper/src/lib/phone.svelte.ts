@@ -25,6 +25,7 @@ import { stats, winRate, type CharacterStats } from "@fogroll/streak/stats";
 import { iconUrl, SITE } from "./data.ts";
 import type { Helper } from "./helper.svelte.ts";
 import { detailLabel } from "./labels.ts";
+import { withoutPerks } from "./loadout.ts";
 
 /** Three decimals are plenty for a percentage or an average, and keep the message small. */
 const round = (value: number | null) => (value === null ? null : Math.round(value * 1000) / 1000);
@@ -124,7 +125,7 @@ export class Phone {
     helper.act(action.action);
     const said =
       helper.announced !== before
-        ? helper.announcement
+        ? withoutPerks(helper.announcement, helper.shown)
         : action.action === "overlay"
           ? `Overlay ${helper.overlay.settings.enabled ? "on" : "off"}.`
           : "Done.";

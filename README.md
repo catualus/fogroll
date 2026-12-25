@@ -61,6 +61,8 @@ one while the game is running.
 - **On stream.** OBS browser sources for the whole card, or for the streak, loadout and results
   on their own, styled with your own CSS.
 - **Stats.** Win rate, best streak, and results by side and by character.
+- **Names as your game has them**, on the card and your phone too. They follow the language the game
+  is set to, or the one you pick at the bottom of the window.
 
 | Default hotkey  | Does                                                  |
 | --------------- | ----------------------------------------------------- |
@@ -82,14 +84,14 @@ Every hotkey can be changed or turned off on the Hotkeys page.
 
 The helper never reads the game's memory, injects into it, sends it input or changes its files.
 It looks at the list of running programs and open windows, the way Task Manager and Alt+Tab do,
-to know when Dead by Daylight is running and in front. It reads the game's settings file to warn
-when the game is in exclusive fullscreen, where no overlay can show. Play in borderless windowed
-mode to see the card. Scoreboard pictures are taken through Windows Graphics Capture, the way OBS
-does, and never leave your PC. Only the end scoreboard is ever read from them, never anything that
-could help during a match. Watching for the scoreboard reads a small part of each frame, about
-once a second at low priority, and saves nothing unless you ask it to keep pictures, which it
-saves with every player's name blacked out. Should Behaviour ever object, the site can pause all
-of it in every helper.
+to know when Dead by Daylight is running and in front. It reads two things from the game's settings
+file: the language, for the names it shows, and the window mode, to warn about exclusive
+fullscreen, where no overlay can show. Play in borderless windowed mode to see the card.
+Scoreboard pictures are taken through Windows Graphics Capture, the way OBS does, and never leave
+your PC. Only the end scoreboard is ever read from them, never anything that could help during a
+match. Watching for the scoreboard reads a small part of each frame, about once a second at low
+priority, and saves nothing unless you ask it to keep pictures, which it saves with every player's
+name blacked out. Should Behaviour ever object, the site can pause all of it in every helper.
 
 ## Sync and phone control
 

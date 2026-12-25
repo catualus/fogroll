@@ -6,6 +6,7 @@
   import { Helper } from "./lib/helper.svelte.ts";
   import BackgroundPanel from "./lib/BackgroundPanel.svelte";
   import HotkeysPanel from "./lib/HotkeysPanel.svelte";
+  import LanguageField from "./lib/LanguageField.svelte";
   import { Motion } from "./lib/motion.svelte.ts";
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
   import OverlayPage from "./lib/pages/OverlayPage.svelte";
@@ -251,8 +252,9 @@
                 ? ", from the saved copy (the site couldn't be reached)"
                 : ""}.
             </p>
+            <LanguageField {helper} />
           {/if}
-          <p class="mt-1">
+          <p class="mt-2">
             Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour
             Interactive. Dead by Daylight and all related names and art are trademarks or copyrights
             of Behaviour Interactive Inc. The helper never changes the game, injects into it or

@@ -34,7 +34,8 @@ export class Steam {
    */
   async read(profile: string): Promise<string | null> {
     const { data } = this.#helper;
-    const characters = data ? Object.values(data.index.snapshot.characters) : null;
+    // In English, as Steam is asked for its page in English.
+    const characters = data ? Object.values(data.english.characters) : null;
     if (!characters) return "The game data isn't loaded yet. Try again in a moment.";
     this.busy = true;
     try {

@@ -26,11 +26,12 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 /// The files the web side may read and write, all in the app's data folder.
-const FILES: [&str; 6] = [
+const FILES: [&str; 7] = [
     "streak.json",
     "history.json",
     "settings.json",
     "data-cache.json",
+    "words-cache.json",
     "sync.json",
     "fates.json",
 ];
@@ -117,8 +118,8 @@ fn set_aside(app: AppHandle, name: String) -> Result<(), String> {
 fn save_text(app: AppHandle, name: String, text: String) -> Result<(), String> {
     let path = data_file(&app, &name)?;
     write_atomic(&path, &text, || {
-        // The game data is only a cache, downloaded again if lost.
-        if name != "data-cache.json" && path.exists() {
+        // The game data and its names are only a cache, downloaded again if lost.
+        if !name.ends_with("-cache.json") && path.exists() {
             let _ = std::fs::copy(&path, backup_of(&path));
         }
         if name == "streak.json" {

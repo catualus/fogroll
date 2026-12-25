@@ -62,9 +62,9 @@
             <span class="text-xs" aria-hidden="true">{short(match)}</span>
           {/if}
           <span class="sr-only">
-            {RESULT_WORD[match.result]}{detail ? `, ${detail}` : ""} as {helper.characterName(
-              match.loadout,
-            )} at {time.format(match.at)}
+            {RESULT_WORD[match.result]}{detail ? `, ${detail}` : ""} as
+            <span lang={helper.language.shown}>{helper.characterName(match.loadout)}</span>
+            at {time.format(match.at)}
           </span>
         </li>
       {/each}

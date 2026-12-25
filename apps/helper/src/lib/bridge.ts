@@ -4,7 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type HelperFile =
-  "streak.json" | "history.json" | "settings.json" | "data-cache.json" | "sync.json" | "fates.json";
+  | "streak.json"
+  | "history.json"
+  | "settings.json"
+  | "data-cache.json"
+  | "words-cache.json"
+  | "sync.json"
+  | "fates.json";
 
 export type HotkeyAction =
   | "win"
@@ -38,6 +44,8 @@ export interface GameStatus {
   store: "steam" | "epic" | "microsoft" | null;
   /** 0 exclusive fullscreen, 1 borderless, 2 windowed; null if the settings file wasn't found. */
   fullscreenMode: number | null;
+  /** The language the game is played in, as its settings file writes it: "en", "pt-BR". */
+  language: string | null;
   /** Whether the game's window is the one in front. */
   inFront: boolean;
 }

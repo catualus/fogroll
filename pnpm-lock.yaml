@@ -219,6 +219,9 @@ importers:
       '@fogroll/streak':
         specifier: workspace:*
         version: link:../streak
+      '@fogroll/theme':
+        specifier: workspace:*
+        version: link:../theme
     devDependencies:
       svelte:
         specifier: 5.61.1

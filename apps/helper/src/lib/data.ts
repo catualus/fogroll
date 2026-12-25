@@ -5,8 +5,8 @@
  * The site publishes /helper/latest.json (not cached) naming the current snapshot file, whose
  * name is its content hash; only a new name means new data.
  */
-import { createIndex, type EngineIndex } from "@fogroll/engine";
-import type { Shrine, Snapshot } from "@fogroll/schema";
+import { createIndex, translate, type EngineIndex } from "@fogroll/engine";
+import type { Shrine, Snapshot, Translation } from "@fogroll/schema";
 import { loadText, saveText } from "./bridge.ts";
 
 /** During development the helper reads a local preview of the site (pnpm --filter web preview). */
@@ -19,6 +19,8 @@ export interface DataMeta {
   snapshotFile: string;
   gameVersion: string;
   generatedAt: string;
+  /** The files with the names in other languages (language.svelte.ts); missing from older sites. */
+  languages?: { code: string; file: string }[];
   /** This week's Shrine of Secrets, as of the site's last build; missing from older sites. */
   shrine?: Shrine | null;
   /** Switches the maintainer flips for every helper (apps/web/helper-flags.json). */
@@ -36,6 +38,19 @@ function isFlags(value: unknown): value is HelperFlags {
   return typeof v?.capture === "boolean" && (v.note === null || typeof v.note === "string");
 }
 
+/** Like the snapshot's, the files' names are checked: nothing else is asked of the site. */
+function isLanguages(value: unknown): value is NonNullable<DataMeta["languages"]> {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (v) =>
+        typeof v?.code === "string" &&
+        typeof v.file === "string" &&
+        /^data\/words\.[\w-]+\.[0-9a-f]+\.json$/.test(v.file),
+    )
+  );
+}
+
 /** A light shape check: the site validated it when it was built. */
 function isShrine(value: unknown): value is Shrine {
   const v = value as Partial<Shrine> | null;
@@ -49,6 +64,9 @@ function isShrine(value: unknown): value is Shrine {
 
 export interface GameData {
   meta: DataMeta;
+  /** The data as it comes, in English. */
+  english: Snapshot;
+  /** What's rolled from and shown, with the names in the player's language. */
   index: EngineIndex;
   icons: Icons;
   /** live: fetched now. cache: the site couldn't be reached, so the saved copy. */
@@ -67,6 +85,7 @@ function isMeta(value: unknown): value is DataMeta {
     /^data\/snapshot\.[0-9a-f]+\.json$/.test(v.snapshotFile) &&
     typeof v.gameVersion === "string" &&
     typeof v.generatedAt === "string" &&
+    (v.languages === undefined || isLanguages(v.languages)) &&
     (v.shrine === undefined || v.shrine === null || isShrine(v.shrine)) &&
     (v.flags === undefined || isFlags(v.flags))
   );
@@ -87,9 +106,15 @@ function build(meta: DataMeta, text: string, source: GameData["source"]): GameDa
   return {
     meta,
     source,
+    english: snapshot,
     index: createIndex(snapshot),
     icons: Object.fromEntries(ICON_KINDS.map((kind) => [kind, icons?.[kind] ?? {}])) as Icons,
   };
+}
+
+/** The same data with the names in the language of `words`; as it comes without any. */
+export function named(data: GameData, words: Translation | null): GameData {
+  return words ? { ...data, index: createIndex(translate(data.english, words)) } : data;
 }
 
 /**

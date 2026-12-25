@@ -165,8 +165,9 @@
         <p>
           To know when Dead by Daylight is running and in front, it looks at the running programs
           and open windows, the way Task Manager and Alt+Tab do. It reads the game's settings file
-          for one thing: to warn you about exclusive fullscreen, where nothing can show above the
-          game. Play in borderless windowed to see the card.
+          for two things: to name characters and perks in the language you play in, and to warn you
+          about exclusive fullscreen, where nothing can show above the game. Play in borderless
+          windowed to see the card.
         </p>
         <p>
           Pictures of the scoreboard are taken through Windows, the way OBS does, and never leave

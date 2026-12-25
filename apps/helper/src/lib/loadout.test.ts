@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { characterName, loadoutWords, lookUp, nameIn } from "./loadout.ts";
-import { DATA } from "./test-data.ts";
+import { named } from "./data.ts";
+import { characterName, loadoutWords, lookUp, nameIn, withoutPerks } from "./loadout.ts";
+import { DATA, GERMAN } from "./test-data.ts";
 
 /** A killer with an empty perk slot, a perk the data doesn't have, one add-on and an offering. */
 const KILLER = "c=k0&p=kpk0_0..kg1.gone&a=power_k0_a1&o=killer_o1";
@@ -57,6 +58,22 @@ describe("how it's said", () => {
       "New loadout: Character k0, with no perks.",
     );
     expect(shown("c=k0&p=&x=fewer.0").challenge).not.toBeNull();
+  });
+
+  it("leaves out the perks for a phone, and nothing else that was said", () => {
+    const loadout = shown("c=k0&p=kg0.kg1&x=themed.tracking");
+    const said = `Win recorded. Streak 4. ${loadoutWords(loadout)}`;
+    const short = "Win recorded. Streak 4. New loadout: Character k0. Themed: Tracking.";
+    expect(withoutPerks(said, loadout)).toBe(short);
+    expect(withoutPerks("Win recorded. Streak 4.", loadout)).toBe("Win recorded. Streak 4.");
+    expect(withoutPerks("Nothing to undo.", null)).toBe("Nothing to undo.");
+
+    // Names with full stops and commas of their own.
+    const german = lookUp(named(DATA, GERMAN), "c=k0&p=kg0.kg1")!;
+    expect(loadoutWords(german)).toBe(
+      "New loadout: Fräulein Dr. k0, with K. o., Stufe kg0, K. o., Stufe kg1.",
+    );
+    expect(withoutPerks(loadoutWords(german), german)).toBe("New loadout: Fräulein Dr. k0.");
   });
 
   it("names what's in each slot, and says when there's nothing", () => {

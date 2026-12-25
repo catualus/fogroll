@@ -14,7 +14,8 @@
     "./StreakPiece.svelte": "./src/StreakPiece.svelte"
   },
   "dependencies": {
-    "@fogroll/streak": "workspace:*"
+    "@fogroll/streak": "workspace:*",
+    "@fogroll/theme": "workspace:*"
   },
   "peerDependencies": {
     "svelte": "^5.61.1"

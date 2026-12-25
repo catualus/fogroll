@@ -38,9 +38,10 @@ import {
   type HotkeyStatus,
   type OverlayView,
 } from "./bridge.ts";
-import { loadCachedData, loadGameData, type GameData } from "./data.ts";
+import { loadCachedData, loadGameData, named, type GameData } from "./data.ts";
 import { ironmanKillers, ironmanProgress } from "./ironman.ts";
 import { askFor } from "./labels.ts";
+import { Language } from "./language.svelte.ts";
 import { characterName, lookUp } from "./loadout.ts";
 import { OverlayWindow } from "./overlay-window.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
@@ -82,12 +83,18 @@ export class Helper {
    * no roster of its own to edit); the defaults roll from everything.
    */
   prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
-  data = $state.raw<GameData | null>(null);
+  /** What the game's names are in. */
+  readonly language = new Language(this);
+  /** The game data as it came, in English. */
+  #data = $state.raw<GameData | null>(null);
+  /** The game data, with the names in the player's language. */
+  readonly data: GameData | null = $derived(this.#data && named(this.#data, this.language.words));
   dataError = $state<string | null>(null);
   game = $state.raw<GameStatus>({
     running: false,
     store: null,
     fullscreenMode: null,
+    language: null,
     inFront: false,
   });
   hotkeys = $state.raw<HotkeyStatus[]>([]);
@@ -161,6 +168,7 @@ export class Helper {
       await onGame((status) => {
         heard = true;
         this.game = status;
+        this.language.follow();
       }),
     );
     // A file that can't be read at all (not damaged: the disk or a lock said no) is tried a few
@@ -192,6 +200,7 @@ export class Helper {
     this.prefs = settings.prefs;
     this.steam.saved = settings.steam;
     this.scoreboard.watch = settings.watch;
+    this.language.choice = settings.language;
     // Someone updating with results already entered knows their way around.
     this.welcomed = settings.welcomed || this.streak.log.length > 0;
     if (!this.#stopped) void this.sync.start();
@@ -312,7 +321,14 @@ export class Helper {
     this.dataError = null;
     await this.#useSavedData();
     try {
-      this.data = await loadGameData(this.data);
+      const data = await loadGameData(this.#data);
+      // The names first, so that they don't show in English for a moment; not for long, though: a
+      // loadout in English is better than none.
+      await Promise.race([
+        this.language.load(data.meta),
+        new Promise((done) => setTimeout(done, 3000)),
+      ]);
+      this.#data = data;
       this.roller.first();
     } catch (error) {
       // With a saved copy showing, being offline is fine; it's only said without one.
@@ -322,10 +338,10 @@ export class Helper {
 
   /** Uses the saved copy of the game data, when there's one and nothing loaded yet. */
   async #useSavedData() {
-    if (this.data) return;
-    const saved = await loadCachedData().catch(() => null);
-    if (!saved || this.data) return;
-    this.data = saved;
+    if (this.#data) return;
+    const [saved] = await Promise.all([loadCachedData().catch(() => null), this.language.open()]);
+    if (!saved || this.#data) return;
+    this.#data = saved;
     this.roller.first();
   }
 
@@ -384,6 +400,7 @@ export class Helper {
         welcomed: this.welcomed,
         steam: this.steam.saved,
         watch: this.scoreboard.watch,
+        language: this.language.choice,
       }),
     );
   }

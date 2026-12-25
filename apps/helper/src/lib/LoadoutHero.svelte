@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { decodeLoadout, type Slot } from "@fogroll/engine";
+  import { widestRow, widestWord } from "@fogroll/theme/names.ts";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import { iconUrl } from "./data.ts";
   import type { Helper } from "./helper.svelte.ts";
@@ -11,6 +12,10 @@
   const icons = $derived(helper.data?.icons);
   const killer = $derived(shown?.character.role === "killer");
   const portrait = $derived(shown ? iconUrl(icons?.characters[shown.character.id]) : null);
+  /** The language of the names. */
+  const lang = $derived(helper.language.shown);
+  const perkNames = $derived(shown?.perks.map(({ name }) => name) ?? []);
+  const extraNames = $derived(shown?.extras.map(({ name }) => name) ?? []);
   /** Adept's perks come with the character: there's nothing to re-roll them to. */
   const adept = $derived.by(() => {
     const code = helper.streak.loadout;
@@ -97,6 +102,7 @@
       items,
       pointed ? event.clientX : rect.left,
       pointed ? event.clientY : rect.bottom + 4,
+      thing ? lang : undefined,
     );
   }
 
@@ -139,7 +145,7 @@
   bind:this={stage}
   aria-labelledby={shown ? "loadout-name" : undefined}
   aria-label={shown ? undefined : "Loadout"}
-  class="@container relative isolate overflow-hidden rounded-xl border border-rule bg-raised/60"
+  class="@container/stage relative isolate overflow-hidden rounded-xl border border-rule bg-raised/60"
   onclick={openMenu}
   oncontextmenu={openMenu}
   onauxclick={middleClick}
@@ -199,15 +205,19 @@
           >
             {killer ? "Killer" : "Survivor"}
           </p>
-          <h2
-            id="loadout-name"
-            class="rise font-display text-[2.6rem] leading-[0.95] font-bold tracking-tight @2xl:text-5xl"
-            style:--delay="40ms"
-            translate="no"
-          >
-            {#snippet name()}{shown.character.name}{/snippet}
-            {@render part("character", "inline-block max-w-[calc(100%+0.5rem)] text-left", name)}
-          </h2>
+          <div class="@container">
+            <h2
+              id="loadout-name"
+              class="rise font-display fit-[2.6rem] leading-[0.95] font-bold tracking-tight wrap-break-word break-keep @2xl/stage:fit-5xl"
+              style:--delay="40ms"
+              style:--widest={widestWord(shown.character.name, { whole: true })}
+              {lang}
+              translate="no"
+            >
+              {#snippet name()}{shown.character.name}{/snippet}
+              {@render part("character", "inline-block max-w-[calc(100%+0.5rem)] text-left", name)}
+            </h2>
+          </div>
 
           {#if shown.challenge}
             <p class="rise mt-2 font-display text-base text-quiet" style:--delay="50ms">
@@ -216,7 +226,13 @@
             </p>
           {/if}
 
-          <ul class="mt-5 grid grid-cols-2 gap-x-2 gap-y-4 @sm:grid-cols-4" aria-label="Perks">
+          <!-- Two columns for a very small window, or very large text. -->
+          <ul
+            class="names @container mt-5 -mr-3 grid grid-cols-[repeat(2,minmax(min-content,1fr))] gap-x-1 gap-y-4 [--all:var(--two)] [--other:0.25rem] [--size:0.95rem] @sm/stage:grid-cols-[repeat(4,minmax(min-content,1fr))] @sm/stage:[--all:var(--four)] @sm/stage:[--other:0.75rem]"
+            style:--two={widestRow(perkNames, 2)}
+            style:--four={widestRow(perkNames, 4)}
+            aria-label="Perks"
+          >
             {#if shown.perks.length === 0}
               <li class="sr-only">No perks</li>
             {/if}
@@ -228,16 +244,20 @@
                     <img src={iconUrl(icons?.perks[perk.id])} alt="" class="relative size-16" />
                   {/if}
                 </span>
-                <!-- The whole name, however many lines: "Scourge Hook:" alone says too little. A word
-                     wider than the slot ("Troubleshooter") sticks out evenly on both sides. -->
+                <!-- The whole name, however many lines: "Scourge Hook:" alone says too little. -->
                 <span
-                  class="mt-1 block min-w-min font-display text-[0.95rem] leading-tight font-medium"
+                  class="name hyphens-from-18 mt-1 block max-w-full font-display leading-tight font-medium"
+                  {lang}
                   translate="no"
                 >
                   {perk.name}
                 </span>
               {/snippet}
-              <li class="turn-up min-w-0" style:--delay="{60 + i * 40}ms">
+              <li
+                class="turn-up"
+                style:--delay="{60 + i * 40}ms"
+                style:--widest={widestWord(perk.name)}
+              >
                 {@render part(
                   shown.perkSlots[i],
                   "flex w-[calc(100%+0.5rem)] flex-col items-center text-center",
@@ -247,19 +267,22 @@
             {/each}
             <!-- Slots a challenge left empty: a dim, bare frame. -->
             {#each { length: Math.max(0, 4 - shown.perks.length) }, i (i)}
-              <li class="flex min-w-0 flex-col items-center text-center" aria-hidden="true">
+              <li class="flex flex-col items-center text-center" aria-hidden="true">
                 <span class="relative grid size-16 place-items-center">
                   <span class="tile-frame size-[2.65rem] rotate-45 opacity-35" data-rarity="none"
                   ></span>
                 </span>
-                <span class="mt-1 font-display text-[0.95rem] leading-tight text-quiet">Empty</span>
+                <span class="name mt-1 font-display leading-tight text-quiet">Empty</span>
               </li>
             {/each}
           </ul>
 
           {#if shown.extras.length > 0}
+            <div class="mt-5 border-t border-rule/70"></div>
             <ul
-              class="mt-5 grid grid-cols-1 gap-x-4 gap-y-2.5 border-t border-rule/70 pt-4 @xs:grid-cols-2"
+              class="names @container mt-4 -mr-3 grid grid-cols-1 gap-x-4 gap-y-2.5 [--all:var(--one)] [--beside:3.125rem] [--other:3.125rem] @xs/stage:grid-cols-[repeat(2,minmax(min-content,1fr))] @xs/stage:[--all:var(--two)] @xs/stage:[--other:7.25rem]"
+              style:--one={widestRow(extraNames, 1)}
+              style:--two={widestRow(extraNames, 2)}
             >
               {#each shown.extras as extra, i (i)}
                 {#snippet inside()}
@@ -278,14 +301,15 @@
                   <span class="min-w-0 leading-tight">
                     <span class="block font-display text-sm text-quiet">{extra.label}</span>
                     <span
-                      class="block font-display text-base leading-tight font-medium wrap-break-word"
+                      class="name hyphens-from-18 block font-display leading-tight font-medium"
+                      lang={extra.id || extra.label === "Power" ? lang : undefined}
                       translate="no"
                     >
                       {extra.name}
                     </span>
                   </span>
                 {/snippet}
-                <li class="fog-clear min-w-0" style:--delay="200ms">
+                <li class="fog-clear" style:--delay="200ms" style:--widest={widestWord(extra.name)}>
                   {@render part(
                     extra.slot,
                     "flex w-[calc(100%+0.5rem)] items-center gap-2.5 text-left",

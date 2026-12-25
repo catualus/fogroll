@@ -17,6 +17,7 @@ type Uses = Pick<
   | "hatchMatters"
   | "hooksNeeded"
   | "ironman"
+  | "language"
   | "overlay"
   | "results"
   | "shown"
@@ -52,6 +53,7 @@ export function overlayView(helper: Uses): OverlayView {
       name: perk.name,
       icon: iconUrl(icons?.perks[perk.id]),
     })),
+    lang: helper.language.shown,
     challenge: shown?.challenge ?? null,
     recent: recentMatches(streak, 6).map((m) => m.result),
     last: results.last,

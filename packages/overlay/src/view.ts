@@ -15,6 +15,8 @@ export interface CardView {
   ironman: { beaten: number; total: number } | null;
   character: { name: string; role: "survivor" | "killer"; portrait: string | null } | null;
   perks: { name: string; icon: string | null }[];
+  /** The language those names are in. */
+  lang: string;
   /** The challenge the loadout was rolled under, e.g. "Themed: Tracking"; null without one. */
   challenge: string | null;
   /** The last few results, newest first. */

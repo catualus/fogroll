@@ -278,7 +278,8 @@ mod tests {
     }
 
     fn game(screen: Option<(i32, i32)>, fullscreen_mode: Option<u8>) -> GameStatus {
-        GameStatus { running: true, store: Some("steam"), fullscreen_mode, in_front: true, screen }
+        let (running, in_front, store, language) = (true, true, Some("steam"), None);
+        GameStatus { running, store, fullscreen_mode, language, in_front, screen }
     }
 
     fn at(corner: Corner, scale: f64) -> Placement {

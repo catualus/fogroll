@@ -117,9 +117,21 @@ export function nameIn(shown: ShownLoadout | null, slot: Slot): string {
   return extra?.id ? extra.name : `no ${slot.startsWith("addon-") ? "add-on" : slot}`;
 }
 
-/** A loadout just rolled, as it's announced. */
+/**
+ * A loadout just rolled, as it's announced: with its perks, for someone who pressed a hotkey with
+ * the window out of sight.
+ */
 export function loadoutWords(shown: ShownLoadout): string {
   const perks = shown.perks.length > 0 ? shown.perks.map((p) => p.name).join(", ") : "no perks";
+  return words(shown, `, with ${perks}`);
+}
+
+/** What was announced, without a new loadout's perks: a phone shows them, and has little room. */
+export function withoutPerks(said: string, shown: ShownLoadout | null): string {
+  return shown ? said.replace(loadoutWords(shown), () => words(shown, "")) : said;
+}
+
+function words(shown: ShownLoadout, perks: string): string {
   const challenge = shown.sayChallenge ? ` ${shown.challenge}.` : "";
-  return `New loadout: ${shown.character.name}, with ${perks}.${challenge}`;
+  return `New loadout: ${shown.character.name}${perks}.${challenge}`;
 }

@@ -23,6 +23,7 @@ function playing(side: Role | null, rules: Rules, hooks = 0) {
     hatchMatters: false,
     hooksNeeded: side === "killer" ? (rules.killer.minHooks ?? 0) : 0,
     ironman: null,
+    language: { shown: "de" },
     overlay: { settings: DEFAULT_SETTINGS.overlay, notice: null },
     results: { hooks, last: null },
     shown: lookUp(DATA, loadout),
@@ -44,6 +45,7 @@ describe("what the overlay draws", () => {
         { name: "Perk kg0", icon: null },
         { name: "Perk kg1", icon: null },
       ],
+      lang: "de",
       recent: ["win"],
       corner: "top-right",
     });
