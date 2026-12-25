@@ -43,6 +43,22 @@ export function extractWikiFiles(html: string): WikiFile[] {
   return [...files.values()];
 }
 
+/** A link to another article, with the section it goes to. Pages like "File:" aren't articles. */
+const ARTICLE_LINK = /href="\/wiki\/([^"?#:&\s<>]+)(?:#([^"\s]*))?"/g;
+
+/**
+ * The articles a list page was split into, by the links on it: its subpages
+ * ("Add-ons/Bear_Trap") and other articles' sections of its name ("Toolboxes#Add-ons"). Written as
+ * in the links, so ready for an address.
+ */
+export function partPages(html: string, page: string): string[] {
+  const parts = new Set<string>();
+  for (const [, path = "", section] of html.matchAll(ARTICLE_LINK)) {
+    if (path.startsWith(`${page}/`) || (section === page && path !== page)) parts.add(path);
+  }
+  return [...parts];
+}
+
 /** key → file. When two files share a key, the first one seen wins. */
 export function buildIndex(files: readonly WikiFile[]): Map<string, WikiFile> {
   const index = new Map<string, WikiFile>();
@@ -63,7 +79,7 @@ export const ICON_KINDS = [
 ] as const;
 export type IconKind = (typeof ICON_KINDS)[number];
 
-/** Kinds the site needs: a miss here fails the job. Misses in the other kinds only warn. */
+/** Kinds to complete before a release: the report says so, and lists what they lack first. */
 export const REQUIRED_KINDS: ReadonlySet<IconKind> = new Set(["perks", "characters"]);
 
 export interface IconRequest {

@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchBytes, fetchJson, fetchText, type FetchOptions } from "../src/fetch.ts";
+import {
+  fetchBytes,
+  fetchJson,
+  fetchText,
+  NotFoundError,
+  type FetchOptions,
+} from "../src/fetch.ts";
 
 function jsonResponse(status: number, body: unknown = {}, contentType = "application/json") {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": contentType } });
@@ -39,6 +45,17 @@ describe("fetchJson", () => {
     const fetchImpl = vi.fn(async () => jsonResponse(404));
     await expect(fetchJson("https://example.test/a", options(fetchImpl))).rejects.toThrow("404");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a page that isn't there from one it isn't let at", async () => {
+    const answer = (status: number) =>
+      fetchJson(
+        "https://example.test/a",
+        options(async () => jsonResponse(status)),
+      );
+    await expect(answer(404)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(answer(410)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(answer(403)).rejects.not.toBeInstanceOf(NotFoundError);
   });
 
   it("refuses an HTML page (such as a bot challenge) without retrying", async () => {

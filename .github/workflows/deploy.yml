@@ -114,17 +114,19 @@ jobs:
         run: pnpm shrine
 
       # With the wiki down, the images from earlier runs are used. A new chapter's few missing
-      # icons only warn (exit code 1): the site shows those without one. Anything worse fails.
+      # icons only warn (exit code 1): the site shows those without one. With many of a kind
+      # missing (3), the deploy stops and the site stays as it is.
       - name: Icons
         run: |
           code=0
           pnpm icons || code=$?
-          if [ "$code" = 1 ]; then
-            echo "::warning::Some perk icons or portraits are missing; the run's summary lists them."
-            cat generated/icons-report.md >>"$GITHUB_STEP_SUMMARY"
-            code=0
-          fi
-          exit "$code"
+          case "$code" in
+            1) echo "::warning::Some icons are missing, or there only from earlier runs; the run's summary says which." ;;
+            3) echo "::error::Too many icons are missing to publish; the run's summary says which. The wiki has likely moved them: see docs/maintaining.md, Icons." ;;
+            *) exit "$code" ;;
+          esac
+          cat generated/icons-report.md >>"$GITHUB_STEP_SUMMARY"
+          [ "$code" != 3 ]
 
       # Saved straight away, so a failure further on doesn't throw the downloads away. Keyed by
       # the list of images and their versions: a new entry only when that list changed.

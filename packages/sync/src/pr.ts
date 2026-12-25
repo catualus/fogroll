@@ -47,21 +47,19 @@ export function pullRequestTitle(
   return `Data ${next.gameVersion}: ${parts.join(", ")}`;
 }
 
-/** The "Missing" table from generated/icons-report.md, or null when nothing is missing. */
+/** What generated/icons-report.md has below its counts, and how many icons are missing. */
 export function missingIconsSection(iconsReport: string | null): { text: string; count: number } {
   if (iconsReport === null) {
-    return { text: "The icon job didn't run, so missing icons aren't known.", count: 0 };
+    return { text: "The icon job didn't finish, so missing icons aren't known.", count: 0 };
   }
-  const start = iconsReport.indexOf("## Missing");
+  const start = iconsReport.indexOf("\n## ");
   if (start === -1) return { text: "Every icon resolved.", count: 0 };
-  const section = iconsReport
-    .slice(start)
-    .replace(/^## Missing/, "")
-    .trim();
-  // Table rows, minus the header row and its "| --- |" separator.
-  const rows = section.split("\n").filter((line) => line.startsWith("|") && !/^\|\s*-/.test(line));
-  const count = rows.length - 1;
-  return { text: section, count: Math.max(count, 0) };
+  // One level down: these come under this PR's own "Icons" heading.
+  const text = iconsReport.slice(start).trim().replace(/^## /gm, "### ");
+  // A table row each for those with no file, a list item each for those that didn't download:
+  // the kind, then the id in backticks.
+  const count = text.match(/^(?:\| \w+ \||- \w+) `/gm)?.length ?? 0;
+  return { text, count };
 }
 
 export function pullRequestBody(report: string, icons: { text: string }): string {

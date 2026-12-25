@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildIconReport } from "../src/icons-cli.ts";
+import { buildIconReport, exitCode } from "../src/icons-cli.ts";
 import {
   buildIndex,
   extractWikiFiles,
   iconKey,
   markAmbiguous,
+  partPages,
   resolveIcon,
   type IconRequest,
   type ImageOverrides,
@@ -56,6 +57,36 @@ describe("extractWikiFiles", () => {
       { name: "S04_JakePark_Portrait.png", version: "def456" },
       { name: "Hex:_Name.png", version: "" },
     ]);
+  });
+});
+
+describe("partPages", () => {
+  // As the wiki's Add-ons page links since December 2026.
+  const html = `
+    <a href="/wiki/Add-ons/Bear_Trap" title="Add-ons/Bear Trap">Bear Trap Add-ons</a>
+    <a href="/wiki/Add-ons/Yamaoka%27s_Haunting">Yamaoka's Haunting Add-ons</a>
+    <a href="/wiki/Add-ons/Bear_Trap#Overview">Bear Trap Add-ons again</a>
+    <a href="/wiki/Toolboxes#Add-ons">Toolbox Add-ons</a>
+    <a href="/wiki/Add-ons#Stacking">a section of this page</a>
+    <a href="/wiki/Add-ons">this page</a>
+    <a href="/wiki/Killers">another page</a>
+    <a href="/wiki/Killers#Powers">another page's other section</a>
+    <a href="/wiki/Talk:Add-ons">its discussion</a>
+    <a href="/wiki/File:Add-ons/x.png#Add-ons">a file's page</a>
+    <a href="/wiki/Add-ons/Bear_Trap?action=edit">an action</a>
+    <a href="https://example.com/wiki/Add-ons/Elsewhere">another site</a>
+  `;
+
+  it("finds a list's subpages and other pages' sections of its name, each once", () => {
+    expect(partPages(html, "Add-ons")).toEqual([
+      "Add-ons/Bear_Trap",
+      "Add-ons/Yamaoka%27s_Haunting",
+      "Toolboxes",
+    ]);
+  });
+
+  it("finds none on a list that's whole", () => {
+    expect(partPages(html, "Perks")).toEqual([]);
   });
 });
 
@@ -233,6 +264,7 @@ describe("buildIconReport", () => {
         { request: missingPerk, status: "missing" },
       ],
       failed: [],
+      kept: [],
       downloads: 2,
       written: 2,
     });
@@ -241,5 +273,49 @@ describe("buildIconReport", () => {
     expect(report).toContain("| Items | 1 of 1 |");
     expect(report.indexOf("`Nope`")).toBeLessThan(report.indexOf("`Rope`"));
     expect(report).toContain("overrides/images.json");
+    expect(report).not.toContain("earlier runs");
+  });
+
+  it("counts the icons that only earlier runs still have", () => {
+    const requests = ["A", "B", "C"].map((id) => request("addons", id));
+    const kept = [...requests.slice(0, 2), request("perks", "P")];
+    const report = buildIconReport({
+      requests,
+      missing: [],
+      failed: [],
+      kept,
+      downloads: 0,
+      written: 3,
+    });
+    expect(report).toContain("| Add-ons | 3 of 3 |");
+    expect(report).toContain("## Only from earlier runs");
+    expect(report).toContain("Perks 1, Add-ons 2");
+  });
+});
+
+describe("exitCode", () => {
+  const some = (kind: IconRequest["kind"], count: number): IconRequest[] =>
+    Array.from({ length: count }, (_, i) => ({ kind, id: `${i}`, name: `${i}`, asset: null }));
+  const all = [...some("perks", 327), ...some("addons", 963), ...some("items", 40)];
+
+  it("is 0 with every icon found", () => {
+    expect(exitCode(all, [], [])).toBe(0);
+  });
+
+  it("is 1 when a new killer's or an event's icons are still missing", () => {
+    const gaps = [...some("perks", 3), ...some("addons", 20), ...some("items", 7)];
+    expect(exitCode(all, gaps, [])).toBe(1);
+  });
+
+  it("is 1 when icons are only there from earlier runs, however many", () => {
+    expect(exitCode(all, [], some("addons", 928))).toBe(1);
+  });
+
+  it("is 3, too much to publish, when many of any kind are missing", () => {
+    expect(exitCode(all, some("addons", 928), [])).toBe(3);
+    expect(exitCode(all, some("addons", 97), [])).toBe(3);
+    expect(exitCode(all, some("addons", 96), [])).toBe(1);
+    expect(exitCode(all, some("items", 11), [])).toBe(3);
+    expect(exitCode(all, some("items", 10), [])).toBe(1);
   });
 });

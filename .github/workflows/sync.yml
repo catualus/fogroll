@@ -119,7 +119,7 @@ jobs:
       - name: Fetch icons and write the pull request
         if: steps.plan.outputs.action == 'propose'
         run: |
-          pnpm icons || echo "::warning::Some icons are missing; the pull request lists them."
+          pnpm icons || echo "::warning::Not every icon was found on the wiki; the pull request says which."
           git show HEAD:data/lock.json >"$RUNNER_TEMP/previous-lock.json"
           node packages/sync/src/pr-cli.ts "$RUNNER_TEMP/previous-lock.json" pull-request
 

@@ -9,16 +9,17 @@
  * generated/icons-report.md. Licensed characters' portraits are fetched too; the site build
  * decides whether to show them (SHOW_LICENSED_PORTRAITS in apps/web/scripts/prepare-data.ts).
  *
- * Polite to the wiki: a few article pages to learn the file names (its robots.txt disallows the
- * API), then a few images at a time with a pause on each connection, only for files that are new
- * or changed since the last run. Converted icons are cached too, so a run where nothing changed
- * only reads files.
+ * Polite to the wiki: its article pages that list icons, to learn the file names (its robots.txt
+ * disallows the API), then a few images at a time with a pause on each connection, only for files
+ * that are new or changed since the last run. Converted icons are cached too, so a run where
+ * nothing changed only reads files.
  *
- * With the wiki down, or a page or image failing, the copies from earlier runs are used.
+ * With the wiki down, or a page or image failing, the copies from earlier runs are used. So are
+ * those of icons that its pages don't mention any more.
  *
- * Exit codes: 0 every perk and character resolved (other kinds may have gaps, listed in the
- * report), 1 a few perks or characters are missing (the rest is still written), 2 crashed,
- * 3 too many are missing to publish (more than MOST_MISSING of them).
+ * Exit codes: 0 every icon found; 1 some are missing, or there only from earlier runs: fit to
+ * publish, but worth a look at the report; 2 crashed; 3 too many of a kind are missing to publish
+ * (see MOST_MISSING).
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -35,6 +36,7 @@ import {
   extractWikiFiles,
   ICON_KINDS,
   markAmbiguous,
+  partPages,
   REQUIRED_KINDS,
   resolveIcon,
   type IconKind,
@@ -44,25 +46,42 @@ import {
   type WikiFile,
 } from "./icons.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
+import { createPageReader } from "./pages.ts";
 import { createLimiter, mapConcurrent } from "./pool.ts";
 
 const WIKI = "https://deadbydaylight.wiki.gg";
-const INDEX_PAGES = ["Perks", "Survivors", "Killers", "Items", "Add-ons", "Offerings", "Powers"];
+/** The articles that list each kind's icons. */
+const LIST_PAGES: Record<IconKind, readonly string[]> = {
+  perks: ["Perks"],
+  characters: ["Survivors", "Killers"],
+  items: ["Items"],
+  addons: ["Add-ons"],
+  offerings: ["Offerings"],
+  powers: ["Powers"],
+};
+/**
+ * At most this many of the articles that list pages were split into. The add-ons are on about 50,
+ * one for each killer and each kind of item.
+ */
+const MOST_PARTS = 120;
 const USER_AGENT =
   "Fogroll-sync/0.1 (open-source DBD randomizer; icons, fetched when game data changes)";
 /** Pause on each connection between requests. */
 const DELAY_BETWEEN_REQUESTS_MS = 750;
 /**
- * Image downloads in flight at once. wiki.gg's robots.txt sets no crawl delay for general
- * crawlers (only 1 s for one archiver), and images come from its CDN cache; 4 connections with
- * a pause on each is about 5 requests a second, well inside that.
+ * Downloads in flight at once. wiki.gg's robots.txt sets no crawl delay for general crawlers
+ * (only 1 s for one archiver), and images come from its CDN cache; 4 connections with a pause on
+ * each is about 5 requests a second, well inside that.
  */
 const DOWNLOAD_CONNECTIONS = 4;
 /**
- * A new chapter's few icons can be missing for days, and a site without them is still worth
- * publishing. More than this share of perks and characters means something is broken instead.
+ * A new chapter's icons can be missing for days, and a site without them is still worth
+ * publishing. More than this share of a kind, and more than a few, means something is broken
+ * instead: on 23 December 2026 the wiki moved the add-ons to pages of their own, and the site
+ * went live without 928 of their 963 icons.
  */
 const MOST_MISSING = 0.1;
+const A_FEW = 10;
 /** Output sizes, at 2x the largest CSS size each is shown at. */
 const SIZE: Record<IconKind, number> = {
   perks: 128,
@@ -110,25 +129,6 @@ const ImageOverridesFile = z.looseObject({
 /** File name → the version it was downloaded at. */
 const OriginalsCache = z.record(z.string(), z.string());
 
-async function indexPage(page: string, offline: boolean): Promise<string> {
-  const path = join(CACHE_DIR, "pages", `${page}.html`);
-  const cached = await readFile(path, "utf8").catch(() => null);
-  if (offline) {
-    if (cached !== null) return cached;
-    throw new Error(`No cached ${page} page; run once without --offline first.`);
-  }
-  log(`Reading the wiki's ${page} page...`);
-  try {
-    const html = await fetchText(`${WIKI}/wiki/${page}`, fetchOptions);
-    await writeFileAtomic(path, html);
-    return html;
-  } catch (error) {
-    if (cached === null) throw error;
-    log(`Couldn't read it (${String(error)}); using the copy from an earlier run.`);
-    return cached;
-  }
-}
-
 function originalPath(name: string): string {
   return join(CACHE_DIR, "originals", name.replace(/[^A-Za-z0-9._-]/g, "_"));
 }
@@ -163,6 +163,8 @@ async function main(): Promise<number> {
   const { values: flags } = parseArgs({
     options: { offline: { type: "boolean", default: false } },
   });
+  // Should this run crash, the last one's report mustn't pass for its own.
+  await rm(REPORT, { force: true });
 
   const snapshotJson = await readJsonIfExists(join(ROOT, "generated", "snapshot.json"));
   if (snapshotJson === null)
@@ -172,19 +174,72 @@ async function main(): Promise<number> {
     JSON.parse(await readFile(OVERRIDES, "utf8")),
   );
 
-  const files: WikiFile[] = [];
-  for (const [i, page] of INDEX_PAGES.entries()) {
-    if (i > 0 && !flags.offline) await sleep(DELAY_BETWEEN_REQUESTS_MS);
-    files.push(...extractWikiFiles(await indexPage(page, flags.offline)));
-  }
-  const index = buildIndex(files);
-
-  const requests = markAmbiguous(iconRequests(snapshot));
-  const resolutions = requests.map((r) => resolveIcon(r, index, overrides));
-
   const cache = OriginalsCache.parse(
     (await readJsonIfExists(join(CACHE_DIR, "originals.json"))) ?? {},
   );
+  const requests = markAmbiguous(iconRequests(snapshot));
+  const resolveAll = (files: readonly WikiFile[]) => {
+    const index = buildIndex(files);
+    return requests.map((r) => resolveIcon(r, index, overrides));
+  };
+  // A few requests at a time, each connection pausing between them.
+  const limit = createLimiter(DOWNLOAD_CONNECTIONS, DELAY_BETWEEN_REQUESTS_MS);
+
+  const read = createPageReader({
+    folder: join(CACHE_DIR, "pages"),
+    online: !flags.offline,
+    fetchPage: (page) => fetchText(`${WIKI}/wiki/${page}`, fetchOptions),
+    log,
+  });
+  const lists = new Map<string, string>();
+  for (const page of ICON_KINDS.flatMap((kind) => LIST_PAGES[kind])) {
+    if (!flags.offline) {
+      if (lists.size > 0) await sleep(DELAY_BETWEEN_REQUESTS_MS);
+      log(`Reading the wiki's ${page} page...`);
+    }
+    const html = await read(page);
+    if (html === null) {
+      throw new Error(
+        `There's no copy of the wiki's ${page} page` +
+          (flags.offline ? "; run once without --offline first." : " to use instead."),
+      );
+    }
+    lists.set(page, html);
+  }
+  const files = [...lists.values()].flatMap(extractWikiFiles);
+  let resolutions = resolveAll(files);
+
+  // A list that was split up links to the pages with the rest.
+  const lacking = new Set(
+    resolutions.filter((r) => r.status === "missing").map((r) => r.request.kind),
+  );
+  const parts = new Set(
+    [...lacking]
+      .flatMap((kind) => LIST_PAGES[kind])
+      .flatMap((page) => partPages(lists.get(page) ?? "", page)),
+  );
+  if (parts.size > 0) {
+    const pages = [...parts].slice(0, MOST_PARTS);
+    const kinds = [...lacking].map((kind) => KIND_LABEL[kind]).join(", ");
+    const which = parts.size > pages.length ? `${pages.length} of the ${parts.size}` : parts.size;
+    log(`Not all there yet (${kinds}); reading ${which} pages those link to...`);
+    const found = await Promise.all(
+      pages.map((page) => (flags.offline ? read(page) : limit(() => read(page)))),
+    );
+    files.push(...found.flatMap((html) => (html === null ? [] : extractWikiFiles(html))));
+    resolutions = resolveAll(files);
+  }
+
+  // And the wiki may have moved some to where this doesn't look yet: earlier runs have copies.
+  const earlier = resolveAll(Object.entries(cache).map(([name, version]) => ({ name, version })));
+  const kept: IconRequest[] = [];
+  resolutions = resolutions.map((r, i) => {
+    const before = earlier[i];
+    if (r.status !== "missing" || before?.status !== "resolved") return r;
+    kept.push(r.request);
+    return before;
+  });
+
   const result: IconIndex = {
     version: 2,
     perks: {},
@@ -216,9 +271,7 @@ async function main(): Promise<number> {
     );
   }
 
-  // A few requests at a time, each connection pausing between images. Several entities can share
-  // one image, so each file is fetched once and the others wait for it.
-  const limit = createLimiter(DOWNLOAD_CONNECTIONS, DELAY_BETWEEN_REQUESTS_MS);
+  // Several entities can share one image, so each file is fetched once and the others wait for it.
   const fetching = new Map<string, Promise<Uint8Array>>();
   const original = (file: WikiFile): Promise<Uint8Array> => {
     if (isCached(file)) return readFile(originalPath(file.name));
@@ -297,23 +350,44 @@ async function main(): Promise<number> {
     requests,
     missing,
     failed,
+    kept,
     downloads,
     written: used.size,
   });
   await writeFileAtomic(REPORT, report);
 
   const gaps = [...missing.map((m) => m.request), ...failed.map((f) => f.resolution.request)];
-  const required = gaps.filter((r) => REQUIRED_KINDS.has(r.kind)).length;
-  const resolved = requests.length - gaps.length;
   log(
-    `Icons: ${resolved} of ${requests.length} resolved, ${downloads} downloaded` +
-      (gaps.length === 0 ? "." : `; ${gaps.length} missing or failed (${required} required).`) +
-      " See generated/icons-report.md.",
+    `Icons: ${requests.length - gaps.length} of ${requests.length} resolved, ` +
+      `${downloads} downloaded` +
+      (gaps.length > 0 ? `; missing or failed: ${countByKind(gaps)}` : "") +
+      (kept.length > 0 ? `; only from earlier runs: ${countByKind(kept)}` : "") +
+      ". See generated/icons-report.md.",
   );
-  if (required === 0) return 0;
-  return required > requests.filter((r) => REQUIRED_KINDS.has(r.kind)).length * MOST_MISSING
-    ? 3
-    : 1;
+  return exitCode(requests, gaps, kept);
+}
+
+/** "Perks 2, Add-ons 928" */
+function countByKind(requests: readonly IconRequest[]): string {
+  return ICON_KINDS.map((kind) => [kind, requests.filter((r) => r.kind === kind).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${KIND_LABEL[kind]} ${count}`)
+    .join(", ");
+}
+
+/** What a run that got this far comes to; see the top of this file. */
+export function exitCode(
+  requests: readonly IconRequest[],
+  gaps: readonly IconRequest[],
+  kept: readonly IconRequest[],
+): 0 | 1 | 3 {
+  const count = (list: readonly IconRequest[], kind: IconKind) =>
+    list.filter((r) => r.kind === kind).length;
+  const tooMany = ICON_KINDS.some(
+    (kind) => count(gaps, kind) > Math.max(count(requests, kind) * MOST_MISSING, A_FEW),
+  );
+  if (tooMany) return 3;
+  return gaps.length + kept.length > 0 ? 1 : 0;
 }
 
 /**
@@ -347,6 +421,8 @@ export function buildIconReport(input: {
   requests: readonly IconRequest[];
   missing: IconResolution[];
   failed: { resolution: IconResolution; reason: string }[];
+  /** Those the wiki's pages don't mention any more. */
+  kept: readonly IconRequest[];
   downloads: number;
   written: number;
 }): string {
@@ -371,6 +447,18 @@ export function buildIconReport(input: {
     `- **Files written:** ${input.written}`,
     "",
   ];
+  if (input.kept.length > 0) {
+    lines.push(
+      "## Only from earlier runs",
+      "",
+      "The wiki's pages don't mention these any more, so new ones like them would be missing. If",
+      "it's many, look for where the wiki lists them now, and add that page to `LIST_PAGES` in",
+      "`packages/sync/src/icons-cli.ts`.",
+      "",
+      `${countByKind(input.kept)}`,
+      "",
+    );
+  }
   if (input.missing.length > 0) {
     const missing = input.missing.toSorted(
       (a, b) =>

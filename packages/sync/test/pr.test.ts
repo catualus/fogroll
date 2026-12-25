@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { buildIconReport } from "../src/icons-cli.ts";
+import type { IconRequest } from "../src/icons.ts";
 import type { DataLock } from "../src/lock.ts";
 import { missingIconsSection, pullRequestBody, pullRequestTitle } from "../src/pr.ts";
 
@@ -11,21 +13,23 @@ const lock = (gameVersion: string, counts: Record<string, number>): DataLock => 
   upstreamVersions: {},
 });
 
-const ICONS_REPORT = `# Fogroll icon report
-
-| Kind | Resolved |
-| --- | --- |
-| Perks | 3 of 3 |
-
-## Missing
-
-No wiki file matched these.
-
-| Kind | Id | Name | Game asset |
-| --- | --- | --- | --- |
-| addons | \`A\` | Thing | \`/x\` |
-| offerings | \`B\` | Other | \`/y\` |
-`;
+const icon = (kind: IconRequest["kind"], id: string): IconRequest => ({
+  kind,
+  id,
+  name: `The ${id}`,
+  asset: `/${id}`,
+});
+const icons = [icon("perks", "P"), icon("addons", "A"), icon("offerings", "O")];
+const iconReport = (gaps: Partial<Parameters<typeof buildIconReport>[0]>) =>
+  buildIconReport({
+    requests: icons,
+    missing: [],
+    failed: [],
+    kept: [],
+    downloads: 0,
+    written: 3,
+    ...gaps,
+  });
 
 describe("pullRequestTitle", () => {
   it("sums up what was added and removed, and the missing icons", () => {
@@ -49,15 +53,30 @@ describe("pullRequestTitle", () => {
 });
 
 describe("missingIconsSection", () => {
-  it("counts the rows of the Missing table", () => {
-    const section = missingIconsSection(ICONS_REPORT);
-    expect(section.count).toBe(2);
-    expect(section.text).toContain("| addons | `A` | Thing | `/x` |");
+  it("lists and counts the icons with no file and those that didn't download", () => {
+    const section = missingIconsSection(
+      iconReport({
+        missing: icons.slice(0, 2).map((request) => ({ request, status: "missing" })),
+        failed: icons
+          .slice(2)
+          .map((request) => ({ resolution: { request, status: "missing" }, reason: "404" })),
+      }),
+    );
+    expect(section.count).toBe(3);
+    expect(section.text).toMatch(/^### Missing\n/);
+    expect(section.text).toContain("| addons | `A` | The A | `/A` |");
+    expect(section.text).toContain("### Failed to download");
+  });
+
+  it("says which are only there from earlier runs, without counting them as missing", () => {
+    const section = missingIconsSection(iconReport({ kept: icons }));
+    expect(section.count).toBe(0);
+    expect(section.text).toContain("Perks 1, Add-ons 1, Offerings 1");
   });
 
   it("handles a report with nothing missing, and no report", () => {
-    expect(missingIconsSection("# Fogroll icon report\n").count).toBe(0);
-    expect(missingIconsSection(null).text).toMatch(/didn't run/);
+    expect(missingIconsSection(iconReport({}))).toEqual({ text: "Every icon resolved.", count: 0 });
+    expect(missingIconsSection(null).text).toMatch(/didn't finish/);
   });
 });
 

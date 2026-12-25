@@ -2,8 +2,8 @@
  * A small, polite HTTP client for the sync jobs (dbd.tricky.lol for data, deadbydaylight.wiki.gg
  * for images).
  *
- * Both sites are community-run, so the jobs make as few requests as possible, send them one at a
- * time, and back off on 429 and 5xx answers.
+ * Both sites are community-run, so the jobs make as few requests as possible, send them one or a
+ * few at a time, and back off on 429 and 5xx answers.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import pRetry, { AbortError } from "p-retry";
@@ -22,6 +22,9 @@ export interface FetchOptions {
 
 /** Longest `Retry-After` the client will honour before giving up on that attempt's wait. */
 const MAX_RETRY_AFTER_SECONDS = 60;
+
+/** The site answers, but has nothing at that address (404 or 410). */
+export class NotFoundError extends Error {}
 
 /**
  * Fetches `url`, retrying 429 and 5xx answers with exponential back-off. Other 4xx answers and a
@@ -52,7 +55,9 @@ async function fetchChecked<T>(
       }
       if (!response.ok) {
         // Other 4xx answers will not fix themselves by retrying.
-        throw new AbortError(`${url} answered ${response.status}`);
+        const message = `${url} answered ${response.status}`;
+        const gone = response.status === 404 || response.status === 410;
+        throw new AbortError(gone ? new NotFoundError(message) : message);
       }
 
       const contentType = response.headers.get("content-type") ?? "";

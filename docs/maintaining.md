@@ -46,11 +46,19 @@ them to small WebP files in `generated/icons/`, named by content hash.
 
 The wiki's `robots.txt` disallows its API to scripts, so the job reads seven ordinary article
 pages (Perks, Survivors, Killers, Items, Add-ons, Offerings, Powers) to learn the file names, then
-downloads one image at a time, and only files that are new or changed since the last run. Some
+downloads a few images at a time, and only files that are new or changed since the last run. Some
 add-ons share a name across killers (Mirror Shards, Begrimed Chains); for those the match also
 needs the power's name, so one killer never shows another's art. `pnpm icons:offline` rebuilds
 from the cached originals in `.cache/icons/`, and a normal run uses them too for anything the wiki
 doesn't answer for, so the site deploys while the wiki is down.
+
+When a page doesn't have all of its icons, the job also reads the pages it was split into: its
+subpages ("Add-ons/Bear Trap") and other pages' sections of its name ("Toolboxes#Add-ons"). That's
+where the wiki has kept the add-ons since 23 December 2026. If it moves icons somewhere else again,
+the site keeps the copies from earlier runs and the deploy warns: find the page that lists them now
+and add it to `LIST_PAGES` in `packages/sync/src/icons-cli.ts`. A few icons with no copy either are
+left out, with a warning. With many of a kind missing (more than ten, and more than a tenth), the
+deploy fails and the site stays as it was.
 
 Licensed characters (Michael Myers, Ghost Face, Leon, ...) get their portraits too, with a credit
 to their owners in the footer. They belong to other companies, so Behaviour's fan-content
@@ -73,8 +81,7 @@ fixes go in [`packages/sync/overrides/`](../packages/sync/overrides):
 - **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
   couldn't match, find the file on the wiki and add its exact file name under its id, in the
   section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Until
-  then the site shows them without an icon. A deploy fails only when more than a tenth of the perk
-  icons and portraits are missing.
+  then the site shows them without an icon.
 
 Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm sync`.
 
