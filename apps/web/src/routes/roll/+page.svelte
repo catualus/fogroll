@@ -20,6 +20,7 @@
     type RollSettings,
     type Slot,
   } from "@fogroll/engine";
+  import { focusOn } from "@fogroll/theme/focus.ts";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import { goto } from "$app/navigation";
   import { onMount, tick, untrack } from "svelte";
@@ -420,8 +421,8 @@
     if (!started) return;
     spun = true;
     flight += 1;
-    if (loadout.role === "killer" && sound.enabled) {
     sound.wake();
+    if (loadout.role === "killer" && sound.enabled) {
       sound.heartbeat();
       heartbeatTimer = setInterval(() => sound.heartbeat(), 430);
     }
@@ -551,7 +552,7 @@
     lastBan = { ...thing, how };
     // The slot's Ban button now holds something else: move focus off it, so a double click
     // doesn't ban that one too.
-    void tick().then(() => undoButton?.focus());
+    void tick().then(() => focusOn(undoButton));
   }
 
   function undoBan() {
@@ -559,7 +560,7 @@
     if (lastBan.how === "ban") settings.setBanned([lastBan.id], false);
     else settings.setAvoided(lastBan.id, false);
     lastBan = null;
-    rollButton?.focus();
+    focusOn(rollButton);
   }
 
   /** The slot an event happened in, from the `data-slot` on its box. */
@@ -842,7 +843,7 @@
       onclick={() => {
         unlockAll();
         // This button disappears once nothing is locked; keep focus somewhere useful.
-        rollButton?.focus();
+        focusOn(rollButton);
       }}
     >
       Unlock all

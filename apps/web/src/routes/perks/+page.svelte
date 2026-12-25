@@ -1,6 +1,7 @@
 <script lang="ts">
   import { openShrine, perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
+  import { focusOn } from "@fogroll/theme/focus.ts";
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
@@ -149,12 +150,13 @@
     if (!banned && show === "banned") {
       await tick();
       const next = shown[Math.min(at, shown.length - 1)];
-      const target = next
-        ? document
-            .getElementById(perkAnchor(next.perk.id))
-            ?.querySelector<HTMLElement>("[data-ban]")
-        : document.getElementById("perks-tab-" + side);
-      target?.focus();
+      focusOn(
+        next
+          ? document
+              .getElementById(perkAnchor(next.perk.id))
+              ?.querySelector<HTMLElement>("[data-ban]")
+          : document.getElementById("perks-tab-" + side),
+      );
     }
   }
 

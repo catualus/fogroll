@@ -4,6 +4,8 @@
    * role="tabpanel" and aria-labelledby `{prefix}-tab-{tab.id}`. Arrow keys, Home and End move
    * between tabs (automatic activation: the panels are cheap to show).
    */
+  import { focusOn } from "@fogroll/theme/focus.ts";
+
   interface Tab {
     id: string;
     label: string;
@@ -37,7 +39,7 @@
     if (next < 0) return;
     event.preventDefault();
     selected = tabs[next]!.id;
-    list?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
+    focusOn(list?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]);
   }
 </script>
 

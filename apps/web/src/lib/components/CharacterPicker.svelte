@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Role, Snapshot } from "@fogroll/schema";
+  import { showPanel, unring } from "@fogroll/theme/focus.ts";
   import type { Icons } from "../data.ts";
   import { matches, roster } from "../roster.ts";
-  import CharacterGrid from "./CharacterGrid.svelte";
   import { asTyped } from "../search.ts";
+  import CharacterGrid from "./CharacterGrid.svelte";
   import Tabs from "./Tabs.svelte";
 
   interface Props {
@@ -26,7 +27,7 @@
   export function open(role?: Role) {
     if (role) side = role;
     query = "";
-    dialog?.showModal();
+    showPanel(dialog);
   }
 
   const sides = $derived({
@@ -46,6 +47,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialog}
+  onclose={unring}
   onclick={(event) => {
     if (event.target === dialog) dialog?.close();
   }}
@@ -87,9 +89,9 @@
           <span class="sr-only">Find a {side}</span>
           <input
             type="search"
+            {...asTyped}
             bind:value={query}
             placeholder="Find a {side}"
-            {...asTyped}
             class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
           />
         </label>

@@ -311,8 +311,15 @@ dialog.panel {
   }
 }
 
-/* Side panels (settings, character picker): slide in from the right, leave faster. */
+/*
+ * Side panels (settings, character picker): slide in from the right, leave faster. Safari and
+ * Firefox take a closing one off the top layer at once (they have no `overlay`), which would drop
+ * it to the foot of the page for its way out: it's kept in place, over everything.
+ */
 dialog.panel {
+  position: fixed;
+  inset-block: 0;
+  z-index: 50;
   translate: 0 0;
   transition:
     translate 160ms var(--ease-out),

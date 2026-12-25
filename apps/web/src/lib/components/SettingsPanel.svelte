@@ -1,11 +1,12 @@
 <script lang="ts">
   import { REPEAT_WINDOW, type Challenge, type ExtraFilters, type PerkPool } from "@fogroll/engine";
   import type { Role, Snapshot } from "@fogroll/schema";
+  import { focusOn, showPanel, unring } from "@fogroll/theme/focus.ts";
   import { iconUrl, type Icons } from "../data.ts";
   import { tick } from "svelte";
   import { chapters, matches, roster } from "../roster.ts";
-  import type { Settings } from "../settings.svelte.ts";
   import { asTyped } from "../search.ts";
+  import type { Settings } from "../settings.svelte.ts";
   import { ownedFromSteam, STEAM_OWNED_URL, steamOwnedApps, steamOwnership } from "../steam.ts";
   import type { SiteSync } from "../sync.svelte.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
@@ -31,7 +32,8 @@
   export function open(at?: "rolling" | "sync" | "banned" | Role) {
     if (at) tab = at;
     // Already open: a sync link pasted while it was.
-    if (!dialog?.open) dialog?.showModal();
+    if (dialog?.open) return;
+    showPanel(dialog);
   }
 
   /** Banned or skipped ids, grouped by kind and named, for the Bans tab. */
@@ -193,7 +195,7 @@
     steamText = "";
     steamOpen = false;
     // The button that was pressed is gone; put focus back where the box opened.
-    void tick().then(() => steamToggle?.focus());
+    void tick().then(() => focusOn(steamToggle));
   }
 
   function undoSteam() {
@@ -201,7 +203,7 @@
     settings.setOwnedExactly(steamBefore, allIds);
     steamBefore = null;
     steamDone = "Undone: your characters are as they were before.";
-    void tick().then(() => steamToggle?.focus());
+    void tick().then(() => focusOn(steamToggle));
   }
 
   const smallButton =
@@ -254,7 +256,10 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialog}
-  onclose={onClose}
+  onclose={() => {
+    unring();
+    onClose();
+  }}
   onclick={(event) => {
     if (event.target === dialog) dialog?.close();
   }}
@@ -442,12 +447,12 @@
               <span class="sr-only">Find a {role}</span>
               <input
                 type="search"
+                {...asTyped}
                 bind:value={query}
                 placeholder="Find a {role}"
                 class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
               />
             </label>
-                {...asTyped}
             <button
               type="button"
               class={[smallButton, "disabled:opacity-50"]}
@@ -598,7 +603,7 @@
                   spellcheck="false"
                   autocomplete="off"
                   aria-describedby="steam-privacy"
-                  class="mt-1 block w-full resize-y rounded-md border border-rule bg-raised px-3 py-2 font-mono text-xs text-ink"
+                  class="mt-1 block w-full resize-y rounded-md border border-rule bg-raised px-3 py-2 font-mono text-xs text-ink pointer-coarse:text-base"
                 ></textarea>
                 <p id="steam-privacy" class="mt-1 text-xs text-quiet">
                   Only the game and DLC numbers in it are read; the rest, your wishlist included, is

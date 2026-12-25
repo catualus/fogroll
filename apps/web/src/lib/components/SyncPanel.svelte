@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { focusOn } from "@fogroll/theme/focus.ts";
   import { tick } from "svelte";
   import type { SiteSync } from "../sync.svelte.ts";
 
@@ -80,7 +81,7 @@
   async function ask() {
     confirming = true;
     await tick();
-    confirmButton?.focus();
+    focusOn(confirmButton);
   }
 
   async function forget() {

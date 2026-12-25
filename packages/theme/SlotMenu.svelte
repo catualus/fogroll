@@ -16,6 +16,7 @@
    * keeps its other actions in one on phones.
    */
   import { tick } from "svelte";
+  import { focusOn, focusOpener } from "./focus.ts";
 
   let items = $state.raw<SlotMenuItem[]>([]);
   let title = $state("");
@@ -29,6 +30,7 @@
    * the menu is about; leave it empty when the button that opened it says so already.
    */
   export async function show(heading: string, list: SlotMenuItem[], x: number, y: number) {
+    focusOpener();
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     title = heading;
     items = list;
@@ -42,13 +44,13 @@
       x: x + width > innerWidth - 8 ? Math.max(8, x - width) : x,
       y: y + height > innerHeight - 8 ? Math.max(8, y - height) : y,
     };
-    menu.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    focusOn(menu.querySelector<HTMLElement>("[role=menuitem]"));
   }
 
   function close(restore = true) {
     if (!open) return;
     open = false;
-    if (restore) returnTo?.focus({ preventScroll: true });
+    if (restore) focusOn(returnTo, { preventScroll: true });
   }
 
   function choose(item: SlotMenuItem) {
@@ -59,7 +61,7 @@
   function onKeydown(event: KeyboardEvent) {
     const buttons = [...(menu?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
     const now = buttons.indexOf(document.activeElement as HTMLElement);
-    const go = (i: number) => buttons[(i + buttons.length) % buttons.length]?.focus();
+    const go = (i: number) => focusOn(buttons[(i + buttons.length) % buttons.length]);
     if (event.key === "Escape") close();
     else if (event.key === "ArrowDown") go(now + 1);
     else if (event.key === "ArrowUp") go(now - 1);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { challengeLabel, decodeLoadout } from "@fogroll/engine";
   import type { Snapshot } from "@fogroll/schema";
+  import { focusOn, showPanel, unring } from "@fogroll/theme/focus.ts";
   import { iconUrl, type Icons } from "../data.ts";
   import { ago, HISTORY_LIMIT, type HistoryEntry } from "../history.ts";
   import ConfirmButton from "./ConfirmButton.svelte";
@@ -27,7 +28,7 @@
 
   export function open() {
     now = Date.now();
-    dialog?.showModal();
+    showPanel(dialog);
   }
 
   /** The entries the current game data can still show: a character that's gone is left out. */
@@ -54,6 +55,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialog}
+  onclose={unring}
   onclick={(event) => {
     if (event.target === dialog) dialog?.close();
   }}
@@ -176,7 +178,7 @@
           onconfirm={() => {
             onClear();
             // This button goes with the list; keep focus inside the panel.
-            closeButton?.focus();
+            focusOn(closeButton);
           }}
         />
       {/if}
