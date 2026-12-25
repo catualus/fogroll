@@ -79,6 +79,10 @@
 .perk-text li + li {
   margin-top: 0.15rem;
 }
+/* A list ends its line by itself: the break after it would leave a second empty line. */
+.perk-text ul + br {
+  display: none;
+}
 
 /*
  * Embers rising out of the light. Each one sets its own --x, --dx, --s, --t and --d; a box much
