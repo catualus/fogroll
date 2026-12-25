@@ -582,7 +582,8 @@
 
   /**
    * A rolled slot's own menu, in place of the browser's (which stays for selected text). Phones
-   * open it from the slot's own button instead.
+   * and tablets open it from the slot's own button: on an iPhone or iPad even a long press is no
+   * right-click.
    */
   function openSlotMenu(event: MouseEvent) {
     const hit = slotAt(event.target);

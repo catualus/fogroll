@@ -177,12 +177,15 @@
     <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
     <div class="perk-text text-sm leading-relaxed text-quiet">{@html perk.descriptionHtml}</div>
     {#if !fixed}
-      <!-- What wider screens keep under the name and in their right-click menu. -->
-      <div class="mt-3 flex gap-2 font-display text-lg sm:hidden">
+      <!-- What wider screens keep under the name, and a mouse finds in the right-click menu. -->
+      <div class="mt-3 flex gap-2 font-display text-lg sm:pointer-fine:hidden">
         {#each [["ban", "Ban"], ["skip", "Skip for now"]] as const as [how, label] (how)}
           <button
             type="button"
-            class="rounded-md border border-rule px-3.5 py-1.5 text-quiet transition-colors active:bg-lifted active:text-ink disabled:opacity-50"
+            class={[
+              "rounded-md border border-rule px-3.5 py-1.5 text-quiet transition-colors active:bg-lifted active:text-ink disabled:opacity-50",
+              how === "ban" && "sm:hidden",
+            ]}
             disabled={!canDrop}
             onclick={() => onDrop(how)}
           >

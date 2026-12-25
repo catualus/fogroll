@@ -43,7 +43,7 @@
     clearDelay: string | null;
     onToggleLock: () => void;
     onReroll: () => void;
-    /** Opens the slot's menu, which stands in for the buttons on a phone. */
+    /** Opens the slot's menu, which stands in for the buttons on phones and tablets. */
     onMenu: (event: MouseEvent) => void;
   }
 
@@ -70,7 +70,7 @@
     locked
       ? "bg-accent/6 shadow-[inset_0_0_0_1.5px_var(--accent)]"
       : "shadow-[inset_0_0_0_1.5px_transparent]",
-    extra.slot !== null && "max-sm:pr-4",
+    extra.slot !== null && "max-sm:pr-4 pointer-coarse:pr-4",
   ]}
 >
   {#key extra.key}
@@ -152,14 +152,14 @@
     </div>
   {/key}
   {#if extra.slot !== null}
-    <div class="max-sm:hidden">
+    <div class="hidden sm:pointer-fine:block">
       <SlotControls label={`${extra.label}, ${extra.name}`} {locked} {onToggleLock} {onReroll} />
     </div>
-    <!-- Two of these stand side by side on a phone, with no room for buttons: a tap anywhere on
-         one opens its menu. -->
+    <!-- Two of these stand side by side, with no room for a third button on a phone or tablet,
+         where there's no right-click for the menu: a tap anywhere on one opens it. -->
     <button
       type="button"
-      class="absolute inset-0 rounded-lg -outline-offset-2 active:bg-ink/5 sm:hidden"
+      class="absolute inset-0 rounded-lg -outline-offset-2 active:bg-ink/5 sm:pointer-fine:hidden"
       aria-haspopup="menu"
       aria-label={`${extra.label.replace(/^./, (c) => c.toUpperCase())}, ${extra.name}${locked ? ", locked" : ""}: options`}
       onclick={onMenu}

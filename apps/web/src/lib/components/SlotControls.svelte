@@ -5,7 +5,7 @@
     locked: boolean;
     onToggleLock: () => void;
     onReroll: () => void;
-    /** Opens the slot's menu: a third button on phones, which can't right-click. */
+    /** Opens the slot's menu: a third button on phones and tablets, which can't right-click. */
     onMenu?: (event: MouseEvent) => void;
   }
 
@@ -17,12 +17,14 @@
   // and 1 px into the gap between them, so the two areas meet without overlapping. With a third
   // one between two others there's no "away", so all three stand further apart and grow evenly.
   // Where there's room for one only (large text on a phone), that's the menu, which has the others.
-  const three = $derived(onMenu ? "max-sm:after:-inset-x-1 max-[18rem]:hidden" : "");
+  const three = $derived(
+    onMenu ? "max-sm:after:-inset-x-1 max-[18rem]:hidden pointer-coarse:after:-inset-x-1" : "",
+  );
   const reachLeft = $derived(["after:-left-[7px] after:-right-px", three]);
   const reachRight = $derived(["after:-left-px after:-right-[7px]", three]);
 </script>
 
-<div class={["flex shrink-0 gap-0.5", onMenu && "max-sm:gap-2"]}>
+<div class={["flex shrink-0 gap-0.5", onMenu && "max-sm:gap-2 pointer-coarse:gap-2"]}>
   <button
     type="button"
     class={[
@@ -77,7 +79,7 @@
   {#if onMenu}
     <button
       type="button"
-      class={[iconButton, "text-quiet after:-inset-x-1 hover:text-ink sm:hidden"]}
+      class={[iconButton, "text-quiet after:-inset-x-1 hover:text-ink sm:pointer-fine:hidden"]}
       aria-label={`More for the ${label}`}
       aria-haspopup="menu"
       onclick={onMenu}

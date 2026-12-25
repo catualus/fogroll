@@ -317,10 +317,10 @@
               {/each}
             </div>
             <p class="mt-3 text-sm text-quiet">
-              <span class="max-sm:hidden">
+              <span class="hidden sm:pointer-fine:inline">
                 Right-click anything rolled to ban it or skip it for now; middle-click bans it.
               </span>
-              <span class="sm:hidden">
+              <span class="sm:pointer-fine:hidden">
                 Tap anything rolled, or the character’s menu, to ban it or skip it for now.
               </span>
               <button
@@ -488,10 +488,10 @@
             <h3 id="bans-title" class="font-display text-xl font-semibold">Banned</h3>
             <p class="mt-1 text-sm text-quiet">
               Never rolled, here or in the desktop helper, unless you lock it yourself.
-              <span class="max-sm:hidden">
+              <span class="hidden sm:pointer-fine:inline">
                 Right-click anything rolled to ban it, or middle-click it.
               </span>
-              <span class="sm:hidden">
+              <span class="sm:pointer-fine:hidden">
                 Tap anything rolled, or the character’s menu, to ban it.
               </span>
               <a
