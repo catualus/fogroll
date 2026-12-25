@@ -20,6 +20,7 @@
 
   let items = $state.raw<SlotMenuItem[]>([]);
   let title = $state("");
+  let titleLang = $state<string>();
   let at = $state({ x: 0, y: 0 });
   let open = $state(false);
   let menu: HTMLDivElement | undefined = $state();
@@ -27,12 +28,20 @@
 
   /**
    * Opens at a point in the window (the pointer, or the focused slot's corner). The heading is what
-   * the menu is about; leave it empty when the button that opened it says so already.
+   * the menu is about, with the language of a name; leave it empty when the button that opened it
+   * says so already.
    */
-  export async function show(heading: string, list: SlotMenuItem[], x: number, y: number) {
+  export async function show(
+    heading: string,
+    list: SlotMenuItem[],
+    x: number,
+    y: number,
+    lang?: string,
+  ) {
     focusOpener();
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     title = heading;
+    titleLang = lang;
     items = list;
     at = { x, y };
     open = true;
@@ -99,7 +108,11 @@
     oncontextmenu={(event) => event.preventDefault()}
   >
     {#if title}
-      <p class="truncate px-3 pt-1.5 pb-1 font-display text-base text-quiet" translate="no">
+      <p
+        class="truncate px-3 pt-1.5 pb-1 font-display text-base text-quiet"
+        lang={titleLang}
+        translate="no"
+      >
         {title}
       </p>
     {/if}

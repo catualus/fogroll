@@ -2,13 +2,15 @@
   "name": "@fogroll/theme",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Fogroll's look, shared by the website and the desktop helper: colours, fonts, bloodweb tiles, character lights, the living fog and the roll reveal. One Tailwind 4 stylesheet.",
   "license": "MIT",
   "exports": {
     "./theme.css": "./theme.css",
     "./SlotMenu.svelte": "./SlotMenu.svelte",
     "./focus.ts": "./focus.ts",
-    "./fonts.ts": "./fonts.ts"
+    "./fonts.ts": "./fonts.ts",
+    "./names.ts": "./names.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "5.3.1",

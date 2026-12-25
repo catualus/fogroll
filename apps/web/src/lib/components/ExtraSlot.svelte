@@ -30,6 +30,8 @@
 </script>
 
 <script lang="ts">
+  import { widestWord } from "@fogroll/theme/names.ts";
+  import { language } from "#lib/data.svelte.ts";
   import SlotControls from "./SlotControls.svelte";
 
   interface Props {
@@ -59,8 +61,9 @@
     onMenu,
   }: Props = $props();
 
+  /** On phones there's room for some 13 letters: longer words get a hyphen, where browsers can. */
   const title =
-    "font-display text-base leading-[1.15] font-semibold wrap-break-word @2xl:text-lg @2xl:leading-tight";
+    "font-display fit-base leading-[1.15] font-semibold wrap-break-word max-sm:hyphens-from-12 @2xl/build:fit-lg @2xl/build:leading-tight";
 </script>
 
 <li
@@ -139,14 +142,21 @@
       {/if}
     </span>
     <div
-      class={[entrance, "veil min-w-0", veiled && "veiled"]}
+      class={[entrance, "veil @container min-w-0", veiled && "veiled"]}
       style:--delay={delay}
       style:transition-delay={clearDelay}
     >
       {#if extra.rarity === null}
         <p class={[title, "text-quiet"]}>{extra.name}</p>
       {:else}
-        <h3 class={[title, "text-ink"]} translate="no">{extra.name}</h3>
+        <h3
+          class={[title, "text-ink"]}
+          style:--widest={widestWord(extra.name)}
+          lang={language.shown}
+          translate="no"
+        >
+          {extra.name}
+        </h3>
       {/if}
       <p class="text-sm text-quiet italic max-sm:sr-only">{extra.detail}</p>
     </div>

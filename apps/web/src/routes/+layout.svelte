@@ -3,11 +3,13 @@
   import { page } from "$app/state";
   import { PRELOAD_FONTS } from "@fogroll/theme/fonts.ts";
   import Atmosphere from "#lib/components/Atmosphere.svelte";
+  import LanguageSelect from "#lib/components/LanguageSelect.svelte";
   import Logo from "#lib/components/Logo.svelte";
   import MotionToggle from "#lib/components/MotionToggle.svelte";
   import SoundToggle from "#lib/components/SoundToggle.svelte";
-  import { DATA_URL, meta } from "#lib/data.ts";
+  import { DATA_URL, language, meta } from "#lib/data.svelte.ts";
   import { longDate } from "#lib/labels.ts";
+  import { LANGUAGE_KEY } from "#lib/language.svelte.ts";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
@@ -49,6 +51,13 @@
   <link rel="manifest" href={onRemote ? "/remote/manifest.json" : "/manifest.webmanifest"} />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 </svelte:head>
+
+<!-- A language picked in another tab, or everything cleared there (no key). -->
+<svelte:window
+  onstorage={({ key }) => {
+    if (key === LANGUAGE_KEY || key === null) language.follow();
+  }}
+/>
 
 {#if onRemote}
   <Atmosphere still />
@@ -94,7 +103,7 @@
             href={item.href}
             aria-current={current ? "page" : undefined}
             class={[
-              "rounded-md px-2 py-1.5 transition-colors max-[21.6rem]:px-1 sm:px-3",
+              "rounded-md px-2 py-1.5 transition-colors max-[24rem]:px-1.5 max-[21.6rem]:px-1 sm:px-3",
               current ? "text-ink" : "text-quiet hover:bg-raised hover:text-ink",
             ]}
           >
@@ -103,6 +112,7 @@
         {/each}
         <MotionToggle />
         <SoundToggle />
+        <LanguageSelect compact />
       </nav>
     </header>
 
@@ -120,6 +130,7 @@
             Dead by Daylight <span translate="no">{meta.gameVersion}</span>, data from
             {longDate(meta.generatedAt)}
           </p>
+          <div class="mt-3"><LanguageSelect /></div>
         </div>
         <div class="max-w-[70ch] space-y-2">
           <p>

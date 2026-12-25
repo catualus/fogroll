@@ -2,7 +2,7 @@
   import { REPEAT_WINDOW, type Challenge, type ExtraFilters, type PerkPool } from "@fogroll/engine";
   import type { Role, Snapshot } from "@fogroll/schema";
   import { focusOn, showPanel, unring } from "@fogroll/theme/focus.ts";
-  import { iconUrl, type Icons } from "../data.ts";
+  import { iconUrl, language, type Icons } from "../data.svelte.ts";
   import { tick } from "svelte";
   import { chapters, matches, roster } from "../roster.ts";
   import { asTyped } from "../search.ts";
@@ -17,13 +17,15 @@
 
   interface Props {
     snapshot: Snapshot;
+    /** The same with the English names, for the searches. */
+    english: Snapshot;
     icons: Icons;
     settings: Settings;
     sync: SiteSync;
     onClose: () => void;
   }
 
-  let { snapshot, icons, settings, sync, onClose }: Props = $props();
+  let { snapshot, english, icons, settings, sync, onClose }: Props = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   let tab = $state("rolling");
@@ -65,8 +67,8 @@
 
   const allIds = $derived(Object.keys(snapshot.characters));
   const sides = $derived({
-    survivor: roster(snapshot, "survivor"),
-    killer: roster(snapshot, "killer"),
+    survivor: roster(snapshot, "survivor", english),
+    killer: roster(snapshot, "killer", english),
   });
   const chapterList = $derived(chapters(snapshot));
 
@@ -242,7 +244,13 @@
     <ul class="mt-1 divide-y divide-rule rounded-md border border-rule">
       {#each group.entries as entry (entry.id)}
         <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5">
-          <span class="min-w-0 flex-[1_1_8rem] wrap-break-word" translate="no">{entry.name}</span>
+          <span
+            class="min-w-0 flex-[1_1_8rem] wrap-break-word"
+            lang={language.shown}
+            translate="no"
+          >
+            {entry.name}
+          </span>
           <button type="button" class={smallButton} onclick={() => onUndo(entry.id)}>
             {undo}<span class="sr-only">{` ${entry.name}`}</span>
           </button>
@@ -700,11 +708,12 @@
                     <span class="min-w-0 flex-[1_1_9rem]">
                       <span
                         class="block font-display text-lg leading-tight font-semibold"
+                        lang={chapter.id === "base" ? undefined : language.shown}
                         translate="no"
                       >
                         {chapter.name}
                       </span>
-                      <span class="block text-sm text-quiet" translate="no">
+                      <span class="block text-sm text-quiet" lang={language.shown} translate="no">
                         {chapter.characters.map((c) => c.name).join(", ")}
                       </span>
                     </span>

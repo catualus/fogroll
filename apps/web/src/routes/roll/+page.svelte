@@ -30,7 +30,7 @@
   import HistoryPanel from "#lib/components/HistoryPanel.svelte";
   import PerkSlot from "#lib/components/PerkSlot.svelte";
   import SettingsPanel from "#lib/components/SettingsPanel.svelte";
-  import { iconUrl, siteData, type SiteData } from "#lib/data.ts";
+  import { iconUrl, language, siteData, type SiteData } from "#lib/data.svelte.ts";
   import spin from "#lib/generated/spin.json";
   import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Reveal } from "#lib/reveal.svelte.ts";
@@ -41,7 +41,7 @@
 
   type Data =
     | { status: "loading" }
-    | ({ status: "ready" } & SiteData)
+    | { status: "ready"; site: SiteData }
     | { status: "failed"; message: string };
 
   const ALL_SLOTS: readonly Slot[] = [
@@ -58,13 +58,7 @@
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
   /** What was just banned or skipped from a slot, to offer an undo. */
-  let lastBan = $state<{
-    id: string;
-    name: string;
-    how: "ban" | "skip";
-    /** A perk's side, for the link to the perk list. */
-    perkRole: string | null;
-  } | null>(null);
+  let lastBan = $state.raw<{ slot: Slot; id: string; how: "ban" | "skip" } | null>(null);
   let slotMenu: SlotMenu | undefined = $state();
   let undoButton: HTMLButtonElement | undefined = $state();
   /** The slots the person locked. Replaced, never mutated. */
@@ -82,8 +76,9 @@
    */
   const panels = $state({ settings: false, picker: false, history: false });
 
-  const index = $derived(data.status === "ready" ? data.index : null);
-  const icons = $derived(data.status === "ready" ? data.icons : null);
+  const site = $derived(data.status === "ready" ? data.site : null);
+  const index = $derived(site?.index ?? null);
+  const icons = $derived(site?.icons ?? null);
   const character = $derived(
     index && loadout ? index.snapshot.characters[loadout.characterId] : undefined,
   );
@@ -116,7 +111,8 @@
         key: power?.id ?? "power",
         shape: "square",
         name: power?.name ?? "Power",
-        detail: `${character.name}’s power`,
+        // An English ending doesn't fit a name in another language.
+        detail: language.shown === "en" ? `${character.name}’s power` : "Power",
         rarity: "none",
         icon: iconUrl(power && icons?.powers[power.id]),
       });
@@ -251,7 +247,7 @@
     const leave = session.use();
     siteData().then(
       (loaded) => {
-        data = { status: "ready", ...loaded };
+        data = { status: "ready", site: loaded };
         const query = new URLSearchParams(location.search);
         const linked = decodeLoadout(query);
         const chosen = query.get("character");
@@ -518,24 +514,20 @@
     }
   }
 
-  /** What a slot holds, by id and name; null for an empty slot or "no item". */
-  function thingIn(slot: Slot): { id: string; name: string; perkRole: string | null } | null {
-    if (!index || !loadout) return null;
-    const id = valueIn(loadout, slot);
-    if (!id || id === NO_ITEM) return null;
-    const { snapshot } = index;
-    const found =
-      slot === "character"
-        ? snapshot.characters[id]
-        : slot === "item"
-          ? snapshot.items[id]
-          : slot === "offering"
-            ? snapshot.offerings[id]
-            : typeof slot === "number"
-              ? snapshot.perks[id]
-              : snapshot.addons[id];
-    if (!found) return null;
-    return { id, name: found.name, perkRole: typeof slot === "number" ? loadout.role : null };
+  /** What an id in a slot stands for. */
+  function thing(slot: Slot, id: string) {
+    if (!index) return undefined;
+    const { characters, perks, items, addons, offerings } = index.snapshot;
+    if (slot === "character") return characters[id];
+    if (slot === "item") return items[id];
+    if (slot === "offering") return offerings[id];
+    return typeof slot === "number" ? perks[id] : addons[id];
+  }
+
+  /** What a slot holds; undefined for an empty slot or "no item". */
+  function thingIn(slot: Slot) {
+    const id = loadout && valueIn(loadout, slot);
+    return id ? thing(slot, id) : undefined;
   }
 
   /**
@@ -543,13 +535,13 @@
    * something else in its place.
    */
   function dropFrom(slot: Slot, how: "ban" | "skip") {
-    const thing = thingIn(slot);
-    if (!thing || reveal.active) return;
-    if (how === "ban") settings.setBanned([thing.id], true);
-    else settings.setAvoided(thing.id, true);
+    const id = thingIn(slot)?.id;
+    if (!id || reveal.active) return;
+    if (how === "ban") settings.setBanned([id], true);
+    else settings.setAvoided(id, true);
     if (pinned.has(slot)) togglePin(slot);
     rerollOne(slot);
-    lastBan = { ...thing, how };
+    lastBan = { slot, id, how };
     // The slot's Ban button now holds something else: move focus off it, so a double click
     // doesn't ban that one too.
     void tick().then(() => focusOn(undoButton));
@@ -593,9 +585,9 @@
     const rightClick = event.type === "contextmenu";
     if (rightClick && window.getSelection()?.toString()) return;
     const { slot, box } = hit;
-    const thing = thingIn(slot);
+    const held = thingIn(slot);
     const fixed = typeof slot === "number" && fixedPerks;
-    if (fixed || (!thing && slot !== "item")) return;
+    if (fixed || (!held && slot !== "item")) return;
     event.preventDefault();
     const name = slotName(slot);
     const locked = pinned.has(slot);
@@ -615,7 +607,7 @@
       hint: locked ? "Rolls will change it again" : "Rolls keep it",
       action: () => togglePin(slot),
     });
-    if (thing) {
+    if (held) {
       items.push(
         {
           label: "Skip for now",
@@ -634,10 +626,11 @@
     const rect = box.getBoundingClientRect();
     const fromKeyboard = event.clientX === 0 && event.clientY === 0;
     void slotMenu?.show(
-      thing?.name ?? "No item",
+      held?.name ?? "No item",
       items,
       fromKeyboard ? rect.left + 16 : event.clientX,
       fromKeyboard ? rect.top + 16 : event.clientY,
+      held && language.shown,
     );
   }
 
@@ -791,12 +784,6 @@
       return;
     }
     event.preventDefault();
-  }
-
-  function ownerLabel(ownerId: string | null): string {
-    if (ownerId === null) return "General perk";
-    const owner = index?.snapshot.characters[ownerId];
-    return owner ? `${owner.name}’s perk` : "Unique perk";
   }
 
   const roles: { value: RoleChoice; label: string }[] = [
@@ -1019,15 +1006,17 @@
       <p class="rounded-md border-l-4 border-rule bg-raised px-4 py-2.5 text-quiet">{notice}</p>
     {/if}
     {#if lastBan}
+      {@const { slot, id, how } = lastBan}
+      {@const perk = typeof slot === "number" ? index?.snapshot.perks[id] : undefined}
       <div
         class={[
           "flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 bg-raised px-4 py-2.5 text-quiet",
-          lastBan.how === "ban" ? "border-stain/70" : "border-rule",
+          how === "ban" ? "border-stain/70" : "border-rule",
         ]}
       >
         <p role="status">
-          <span class="text-ink" translate="no">{lastBan.name}</span>
-          {lastBan.how === "ban"
+          <span class="text-ink" lang={language.shown} translate="no">{thing(slot, id)?.name}</span>
+          {how === "ban"
             ? "is banned and won’t be rolled again."
             : "is skipped until you close this tab."}
         </p>
@@ -1040,14 +1029,14 @@
           >
             Undo
           </button>
-          {#if lastBan.how === "ban" && lastBan.perkRole}
+          {#if how === "ban" && perk}
             <a
-              href="/perks/?side={lastBan.perkRole}#perk-{encodeURIComponent(lastBan.id)}"
+              href="/perks/?side={perk.role}#perk-{encodeURIComponent(id)}"
               class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
             >
               See banned perks
             </a>
-          {:else if lastBan.how === "ban"}
+          {:else if how === "ban"}
             <button
               type="button"
               class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
@@ -1087,7 +1076,7 @@
       <!-- What they carry, on one sheet. -->
       <div
         class={[
-          "sheet @container relative flex flex-col rounded-xl border border-rule",
+          "sheet @container/build relative flex flex-col rounded-xl border border-rule",
           character.role === "killer" ? "light-killer" : "light-survivor",
         ]}
       >
@@ -1130,7 +1119,7 @@
                 {perk}
                 {slot}
                 icon={iconUrl(icons?.perks[perk.id])}
-                owner={ownerLabel(perk.ownerId)}
+                owner={perk.ownerId ? (index?.snapshot.characters[perk.ownerId] ?? null) : null}
                 locked={pinned.has(slot)}
                 fixed={fixedPerks}
                 open={openEffects.has(slot)}
@@ -1204,11 +1193,12 @@
   {/if}
 </div>
 
-{#if index && icons}
+{#if site && index && icons}
   {#if panels.settings}
     <SettingsPanel
       bind:this={settingsPanel}
       snapshot={index.snapshot}
+      english={site.english}
       {icons}
       {settings}
       {sync}
@@ -1219,6 +1209,7 @@
     <CharacterPicker
       bind:this={picker}
       snapshot={index.snapshot}
+      english={site.english}
       {icons}
       current={pinned.has("character") ? (loadout?.characterId ?? null) : null}
       onPick={pickCharacter}

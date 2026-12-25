@@ -1,6 +1,9 @@
 <script lang="ts">
-  import type { Perk } from "@fogroll/schema";
+  import type { Character, Perk } from "@fogroll/schema";
+  import { widestWord } from "@fogroll/theme/names.ts";
+  import { language } from "#lib/data.svelte.ts";
   import type { Phase } from "#lib/reveal.svelte.ts";
+  import PerkOwner from "./PerkOwner.svelte";
   import SlotControls from "./SlotControls.svelte";
 
   interface Props {
@@ -8,8 +11,8 @@
     /** Its place in the loadout, from 0. */
     slot: number;
     icon: string | null;
-    /** Whose perk it is: "General perk", "The Plague’s perk". */
-    owner: string;
+    /** Whose perk it is; null for a general perk. */
+    owner: Character | null;
     locked: boolean;
     /** Adept's perks come with the character: nothing to lock, re-roll or ban. */
     fixed: boolean;
@@ -48,8 +51,11 @@
     onDrop,
   }: Props = $props();
 
-  /** Where the name's last word starts: the phone's little arrow stays on one line with it. */
-  const cut = $derived(perk.name.lastIndexOf(" ") + 1);
+  /**
+   * Where the name's last two letters start: the phone's little arrow stays on one line with them,
+   * and so with their word, unless that's too long for a line or in a script without spaces.
+   */
+  const cut = $derived(perk.name.search(/[^ ]{1,2}$/u));
   const art = "relative size-11 sm:size-15 @2xl:size-18";
 </script>
 
@@ -111,13 +117,16 @@
       <div
         class={[
           entrance,
-          "lines veil min-w-0 py-1 max-[18rem]:col-span-2 sm:col-span-2 sm:self-end sm:py-0",
+          "lines veil @container min-w-0 py-1 max-[18rem]:col-span-2 sm:col-span-2 sm:self-end sm:py-0",
           phase === "spinning" && "veiled",
         ]}
         style:--delay={delay}
       >
+        <!-- 0.9 is the arrow, with the space before it. -->
         <h3
-          class="font-display text-xl leading-[1.1] font-semibold wrap-break-word text-ink sm:leading-tight @2xl:text-2xl @2xl:leading-tight"
+          class="font-display fit-xl leading-[1.375rem] font-semibold wrap-break-word text-ink max-sm:hyphens-from-14 sm:leading-tight @2xl/build:fit-2xl @2xl/build:leading-tight"
+          style:--widest={widestWord(perk.name, { end: 0.9 })}
+          lang={language.shown}
           translate="no"
         >
           {perk.name.slice(0, cut)}<span class="whitespace-nowrap max-[18rem]:whitespace-normal">
@@ -126,7 +135,7 @@
             )}
           </span>
         </h3>
-        <p class="text-sm text-quiet italic max-sm:leading-tight">{owner}</p>
+        <p class="text-sm text-quiet italic max-sm:leading-tight"><PerkOwner {owner} /></p>
       </div>
     {/key}
 
@@ -175,7 +184,9 @@
 
   <div id="effect-{slot}" hidden={!open} class="px-3 pb-3.5 @2xl:px-4 @2xl:pb-4">
     <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
-    <div class="perk-text text-sm leading-relaxed text-quiet">{@html perk.descriptionHtml}</div>
+    <div class="perk-text text-sm leading-relaxed text-quiet" lang={language.shown}>
+      {@html perk.descriptionHtml}
+    </div>
     {#if !fixed}
       <!-- What wider screens keep under the name, and a mouse finds in the right-click menu. -->
       <div class="mt-3 flex gap-2 font-display text-lg sm:pointer-fine:hidden">
@@ -200,19 +211,31 @@
 <style>
   /*
    * On a phone the name and whose perk it is share two lines, so all four perks fit under their
-   * character. When the name needs both, its owner wraps into a second column, past the edge and
-   * out of sight. Narrower than any phone (or zoomed in), they take all the room they need.
+   * character. This box is as tall as a name of one line with its owner, or as a longer name alone:
+   * the owner then stands below it, out of sight but for screen readers. (The name's lines are as
+   * high in every size, so two of a smaller one fill the box as well.) Narrower than any phone (or
+   * zoomed in), they take all the room they need.
    */
   @media (22.4rem <= width < 40rem) {
     .lines {
-      display: flex;
-      flex-flow: column wrap;
-      justify-content: center;
-      height: 3.375rem;
-      overflow-x: clip;
+      min-height: 2.6rem;
+      margin-block: 0.25rem;
+      padding-block: 0;
+      /* Not by `overflow`, which would take the feet of a last line's letters too. */
+      clip-path: inset(0 0 -0.1rem);
     }
-    .lines > * {
-      width: 100%;
+    .lines > p {
+      --tall: 1.2rem;
+      height: var(--tall);
+      margin-bottom: calc(-1 * var(--tall));
+      padding-top: 0.1rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
+  }
+  /* Chinese names have few spaces but often a colon: the line ends there, not anywhere. */
+  h3:lang(zh) {
+    word-break: keep-all;
   }
 </style>

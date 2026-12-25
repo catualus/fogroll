@@ -12,7 +12,7 @@
   import Portrait from "#lib/components/Portrait.svelte";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
-  import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
+  import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.svelte.ts";
   import { matches, roster, type RosterEntry } from "#lib/roster.ts";
   import { asTyped } from "#lib/search.ts";
 
@@ -41,8 +41,8 @@
   const sides = $derived(
     data
       ? {
-          survivor: roster(data.index.snapshot, "survivor"),
-          killer: roster(data.index.snapshot, "killer"),
+          survivor: roster(data.index.snapshot, "survivor", data.english),
+          killer: roster(data.index.snapshot, "killer", data.english),
         }
       : null,
   );

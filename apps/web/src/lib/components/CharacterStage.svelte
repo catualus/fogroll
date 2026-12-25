@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Character } from "@fogroll/schema";
+  import { widestWord } from "@fogroll/theme/names.ts";
+  import { language } from "#lib/data.svelte.ts";
   import type { Phase } from "#lib/reveal.svelte.ts";
   import Crows from "./Crows.svelte";
   import Embers from "./Embers.svelte";
@@ -40,6 +42,8 @@
   }: Props = $props();
 
   const killer = $derived(character.role === "killer");
+  /** An Asian name's parts, each with the dot behind it: a line may end after one, not within. */
+  const parts = $derived(character.name.match(/[^・･·‧•]+[・･·‧•]*/gu) ?? []);
 </script>
 
 <!--
@@ -84,7 +88,7 @@
       </span>
     </div>
   {/key}
-  <div class="relative min-w-0 flex-1 pb-2 sm:pb-5 lg:-mt-10 lg:pb-0">
+  <div class="@container relative min-w-0 flex-1 pb-2 sm:pb-5 lg:-mt-10 lg:pb-0">
     <div class="flex items-center gap-1 max-sm:justify-between sm:gap-3">
       {#key character.role}
         <p
@@ -107,12 +111,24 @@
       <div class="rise" style:--delay="60ms">
         <div class={["veil", phase === "spinning" && "veiled"]}>
           <h2
-            class="font-display text-4xl leading-[0.95] font-bold tracking-tight text-ink sm:text-7xl sm:leading-[0.92] lg:text-6xl xl:text-7xl"
+            class="font-display fit-4xl leading-[0.95] font-bold tracking-tight wrap-break-word break-keep text-ink sm:fit-7xl sm:leading-[0.92] lg:fit-6xl xl:fit-7xl"
+            style:--widest={widestWord(character.name, { whole: true })}
+            lang={language.shown}
             translate="no"
           >
-            {character.name}
+            {#if parts.length === 1}
+              {character.name}
+            {:else}
+              {#each parts as part, i (i)}<wbr /><span class="whitespace-nowrap">
+                  {part}
+                </span>{/each}
+            {/if}
           </h2>
-          <p class="mt-1 truncate text-sm text-quiet italic sm:mt-2 sm:text-lg" translate="no">
+          <p
+            class="mt-1 truncate text-sm text-quiet italic sm:mt-2 sm:text-lg"
+            lang={character.dlcId === null ? undefined : language.shown}
+            translate="no"
+          >
             {chapter}
           </p>
         </div>

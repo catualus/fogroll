@@ -48,6 +48,8 @@ export interface RemoteView {
   ironman: { beaten: number; total: number } | null;
   character: { name: string; role: "survivor" | "killer"; portrait: string | null } | null;
   perks: { name: string; icon: string | null }[];
+  /** The language of every name in the message; missing from older helpers, whose are English. */
+  lang?: string;
   /** The challenge the loadout was rolled under; missing from helpers older than this. */
   challenge?: string | null;
   recent: Result[];
@@ -137,24 +139,26 @@ export interface StateMessage {
 }
 
 /**
- * The most a state message may take as JSON. Sealed and base64-encoded it grows by about a third,
- * and the relay refuses anything over 16 KiB.
+ * The most bytes a state message may take as JSON. Sealed and base64-encoded it grows by about a
+ * third, and the relay refuses anything over 16 KiB.
  */
 export const STATE_LIMIT = 11_000;
 
-/** Shortens the character table until the message fits under STATE_LIMIT. */
+/** How many bytes a message is sealed from: a Japanese letter is three. */
+const bytes = (message: StateMessage) => new TextEncoder().encode(JSON.stringify(message)).length;
+
+/** Leaves the last characters out of the table until the message fits under STATE_LIMIT. */
 export function fit(message: StateMessage) {
   const stats = message.stats;
-  while (stats && stats.characters.length > 0 && JSON.stringify(message).length > STATE_LIMIT) {
-    const keep = Math.floor(stats.characters.length / 2);
-    stats.more += stats.characters.length - keep;
-    stats.characters = stats.characters.slice(0, keep);
+  while (stats && stats.characters.length > 0 && bytes(message) > STATE_LIMIT) {
+    stats.characters = stats.characters.slice(0, -1);
+    stats.more++;
   }
 }
 
 /**
- * What the helper answered, without the perks of a new loadout. It names them all, for someone who
- * pressed a hotkey with its window out of sight; a phone shows them already, and has little room.
+ * What the helper answered, without the perks of a new loadout. Helpers up to 0.2.9 name them all;
+ * a phone shows them already, and has little room.
  */
 export function brief(answer: string): string {
   return answer.replace(/(New loadout: .+?), with [^.]+\./, "$1.");

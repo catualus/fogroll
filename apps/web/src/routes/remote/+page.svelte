@@ -361,7 +361,11 @@
       <div class="mt-4 grid grid-cols-1 items-start gap-x-10 gap-y-8 sm:mt-8 sm:grid-cols-2">
         <div class="grid grid-cols-1 gap-y-4">
           {#if latest.history?.length}
-            <RemoteResults recent={latest.view.recent} history={latest.history} />
+            <RemoteResults
+              recent={latest.view.recent}
+              history={latest.history}
+              lang={latest.view.lang}
+            />
           {/if}
           <div class="text-lg">
             {@render toggle({
@@ -387,7 +391,7 @@
           </div>
         </div>
         {#if latest.stats && latest.stats.matches > 0}
-          <RemoteStats stats={latest.stats} />
+          <RemoteStats stats={latest.stats} lang={latest.view.lang} />
         {/if}
       </div>
     {/if}

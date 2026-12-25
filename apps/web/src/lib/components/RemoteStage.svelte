@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RemoteView, Result } from "@fogroll/remote";
+  import { widestRow, widestWord } from "@fogroll/theme/names.ts";
   import Portrait from "./Portrait.svelte";
 
   interface Props {
@@ -19,6 +20,7 @@
     void: "text-ink",
   };
   const number = $derived(String(view.ironman ? view.ironman.beaten : view.current));
+  const perkNames = $derived(view.perks.map(({ name }) => name));
 </script>
 
 <!--
@@ -76,7 +78,12 @@
   </section>
 
   <section aria-label="Your loadout" class="@container relative mt-2">
-    <h2 class="font-display text-3xl leading-none font-bold tracking-tight" translate="no">
+    <h2
+      class="font-display fit-3xl leading-none font-bold tracking-tight wrap-break-word break-keep"
+      style:--widest={widestWord(view.character?.name ?? "", { whole: true })}
+      lang={view.character ? view.lang : undefined}
+      translate="no"
+    >
       {view.character?.name ?? "No loadout yet"}
     </h2>
     <div class="flex flex-wrap items-center justify-between gap-x-3">
@@ -108,14 +115,26 @@
       </button>
     </div>
     {#if view.perks.length}
-      <ul class="grid grid-cols-2 gap-x-3 gap-y-1 @max-[16rem]:grid-cols-1" aria-label="Perks">
+      <ul
+        class="names @container grid grid-cols-1 gap-x-3 gap-y-1 [--all:var(--one)] [--beside:3.25rem] [--least:0.8125rem] [--other:3.25rem] @min-[16rem]:grid-cols-[repeat(2,minmax(min-content,1fr))] @min-[16rem]:[--all:var(--two)] @min-[16rem]:[--other:7.25rem]"
+        style:--one={widestRow(perkNames, 1)}
+        style:--two={widestRow(perkNames, 2)}
+        lang={view.lang}
+        aria-label="Perks"
+      >
         {#each view.perks as perk, i (i)}
-          <li class="flex min-h-11 min-w-0 items-center gap-2" translate="no">
+          <li
+            class="flex min-h-11 items-center gap-2"
+            style:--widest={widestWord(perk.name)}
+            translate="no"
+          >
             <span class="relative grid size-11 shrink-0 place-items-center">
               <span class="perk-tile size-[1.85rem] rotate-45"></span>
               {#if perk.icon}<img src={perk.icon} alt="" class="relative size-11" />{/if}
             </span>
-            <span class="min-w-0 font-display text-base leading-[1.1] font-medium">
+            <span
+              class="name hyphens-from-13 min-w-0 font-display leading-[1.1] font-medium @min-[19rem]:hyphens-from-18"
+            >
               {perk.name}
             </span>
           </li>

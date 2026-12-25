@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { RemoteMatch, RemoteView, Result } from "@fogroll/remote";
+  import { widestWord } from "@fogroll/theme/names.ts";
 
   interface Props {
     /** The last few results, newest first, for a quick look. */
     recent: RemoteView["recent"];
     /** The latest ones in full, newest first. */
     history: RemoteMatch[];
+    /** The language of the characters' names. */
+    lang: string | undefined;
   }
 
-  let { recent, history }: Props = $props();
+  let { recent, history, lang }: Props = $props();
 
   const LETTER: Record<Result, string> = { win: "W", loss: "L", draw: "D", void: "V" };
   const WORD: Record<Result, string> = { win: "Win", loss: "Loss", draw: "Draw", void: "Void" };
@@ -82,8 +85,12 @@
         <span class={["w-11 shrink-0 font-display text-lg font-bold", WORD_LOOK[match.result]]}>
           {WORD[match.result]}
         </span>
-        <span class="min-w-16 flex-1 wrap-break-word">
-          <span class="block font-display text-lg leading-tight font-medium">
+        <span class="@container min-w-16 flex-1 wrap-break-word">
+          <span
+            class="block font-display fit-lg leading-tight font-medium"
+            style:--widest={widestWord(match.character)}
+            lang={match.character ? lang : undefined}
+          >
             {match.character || "No loadout"}
           </span>
           {#if match.detail}

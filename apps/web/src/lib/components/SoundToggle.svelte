@@ -8,7 +8,7 @@
 <!-- Sound on or off: a speaker, with waves when on and a cross when off. -->
 <button
   type="button"
-  class="grid size-10 place-items-center rounded-md text-quiet transition-[color,background-color,transform] duration-150 ease-out hover:bg-raised hover:text-ink active:scale-[0.97] aria-pressed:text-accent"
+  class="grid size-10 place-items-center rounded-md text-quiet max-[24rem]:w-9 transition-[color,background-color,transform] duration-150 ease-out hover:bg-raised hover:text-ink active:scale-[0.97] aria-pressed:text-accent"
   aria-pressed={sound.enabled}
   aria-label="Sound"
   title={sound.enabled ? "Sound on" : "Sound off"}

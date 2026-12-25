@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { RemoteCharacter, RemoteStats } from "@fogroll/remote";
 
-  let { stats }: { stats: RemoteStats } = $props();
+  interface Props {
+    stats: RemoteStats;
+    /** The language of the characters' names. */
+    lang: string | undefined;
+  }
+
+  let { stats, lang }: Props = $props();
 
   /** Characters the table shows before "Show all". */
   const FEW = 8;
@@ -39,7 +45,7 @@
   <ul class="mt-3 space-y-1 text-quiet">
     {#if stats.current}
       <li>
-        <span class="font-display text-ink">{stats.current.name}:</span>
+        <span class="font-display text-ink" {lang}>{stats.current.name}:</span>
         {stats.current.matches} played, {pct(stats.current.winRate)} won{average(stats.current)}
       </li>
     {/if}
@@ -82,6 +88,7 @@
               <th
                 scope="row"
                 class="py-2 pl-3 text-left font-display text-base leading-tight font-medium"
+                {lang}
               >
                 {c.name}
               </th>

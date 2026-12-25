@@ -1,7 +1,7 @@
 <script lang="ts">
   import { openShrine, shrineEntries, shrineTimeLeft } from "@fogroll/engine";
   import type { Shrine } from "@fogroll/schema";
-  import { iconUrl, type SiteData } from "../data.ts";
+  import { iconUrl, language, type SiteData } from "../data.svelte.ts";
   import { perkAnchor } from "../perks.ts";
 
   interface Props {
@@ -88,11 +88,16 @@
               <span class="max-w-full min-w-0 wrap-break-word">
                 <span
                   class="block font-display text-xl leading-tight font-semibold text-ink group-hover:underline group-hover:decoration-accent group-hover:underline-offset-2"
+                  lang={language.shown}
                   translate="no"
                 >
                   {entry.perk.name}
                 </span>
-                <span class="block text-sm leading-snug text-quiet" translate="no">
+                <span
+                  class="block text-sm leading-snug text-quiet"
+                  lang={entry.owner ? language.shown : undefined}
+                  translate="no"
+                >
                   {entry.owner ? entry.owner.name : "General perk"}
                 </span>
                 <span class="block text-sm text-ink">

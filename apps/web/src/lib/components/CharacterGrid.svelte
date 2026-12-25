@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { iconUrl, type Icons } from "../data.ts";
+  import { iconUrl, language, type Icons } from "../data.svelte.ts";
   import type { RosterEntry } from "../roster.ts";
   import Portrait from "./Portrait.svelte";
 
@@ -88,15 +88,17 @@
         <span class="relative block border-t border-rule px-2.5 pt-1.5 pb-2">
           <span
             class="block font-display text-lg leading-tight font-semibold wrap-break-word text-ink"
+            lang={language.shown}
             translate="no"
           >
             {character.name}
           </span>
           <span
             class="block truncate text-xs text-quiet italic @max-[17.5rem]:wrap-break-word @max-[17.5rem]:whitespace-normal"
+            lang={off || character.dlcId === null ? undefined : language.shown}
             translate="no"
           >
-            {mode.kind === "toggle" && off ? "Not owned" : chapter}
+            {off ? "Not owned" : chapter}
           </span>
         </span>
       {/snippet}

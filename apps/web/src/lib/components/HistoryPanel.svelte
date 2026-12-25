@@ -2,7 +2,7 @@
   import { challengeLabel, decodeLoadout } from "@fogroll/engine";
   import type { Snapshot } from "@fogroll/schema";
   import { focusOn, showPanel, unring } from "@fogroll/theme/focus.ts";
-  import { iconUrl, type Icons } from "../data.ts";
+  import { iconUrl, language, type Icons } from "../data.svelte.ts";
   import { ago, HISTORY_LIMIT, type HistoryEntry } from "../history.ts";
   import ConfirmButton from "./ConfirmButton.svelte";
   import Portrait from "./Portrait.svelte";
@@ -104,6 +104,7 @@
               >
                 <span
                   class="min-w-0 font-display text-xl leading-tight font-semibold wrap-break-word text-ink"
+                  lang={language.shown}
                   translate="no"
                 >
                   {character.name}

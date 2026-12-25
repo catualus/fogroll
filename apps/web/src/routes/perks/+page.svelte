@@ -2,15 +2,16 @@
   import { openShrine, perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
   import { focusOn } from "@fogroll/theme/focus.ts";
+  import { widestWord } from "@fogroll/theme/names.ts";
   import { onMount, tick } from "svelte";
   import { afterNavigate, goto } from "$app/navigation";
+  import PerkOwner from "#lib/components/PerkOwner.svelte";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
-  import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
+  import { iconUrl, language, shrine, siteData, type SiteData } from "#lib/data.svelte.ts";
   import {
     categoryLabel,
     filterPerks,
-    ownerLabel,
     perkCard,
     perkCategories,
     perkEntries,
@@ -40,8 +41,8 @@
   const sides = $derived(
     data
       ? {
-          survivor: perkEntries(data.index.snapshot, "survivor"),
-          killer: perkEntries(data.index.snapshot, "killer"),
+          survivor: perkEntries(data.index.snapshot, "survivor", data.english),
+          killer: perkEntries(data.index.snapshot, "killer", data.english),
         }
       : null,
   );
@@ -350,7 +351,7 @@
         </p>
         <!-- The list is the container, not each card: Firefox counts a card far off screen as empty
              when it is one itself (Mozilla bug 1979805). -->
-        <ul class="@container mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+        <ul class="@container/list mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2">
           {#each shown as entry, i (entry.perk.id)}
             {const banned = $derived(settings.banned.has(entry.perk.id))}
             {const icon = $derived(iconUrl(data?.icons.perks[entry.perk.id]))}
@@ -386,18 +387,21 @@
                     />
                   {/if}
                 </span>
-                <div class="min-w-0 flex-1 @max-[19rem]:order-last @max-[19rem]:basis-full">
+                <div
+                  class="@container min-w-0 flex-1 @max-[19rem]:order-last @max-[19rem]:basis-full"
+                >
                   <h3
-                    class="font-display text-2xl leading-tight font-semibold text-ink"
+                    class="font-display fit-2xl leading-tight font-semibold wrap-break-word text-ink @max-[19rem]/list:hyphens-from-10"
+                    style:--widest={widestWord(entry.perk.name)}
+                    lang={language.shown}
                     translate="no"
                   >
                     {entry.perk.name}
                   </h3>
                   <p class="text-sm text-quiet italic">
-                    {[
-                      ownerLabel(entry),
-                      ...entry.perk.categories.map((c) => categoryLabel(c).toLowerCase()),
-                    ].join(", ")}
+                    <PerkOwner owner={entry.owner} />{entry.perk.categories
+                      .map((c) => `, ${categoryLabel(c).toLowerCase()}`)
+                      .join("")}
                   </p>
                   {#if inShrine.has(entry.perk.id)}
                     <p class="mt-1 text-sm text-ink">In the Shrine of Secrets this week.</p>
@@ -428,7 +432,10 @@
                 </button>
               </div>
               <!-- Sanitized at build time to b, em, br, ul and li with no attributes. -->
-              <div class="perk-text mt-3 text-sm leading-relaxed text-quiet">
+              <div
+                class="perk-text mt-3 text-sm leading-relaxed text-quiet @max-[19rem]/list:wrap-break-word @max-[19rem]/list:hyphens-from-10"
+                lang={language.shown}
+              >
                 {@html entry.perk.descriptionHtml}
               </div>
               {#if !entry.disabled}
@@ -461,15 +468,6 @@
   }
   .near {
     content-visibility: visible;
-  }
-  /* In a card that narrow a long word breaks, rather than run out of it. */
-  @container (width < 19rem) {
-    .perk-card h3,
-    .perk-text {
-      hyphens: auto;
-      hyphenate-limit-chars: 10 4 4;
-      overflow-wrap: break-word;
-    }
   }
   /* The perk a link pointed at glows once. */
   .linked {

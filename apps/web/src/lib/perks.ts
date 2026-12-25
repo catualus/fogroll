@@ -10,7 +10,7 @@ export interface PerkEntry {
   owner: Character | null;
   /** Behaviour has turned it off for now, so it's never rolled. */
   disabled: boolean;
-  /** Name, owner and effect, folded for searching. */
+  /** Name, owner and effect, folded for searching, and the English name and owner. */
   haystack: string;
 }
 
@@ -38,18 +38,28 @@ export function plainText(html: string): string {
     .trim();
 }
 
-/** Every perk of a side, by name. */
-export function perkEntries(snapshot: Snapshot, role: Role): PerkEntry[] {
+/**
+ * Every perk of a side, by name. With the names in another language, `english` is the data they
+ * were laid over: guides and streams mostly use the English ones, so those are found too.
+ */
+export function perkEntries(snapshot: Snapshot, role: Role, english = snapshot): PerkEntry[] {
   const disabled = new Set(snapshot.disabled.map((d) => d.id));
   return Object.values(snapshot.perks)
     .filter((perk) => perk.role === role)
     .map((perk) => {
       const owner = perk.ownerId === null ? null : (snapshot.characters[perk.ownerId] ?? null);
+      const searched = [
+        perk.name,
+        owner?.name,
+        plainText(perk.descriptionHtml),
+        english.perks[perk.id]?.name,
+        owner && english.characters[owner.id]?.name,
+      ];
       return {
         perk,
         owner,
         disabled: disabled.has(perk.id),
-        haystack: fold(`${perk.name} ${owner?.name ?? ""} ${plainText(perk.descriptionHtml)}`),
+        haystack: fold(searched.filter(Boolean).join(" ")),
       };
     })
     .sort((a, b) => a.perk.name.localeCompare(b.perk.name));
@@ -77,10 +87,6 @@ export function perkCategories(entries: readonly PerkEntry[]): string[] {
 }
 
 export { categoryLabel } from "@fogroll/engine";
-
-export function ownerLabel(entry: PerkEntry): string {
-  return entry.owner ? `${entry.owner.name}’s perk` : "General perk";
-}
 
 /** What a link to a perk's entry ends in: /perks/#perk-<id>. */
 export const perkAnchor = (perkId: string) => `perk-${perkId}`;

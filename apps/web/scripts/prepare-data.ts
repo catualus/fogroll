@@ -4,10 +4,12 @@
  * - static/data/snapshot.<hash>.json: minified, named by content hash so browsers can cache it
  *   forever and still pick up a new game version immediately.
  *   It also carries `icons`: per kind (perks, characters, items, ...), id → file in static/icons/.
+ * - static/data/words.<language>.<hash>.json: the names and perk texts of one other language, for
+ *   whoever reads those.
  * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run, and small
  *   copies of a few for the roller's spin.
  * - src/lib/generated/spin.json: where those copies are, per side.
- * - src/lib/generated/data.json: the file name plus game version and date, bundled into the app.
+ * - src/lib/generated/data.json: the file names plus game version and date, bundled into the app.
  * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot,
  *   plus helper-flags.json: switches the maintainer can flip for every helper without a release.
  * Both carry this week's Shrine of Secrets too, when `pnpm shrine` has fetched it.
@@ -23,7 +25,8 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createIndex, DEFAULT_PREFS, roll, rollSettingsFrom } from "@fogroll/engine";
-import { IconIndex, Manifest, Shrine, Snapshot, type Role } from "@fogroll/schema";
+import { IconIndex, Manifest, Shrine, Snapshot, Translation, type Role } from "@fogroll/schema";
+import { LANGUAGES } from "@fogroll/schema/languages";
 import sharp from "sharp";
 
 const APP = resolve(import.meta.dirname, "..");
@@ -74,6 +77,7 @@ if (allowMissing && !existsSync(join(GENERATED, "snapshot.json"))) {
       snapshotFile: "data/missing.json",
       gameVersion: "unknown",
       generatedAt: new Date(0).toISOString(),
+      languages: [],
       sources: [],
       shrine: null,
     },
@@ -179,16 +183,33 @@ const generatedAt = new Date(
   Math.max(...Object.values(snapshot.upstreamVersions).map((v) => v.lastUpdate)) * 1000,
 ).toISOString();
 
+/** The files for static/data/, by name. */
+const dataFiles = new Map<string, string>();
+/** Adds one, named by its content. */
+function dataFile(name: string, data: unknown): string {
+  const content = JSON.stringify(data);
+  const hash = createHash("sha256").update(content).digest("hex").slice(0, 12);
+  const file = `${name}.${hash}.json`;
+  dataFiles.set(file, content);
+  return file;
+}
+
 // The site's data file: the snapshot plus where each icon is.
-const content = JSON.stringify({ ...snapshot, generatedAt, icons });
-const hash = createHash("sha256").update(content).digest("hex").slice(0, 12);
-const file = `snapshot.${hash}.json`;
+const file = dataFile("snapshot", { ...snapshot, generatedAt, icons });
+
+/** The languages the names and perk texts come in besides English, and where each one is. */
+const languages: { code: string; file: string }[] = [];
+for (const { code } of LANGUAGES) {
+  if (manifest.languages[code] === undefined) continue;
+  const words = Translation.parse(await readJson(join(GENERATED, "languages", `${code}.json`)));
+  languages.push({ code, file: `data/${dataFile(`words.${code}`, words)}` });
+}
 
 await mkdir(DATA_DIR, { recursive: true });
 for (const old of await readdir(DATA_DIR)) {
-  if (old.startsWith("snapshot.") && old !== file) await rm(join(DATA_DIR, old));
+  if (/^(snapshot|words)\./.test(old) && !dataFiles.has(old)) await rm(join(DATA_DIR, old));
 }
-await writeFile(join(DATA_DIR, file), content);
+for (const [name, content] of dataFiles) await writeFile(join(DATA_DIR, name), content);
 
 // This week's shrine, from `pnpm shrine`, if it ran and the shrine is still open. Small, so it
 // rides in the meta rather than a file of its own.
@@ -204,6 +225,7 @@ const meta = {
   snapshotFile: `data/${file}`,
   gameVersion: manifest.gameVersion,
   generatedAt,
+  languages,
   sources: iconIndex ? [...manifest.sources, iconIndex.source] : manifest.sources,
   shrine,
 };
@@ -260,6 +282,7 @@ await writeFile(
   JSON.stringify({ ...meta, flags: await helperFlags() }),
 );
 
+const kilobytes = (dataFiles.get(file)!.length / 1024).toFixed(0);
 console.log(
-  `Prepared ${file} (game ${manifest.gameVersion}, ${(content.length / 1024).toFixed(0)} KB)`,
+  `Prepared ${file} (game ${manifest.gameVersion}, ${kilobytes} KB, ${languages.length} more languages)`,
 );

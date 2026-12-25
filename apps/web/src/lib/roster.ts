@@ -8,6 +8,8 @@ export interface RosterEntry {
   character: Character;
   /** "Base game" or the chapter's name. */
   chapter: string;
+  /** Both names, folded for searching, and the English ones. */
+  haystack: string;
 }
 
 export interface Chapter {
@@ -26,8 +28,11 @@ export function chapterName(snapshot: Snapshot, dlcId: string | null): string {
   return snapshot.dlc[dlcId]?.name ?? "DLC";
 }
 
-/** Everyone of one side, oldest first. */
-export function roster(snapshot: Snapshot, role: Role): RosterEntry[] {
+/**
+ * Everyone of one side, oldest first. With the names in another language, `english` is the data
+ * they were laid over, for searches to find those names too.
+ */
+export function roster(snapshot: Snapshot, role: Role, english = snapshot): RosterEntry[] {
   return Object.values(snapshot.characters)
     .filter((character) => character.role === role)
     .sort(
@@ -35,7 +40,16 @@ export function roster(snapshot: Snapshot, role: Role): RosterEntry[] {
         chapterOrder(snapshot, a.dlcId).localeCompare(chapterOrder(snapshot, b.dlcId)) ||
         a.name.localeCompare(b.name),
     )
-    .map((character) => ({ character, chapter: chapterName(snapshot, character.dlcId) }));
+    .map((character) => {
+      const chapter = chapterName(snapshot, character.dlcId);
+      const searched = [
+        character.name,
+        chapter,
+        english.characters[character.id]?.name,
+        chapterName(english, character.dlcId),
+      ];
+      return { character, chapter, haystack: fold(searched.filter(Boolean).join(" ")) };
+    });
 }
 
 /** Characters grouped by chapter, oldest first; survivors before killers within one. */
@@ -60,6 +74,5 @@ export function chapters(snapshot: Snapshot): Chapter[] {
 
 /** Whether a search finds them, by their name and chapter. */
 export function matches(entry: RosterEntry, query: string): boolean {
-  const text = fold(`${entry.character.name} ${entry.chapter}`);
-  return words(query).every((word) => text.includes(word));
+  return words(query).every((word) => entry.haystack.includes(word));
 }

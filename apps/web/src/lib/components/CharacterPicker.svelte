@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Role, Snapshot } from "@fogroll/schema";
   import { showPanel, unring } from "@fogroll/theme/focus.ts";
-  import type { Icons } from "../data.ts";
+  import type { Icons } from "../data.svelte.ts";
   import { matches, roster } from "../roster.ts";
   import { asTyped } from "../search.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
@@ -9,6 +9,8 @@
 
   interface Props {
     snapshot: Snapshot;
+    /** The same with the English names, for the search. */
+    english: Snapshot;
     icons: Icons;
     /** The character on screen now, marked in the grid. */
     current: string | null;
@@ -18,7 +20,7 @@
     onRandom: () => void;
   }
 
-  let { snapshot, icons, current, onPick, onRandom }: Props = $props();
+  let { snapshot, english, icons, current, onPick, onRandom }: Props = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   let side = $state<string>("survivor");
@@ -31,8 +33,8 @@
   }
 
   const sides = $derived({
-    survivor: roster(snapshot, "survivor"),
-    killer: roster(snapshot, "killer"),
+    survivor: roster(snapshot, "survivor", english),
+    killer: roster(snapshot, "killer", english),
   });
   const tabs = $derived([
     { id: "survivor", label: "Survivors", count: String(sides.survivor.length) },

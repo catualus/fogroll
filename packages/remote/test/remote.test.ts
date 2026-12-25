@@ -180,14 +180,33 @@ describe("fitting a state message", () => {
     expect(message.stats!.more).toBe(60);
   });
 
-  it("shortens the character table until the sealed message fits the relay", async () => {
-    const message = worstCase();
+  /** What a message takes once it's sealed, and how much of its table is left. */
+  async function fitted(message: StateMessage) {
     fit(message);
-    expect(JSON.stringify(message).length).toBeLessThanOrEqual(STATE_LIMIT);
-    const s = message.stats!;
-    expect(s.characters.length).toBeGreaterThan(0);
-    expect(s.characters.length + s.more).toBe(REMOTE_CHARACTERS + 60);
+    const { characters, more } = message.stats!;
+    expect(characters.length + more).toBe(REMOTE_CHARACTERS + 60);
     const { key } = await deriveKeys(newSecret());
     expect((await seal(key, "to-phones", message)).length).toBeLessThan(RELAY_BODY);
+    return characters.length;
+  }
+
+  it("shortens the character table until the sealed message fits the relay", async () => {
+    const message = worstCase();
+    // With names twice as long as the game's: with those the whole table fits.
+    for (const c of message.stats!.characters) c.name = c.name.repeat(2);
+    const left = await fitted(message);
+    // As few as it takes: the next one wouldn't have fitted.
+    expect(left).toBeGreaterThan(20);
+    expect(left).toBeLessThan(REMOTE_CHARACTERS);
+    expect(JSON.stringify(message).length).toBeGreaterThan(STATE_LIMIT - 200);
+  });
+
+  it("counts what names take in bytes, three for each Japanese letter", async () => {
+    const message = worstCase();
+    message.view.lang = "ja";
+    for (const c of message.stats!.characters) c.name = "ながいなまえのひと・テスト".repeat(2);
+    // Short enough by its letters, but not as it's sent.
+    expect(JSON.stringify(message).length).toBeLessThan(STATE_LIMIT);
+    expect(await fitted(message)).toBeLessThan(REMOTE_CHARACTERS);
   });
 });

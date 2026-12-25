@@ -99,6 +99,87 @@
   ::selection {
     background: color-mix(in oklab, var(--accent) 35%, transparent);
   }
+
+  /* Where a line of the game's words may end: in Korean between words, in Japanese never before a
+     small letter, and in a Japanese name between phrases, in browsers that can tell. */
+  :lang(ko) {
+    overflow-wrap: break-word;
+    word-break: keep-all;
+  }
+  :lang(ja) {
+    line-break: strict;
+    &.font-display {
+      word-break: auto-phrase;
+    }
+  }
+}
+
+/*
+ * The game's names and perk texts in its other languages, as `lang` says. In no layer, so these
+ * win over the utilities.
+ *
+ * Barlow Condensed has no Russian letters, and most systems' own are a third wider: first the
+ * condensed ones that Windows, Android and Macs come with. Asian letters fill their square, so at
+ * the same size they'd look far bigger than Barlow Condensed's; they have no italics, only upright
+ * letters pushed over; and the systems' serif ones are too thin to read small.
+ */
+.font-display:lang(ru) {
+  font-family:
+    "Barlow Condensed", Bahnschrift, sans-serif-condensed, "Arial Narrow", system-ui, sans-serif;
+  font-stretch: condensed;
+}
+:is(:lang(ja), :lang(ko), :lang(zh)) {
+  font-style: normal;
+  &.font-display {
+    font-size-adjust: ic-width 0.87;
+    letter-spacing: normal;
+  }
+  &[lang]:not(.font-display) {
+    font-family: system-ui, sans-serif;
+  }
+}
+
+/*
+ * A name's size, as `text-*`, but no bigger than lets its longest word stand in its box (which has
+ * to be an @container). names.ts says how wide that word is, for --widest.
+ */
+@utility fit-* {
+  font-size: clamp(0.8125rem, 100cqi / var(--widest, 1), --value(--text-*, [length]));
+}
+
+/*
+ * Hyphens, in languages the browser knows them for, but only in words of so many letters or more
+ * (`hyphens-from-12`): shorter ones go to the next line whole. Safari has no such limit, only how
+ * many letters have to be before and after a hyphen.
+ */
+@utility hyphens-from-* {
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  hyphenate-limit-chars: --value(integer) 5 5;
+  -webkit-hyphenate-limit-before: calc(--value(integer) / 2);
+  -webkit-hyphenate-limit-after: calc(--value(integer) / 2);
+}
+
+/*
+ * Names in columns beside each other: the items of a grid of `minmax(min-content, 1fr)` columns,
+ * which has to be an @container. One long word can need more than its share of the row. So a column
+ * is as wide as its longest word needs, the rest is shared out evenly, and all the names have the
+ * one size, `--size` at most, at which those words fit beside each other. names.ts says how wide
+ * they are together, for `--all`. `--beside` is the picture before each name with its gap, and
+ * `--other` all of the row that's no word: the gaps and the pictures.
+ */
+.names {
+  --fits: min(var(--size, 1rem), (100cqi - var(--other)) / var(--all));
+  > :not(.sr-only) {
+    contain: inline-size;
+    min-width: calc(var(--beside, 0rem) + max(4.8, var(--widest, 1)) * var(--fits));
+  }
+  /* Two of the longest words can still be too much for a small window: they break, rather than get
+     smaller than `--least`. */
+  .name {
+    font-size: max(var(--least, 0.72rem), var(--fits));
+    overflow-wrap: break-word;
+  }
 }
 
 /*

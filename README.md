@@ -31,6 +31,9 @@ Fogroll has three parts, all free:
   or fewer perks.
 - **Share the build.** Every loadout has its own link, and recent rolls are kept in History.
 - **Shrine of Secrets**: this week's shrine perks and the time left.
+- **Names as your game has them.** Characters, perks, their effects, items and offerings in English,
+  German, Spanish, French, Polish, Brazilian Portuguese, Russian, Japanese, Korean or Traditional
+  Chinese. The site's own words are in English.
 
 Settings stay in your browser. Sync (below) carries them to your other devices.
 

@@ -4,7 +4,6 @@ import {
   canEquip,
   categoryLabel,
   filterPerks,
-  ownerLabel,
   perkCategories,
   perkEntries,
   plainText,
@@ -58,8 +57,7 @@ describe("the perk browser", () => {
   it("lists one side's perks by name, marking the disabled ones", () => {
     expect(entries.map((e) => e.perk.name)).toEqual(["Ace in the Hole", "Kindred", "Sprint Burst"]);
     expect(entries.find((e) => e.perk.id === "old")?.disabled).toBe(true);
-    expect(ownerLabel(entries[2]!)).toBe("Zoë Vasquez’s perk");
-    expect(ownerLabel(entries[1]!)).toBe("General perk");
+    expect(entries.map((e) => e.owner?.name)).toEqual([undefined, undefined, "Zoë Vasquez"]);
   });
 
   it("finds perks by name, owner or effect, whatever the case or accents", () => {
@@ -83,6 +81,27 @@ describe("the perk browser", () => {
     for (const query of ["all-shaking", "all shaking", "allshaking"]) {
       expect(found(query), query).toEqual(["All-Shaking Thunder"]);
     }
+  });
+
+  it("finds perks in another language by its words, and by the English names", () => {
+    const german = {
+      ...snapshot,
+      characters: { "1": { ...snapshot.characters["1"], name: "Die Läuferin" } },
+      perks: {
+        ...snapshot.perks,
+        sprint: perk("sprint", "Kurzer Spurt", "1", ["navigation"], "Du bist <b>erschöpft</b>."),
+      },
+    } as unknown as Snapshot;
+    const found = (query: string) =>
+      filterPerks(perkEntries(german, "survivor", snapshot), { ...none, query }).map(
+        (e) => e.perk.name,
+      );
+    for (const query of ["spurt", "lauferin", "erschopft", "sprint burst", "zoe", "spurt zoe"]) {
+      expect(found(query), query).toEqual(["Kurzer Spurt"]);
+    }
+    // Of the English, only the names: nobody looks for words of a text they can't see.
+    expect(found("exhausted")).toEqual([]);
+    expect(found("")).toEqual(["Ace in the Hole", "Kindred", "Kurzer Spurt"]);
   });
 
   it("filters by what you can equip, what you banned, and category", () => {
