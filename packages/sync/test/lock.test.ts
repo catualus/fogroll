@@ -14,6 +14,7 @@ const manifestOf = (snapshot: Snapshot): Manifest => ({
   upstreamVersions: snapshot.upstreamVersions,
   counts: Object.fromEntries(COLLECTIONS.map((name) => [name, Object.keys(snapshot[name]).length])),
   overridesHash: "0123456789abcdef",
+  languages: { de: "current" },
   sources: [],
 });
 
@@ -38,6 +39,7 @@ describe("buildLock", () => {
     expect(Object.keys(lock).sort()).toEqual([
       "counts",
       "gameVersion",
+      "languages",
       "overridesHash",
       "schemaVersion",
       "snapshotHash",

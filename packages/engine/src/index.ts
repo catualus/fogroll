@@ -47,3 +47,4 @@ export {
 } from "./prefs.ts";
 export { decodeSeed, encodeSeed, isSeed, MAX_SEED, newSeed } from "./rng.ts";
 export { openShrine, shrineEntries, shrineTimeLeft, type ShrineEntry } from "./shrine.ts";
+export { translate } from "./translate.ts";

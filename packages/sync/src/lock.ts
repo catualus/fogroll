@@ -5,6 +5,9 @@
  * The daily sync opens a PR when it changes. A deploy rebuilds the data and refuses to ship
  * unless the lock comes out the same, so what's deployed is what the PR showed. The lock leaves
  * out the generation time, so rebuilding the same data gives the same file.
+ *
+ * Of the translations it only says which there are, and whether they're up to date: one that
+ * catches up gets a PR, but a letter changed upstream in one of nine languages stops no deploy.
  */
 import { createHash } from "node:crypto";
 import type { Manifest, Snapshot } from "@fogroll/schema";
@@ -15,6 +18,7 @@ export interface DataLock {
   snapshotHash: string;
   overridesHash: string;
   counts: Manifest["counts"];
+  languages: Manifest["languages"];
   upstreamVersions: Manifest["upstreamVersions"];
 }
 
@@ -26,6 +30,7 @@ export function buildLock(snapshot: Snapshot, manifest: Manifest): DataLock {
     snapshotHash: createHash("sha256").update(JSON.stringify(content)).digest("hex"),
     overridesHash: manifest.overridesHash,
     counts: manifest.counts,
+    languages: manifest.languages,
     upstreamVersions: manifest.upstreamVersions,
   };
 }

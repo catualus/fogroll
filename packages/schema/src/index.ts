@@ -182,9 +182,39 @@ export const Manifest = z.object({
   counts: z.record(z.string(), z.number().int()),
   /** Hash of the hand-kept override files; an edit to them triggers a rebuild even if upstream didn't change. */
   overridesHash: z.string(),
+  /**
+   * The languages with a translation, by code: "behind" while one of its lists is from before the
+   * last update, as upstream couldn't be asked.
+   */
+  languages: z.record(z.string(), z.enum(["current", "behind"])).default({}),
   sources: z.array(z.object({ name: z.string(), url: z.string() })),
 });
 export type Manifest = z.infer<typeof Manifest>;
+
+const Names = z.record(Id, Name);
+
+/**
+ * generated/languages/<code>.json: the game's own names and perk texts in one language, to lay over
+ * the snapshot (the engine's `translate`). What isn't in it is as in English.
+ */
+export const Translation = z.object({
+  version: z.literal(1),
+  /** One of LANGUAGES (languages.ts). */
+  language: z.string().min(1),
+  /** The names that differ from the English ones, by id. */
+  names: z.object({
+    characters: Names,
+    perks: Names,
+    items: Names,
+    powers: Names,
+    addons: Names,
+    offerings: Names,
+    dlc: Names,
+  }),
+  /** Perk id → its text, as `descriptionHtml`. */
+  texts: z.record(Id, z.string().min(1)),
+});
+export type Translation = z.infer<typeof Translation>;
 
 /**
  * generated/icons/index.json, written by `pnpm icons`: perk or character id → converted image

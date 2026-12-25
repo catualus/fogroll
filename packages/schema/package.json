@@ -6,7 +6,8 @@
   "description": "The normalized game-data snapshot format shared by the sync job, randomizer engine, website and desktop helper.",
   "license": "MIT",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./languages": "./src/languages.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

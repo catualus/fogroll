@@ -209,6 +209,13 @@ export function makeOverrides(): Overrides {
       originalDlc: ["OriginalPack"],
       licensedCharacters: [],
     },
+    words: {
+      de: {
+        decimal: ",",
+        inputs: { ActivatableButton1: "Knopf eins" },
+        keywords: { Haste: "Tempo" },
+      },
+    },
   };
 }
 

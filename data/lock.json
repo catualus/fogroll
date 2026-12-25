@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "gameVersion": "10.3.2",
   "snapshotHash": "d923a719f340b92b9b0f066fbe55ed0dfaa9a49f1557555360029add58546347",
-  "overridesHash": "bd8df364170784fd",
+  "overridesHash": "68d43b6b60bcc198",
   "counts": {
     "characters": 100,
     "perks": 327,
@@ -12,6 +12,17 @@
     "offerings": 125,
     "maps": 58,
     "dlc": 53
+  },
+  "languages": {
+    "de": "current",
+    "es": "current",
+    "fr": "current",
+    "pl": "current",
+    "pt-BR": "current",
+    "ru": "current",
+    "ja": "current",
+    "ko": "current",
+    "zh-TW": "current"
   },
   "upstreamVersions": {
     "addons": {

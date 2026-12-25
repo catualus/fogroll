@@ -4,6 +4,7 @@
  */
 import { COLLECTIONS, type CollectionName, type Snapshot } from "@fogroll/schema";
 import type { Issue } from "./issues.ts";
+import type { LanguageResult } from "./languages.ts";
 
 export interface CollectionDiff {
   added: string[];
@@ -54,14 +55,34 @@ function list(items: string[]): string {
   return items.length > MAX_LISTED ? `${shown}, and ${items.length - MAX_LISTED} more` : shown;
 }
 
+/** Each translation, and what in it stays English. */
+function languageSection(languages: readonly LanguageResult[]): string[] {
+  if (languages.length === 0) return ["None: every name and text is in English."];
+  return [
+    "| Language | Lists | Names left in English | Perk texts left in English |",
+    "|---|---|---|---|",
+    ...languages.map(({ translation, state, missing }) => {
+      const lists = state === "current" ? "up to date" : "some from before the last update";
+      return `| ${translation.language} | ${lists} | ${missing.names} | ${missing.texts} |`;
+    }),
+  ];
+}
+
 export interface ReportInput {
   snapshot: Snapshot;
   previous: Snapshot | null;
+  languages: readonly LanguageResult[];
   issues: Issue[];
   written: boolean;
 }
 
-export function buildReport({ snapshot, previous, issues, written }: ReportInput): string {
+export function buildReport({
+  snapshot,
+  previous,
+  languages,
+  issues,
+  written,
+}: ReportInput): string {
   const errors = issues.filter((i) => i.level === "error");
   const warnings = issues.filter((i) => i.level === "warning");
   const diff = diffSnapshots(previous, snapshot);
@@ -111,6 +132,8 @@ export function buildReport({ snapshot, previous, issues, written }: ReportInput
     lines.push("## Changes since the previous snapshot", "");
     lines.push(...(sections.length ? sections : ["No changes."]), "");
   }
+
+  if (written) lines.push("## Translations", "", ...languageSection(languages), "");
 
   lines.push(`## Errors (${errors.length})`, "");
   lines.push(

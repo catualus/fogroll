@@ -10,6 +10,7 @@ const lock = (gameVersion: string, counts: Record<string, number>): DataLock => 
   snapshotHash: "0".repeat(64),
   overridesHash: "0".repeat(16),
   counts,
+  languages: { de: "current" },
   upstreamVersions: {},
 });
 
@@ -43,6 +44,17 @@ describe("pullRequestTitle", () => {
   it("says entries changed when no count did", () => {
     const same = lock("10.3.2", { perks: 327 });
     expect(pullRequestTitle(same, same, 0)).toBe("Data 10.3.2: changed entries");
+  });
+
+  it("says when only the translations changed", () => {
+    const next = lock("10.3.2", { perks: 327 });
+    const behind: DataLock = { ...next, languages: { de: "behind" } };
+    expect(pullRequestTitle(behind, next, 0)).toBe("Data 10.3.2: translations");
+    // A lock from before there were any.
+    const { languages: _, ...older } = next;
+    expect(pullRequestTitle(older as DataLock, next, 0)).toBe("Data 10.3.2: translations");
+    const changed: DataLock = { ...behind, snapshotHash: "1".repeat(64) };
+    expect(pullRequestTitle(changed, next, 0)).toBe("Data 10.3.2: changed entries");
   });
 
   it("counts everything as added when there's no previous lock", () => {

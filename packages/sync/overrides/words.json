@@ -1,0 +1,213 @@
+{
+  "$comment": "The game's own words, in each language, for what its perk texts only name with a placeholder: 'keywords' are the status effects, 'inputs' the key prompts, as they stand in those texts' sentences. 'decimal' is the mark the texts write decimals with. Take a word from the game (its add-on and item texts write the status effects out), never translate one yourself. One that's missing is shown in English, and the sync's report says so.",
+  "sources": "All checked 2026-12-25 (game 10.3.2) against the add-on, item and power texts in that language on dbd.tricky.lol. Elusive is only in the text of Item_Survivor_K044Artifact; Endurance in that one and Item_Slasher_K38Power's. The two differ in Russian: Стойкость is the one dbdfog.ru/guide/effects lists too. Polish texts mostly have the adjective after 'efekt' (Wyczerpany), as the perk texts need, and the noun (Wyczerpanie) elsewhere.",
+  "languages": {
+    "de": {
+      "decimal": ",",
+      "keywords": {
+        "Blindness": "Erblindung",
+        "Broken": "Gebrochen",
+        "DeepWound": "Tiefe Wunde",
+        "Elusive": "Schlüpfrig",
+        "Endurance": "Kondition",
+        "Exhausted": "Erschöpfung",
+        "Exposed": "Gefährdet",
+        "Haste": "Eile",
+        "Hemorrhage": "Blutung",
+        "Hindered": "Eingeschränkt",
+        "Mangled": "Zerfleischt",
+        "Oblivious": "Ahnungslos",
+        "Undetectable": "Unentdeckbar"
+      },
+      "inputs": {
+        "ActivatableButton1": "die Taste für Fähigkeit 1",
+        "ActivatableButton2": "die Taste für Fähigkeit 2",
+        "UseItem": "die „Gegenstand verwenden“-Taste"
+      }
+    },
+    "es": {
+      "decimal": ",",
+      "keywords": {
+        "Blindness": "Ceguera",
+        "Broken": "Desesperanza",
+        "DeepWound": "Herida profunda",
+        "Elusive": "Esquiva",
+        "Endurance": "Resistencia",
+        "Exhausted": "Agotamiento",
+        "Exposed": "Vulnerabilidad",
+        "Haste": "Celeridad",
+        "Hemorrhage": "Hemorragia",
+        "Hindered": "Entorpecimiento",
+        "Mangled": "Laceración",
+        "Oblivious": "Inconsciencia",
+        "Undetectable": "Indetectable"
+      },
+      "inputs": {
+        "ActivatableButton1": "el botón de habilidad 1",
+        "ActivatableButton2": "el botón de habilidad 2",
+        "UseItem": "el botón Usar objeto"
+      }
+    },
+    "fr": {
+      "decimal": ",",
+      "keywords": {
+        "Blindness": "Aveuglement",
+        "Broken": "Brisé",
+        "DeepWound": "Blessure profonde",
+        "Elusive": "Insaisissable",
+        "Endurance": "Endurance",
+        "Exhausted": "Épuisement",
+        "Exposed": "À découvert",
+        "Haste": "Rapidité",
+        "Hemorrhage": "Hémorragie",
+        "Hindered": "Entrave",
+        "Mangled": "Estropiement",
+        "Oblivious": "Inconscient",
+        "Undetectable": "Indétectable"
+      },
+      "inputs": {
+        "ActivatableButton1": "le bouton Capacité 1",
+        "ActivatableButton2": "le bouton Capacité 2",
+        "UseItem": "le bouton Utiliser l'objet"
+      }
+    },
+    "pl": {
+      "decimal": ",",
+      "keywords": {
+        "Blindness": "Oślepienie",
+        "Broken": "Okaleczony",
+        "DeepWound": "Głęboka Rana",
+        "Elusive": "Nieuchwytność",
+        "Endurance": "Wytrzymałość",
+        "Exhausted": "Wyczerpany",
+        "Exposed": "Narażony",
+        "Haste": "Pośpiech",
+        "Hemorrhage": "Krwotok",
+        "Hindered": "Skrępowany",
+        "Mangled": "Zmasakrowany",
+        "Oblivious": "Nieświadomy",
+        "Undetectable": "Niewykrywalny"
+      },
+      "inputs": {
+        "ActivatableButton1": "przycisku umiejętności 1",
+        "ActivatableButton2": "przycisku umiejętności 2",
+        "UseItem": "przycisku użycia przedmiotu"
+      }
+    },
+    "pt-BR": {
+      "decimal": ",",
+      "keywords": {
+        "Blindness": "Cegueira",
+        "Broken": "Quebrado",
+        "DeepWound": "Ferida Profunda",
+        "Elusive": "Esquiva",
+        "Endurance": "Resistência",
+        "Exhausted": "Exaustão",
+        "Exposed": "Exposto",
+        "Haste": "Celeridade",
+        "Hemorrhage": "Hemorragia",
+        "Hindered": "Lentidão",
+        "Mangled": "Dilacerado",
+        "Oblivious": "Alheio",
+        "Undetectable": "Indetectável"
+      },
+      "inputs": {
+        "ActivatableButton1": "o botão de Habilidade 1",
+        "ActivatableButton2": "o botão de Habilidade 2",
+        "UseItem": "o botão de Usar Item"
+      }
+    },
+    "ru": {
+      "decimal": ",",
+      "keywords": {
+        "Blindness": "Слепота",
+        "Broken": "Ослабление",
+        "DeepWound": "Глубокая рана",
+        "Elusive": "Ускользание",
+        "Endurance": "Стойкость",
+        "Exhausted": "Усталость",
+        "Exposed": "Уязвимость",
+        "Haste": "Спешка",
+        "Hemorrhage": "Кровотечение",
+        "Hindered": "Замедление",
+        "Mangled": "Травма",
+        "Oblivious": "Забывчивость",
+        "Undetectable": "Незаметность"
+      },
+      "inputs": {
+        "ActivatableButton1": "кнопку «Способность 1»",
+        "ActivatableButton2": "кнопку «Способность 2»",
+        "UseItem": "кнопку использования предмета"
+      }
+    },
+    "ja": {
+      "decimal": ".",
+      "keywords": {
+        "Blindness": "目眩まし",
+        "Broken": "衰弱",
+        "DeepWound": "深手",
+        "Elusive": "忍び",
+        "Endurance": "我慢",
+        "Exhausted": "疲労",
+        "Exposed": "無防備",
+        "Haste": "迅速",
+        "Hemorrhage": "出血",
+        "Hindered": "妨害",
+        "Mangled": "重傷",
+        "Oblivious": "無感覚",
+        "Undetectable": "探知不可"
+      },
+      "inputs": {
+        "ActivatableButton1": "アビリティボタン1",
+        "ActivatableButton2": "アビリティボタン2",
+        "UseItem": "アイテム使用ボタン"
+      }
+    },
+    "ko": {
+      "decimal": ".",
+      "keywords": {
+        "Blindness": "실명",
+        "Broken": "치료 불능",
+        "DeepWound": "심각한 부상",
+        "Elusive": "신출귀몰",
+        "Endurance": "인내",
+        "Exhausted": "탈진",
+        "Exposed": "약점 노출",
+        "Haste": "이동 속도 증가",
+        "Hemorrhage": "출혈",
+        "Hindered": "근육 손상",
+        "Mangled": "깊은 상흔",
+        "Oblivious": "인지 불가능",
+        "Undetectable": "감지 불가능"
+      },
+      "inputs": {
+        "ActivatableButton1": "능력 1",
+        "ActivatableButton2": "능력 2",
+        "UseItem": "아이템 사용"
+      }
+    },
+    "zh-TW": {
+      "decimal": ".",
+      "keywords": {
+        "Blindness": "盲目",
+        "Broken": "不治",
+        "DeepWound": "深度傷口",
+        "Elusive": "神出鬼沒",
+        "Endurance": "堅忍",
+        "Exhausted": "疲憊",
+        "Exposed": "破綻",
+        "Haste": "敏捷",
+        "Hemorrhage": "出血",
+        "Hindered": "減速",
+        "Mangled": "重傷",
+        "Oblivious": "遲鈍",
+        "Undetectable": "隱形"
+      },
+      "inputs": {
+        "ActivatableButton1": "技能按鈕1",
+        "ActivatableButton2": "技能按鈕2",
+        "UseItem": "使用物品按鈕"
+      }
+    }
+  }
+}

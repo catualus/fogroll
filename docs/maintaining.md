@@ -6,13 +6,14 @@ released. The server itself is covered in [deploy/README.md](../deploy/README.md
 ## The game data
 
 `pnpm sync` fetches game data from [dbd.tricky.lol](https://dbd.tricky.lol/api/), validates it,
-turns it into Fogroll's own format and writes three files to `generated/`:
+turns it into Fogroll's own format and writes these files to `generated/`:
 
-| File            | What it is                                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `snapshot.json` | Every character, perk, item, power, add-on, offering, map and DLC, in the format defined in [`packages/schema`](../packages/schema/src/index.ts) |
-| `manifest.json` | Game version, generation time and counts, for the app to show cheaply                                                                            |
-| `report.md`     | What changed since the last snapshot, plus errors and warnings to look at                                                                        |
+| File               | What it is                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `snapshot.json`    | Every character, perk, item, power, add-on, offering, map and DLC, in the format defined in [`packages/schema`](../packages/schema/src/index.ts) |
+| `languages/*.json` | The names and perk texts in the game's other languages (below)                                                                                   |
+| `manifest.json`    | Game version, generation time and counts, for the app to show cheaply                                                                            |
+| `report.md`        | What changed since the last snapshot, plus errors and warnings to look at                                                                        |
 
 It is polite to the API: it asks for the version list and what the game has switched off first, and
 asks for the rest only if one of those changed. Otherwise it uses the answers it saved last time in
@@ -29,14 +30,30 @@ but keeps the previous snapshot.
 | `pnpm sync:offline` | Rebuild from the answers saved in `.cache/raw/` (no network)           |
 
 `generated/` and `.cache/` hold Behaviour's game data and are never committed. What is committed
-is `data/lock.json`, which `pnpm sync` also writes: the game version, counts, and a hash of the
-snapshot's content. It names the data without containing any, so a change to it is what a
-reviewer sees, and a deploy can check it shipped exactly that data. A change to the overrides or
-to `packages/sync` can change the data too: run `pnpm sync` afterwards and commit the new lock with
-it, or the deploy stops.
+is `data/lock.json`, which `pnpm sync` also writes: the game version, counts, a hash of the
+snapshot's content, and which translations there are. It names the data without containing any, so
+a change to it is what a reviewer sees, and a deploy can check it shipped exactly that data. A
+change to the overrides or to `packages/sync` can change the data too: run `pnpm sync` afterwards
+and commit the new lock with it, or the deploy stops.
 
-The website copies `generated/snapshot.json` into its build with a content hash in its name, and
-writes `helper/latest.json`, which tells installed helpers which file is current.
+The website copies the snapshot and the translations into its build with a content hash in their
+names, and writes `helper/latest.json`, which tells installed helpers which files are current.
+
+### Other languages
+
+The names of characters, chapters, perks, items, powers, add-ons and offerings, and the perk texts,
+also come in nine of the game's other languages, from the same upstream lists. Fogroll's own words
+are in English only. The website starts in the browser's language and the helper in the game's; both
+have a list to pick another.
+
+- **They never stop a sync.** A list that can't be had keeps its last copy, and what's missing shows
+  in English. The report's Translations table says what that is. In the lock a language with lists
+  from before the last update is `behind`; once a later sync has them all, it opens a PR.
+- **The game has more than upstream.** Italian, Thai, Turkish, Simplified Chinese and Latin American
+  Spanish come back in English, which the sync notices and refuses. When upstream has one, add it to
+  `LANGUAGES` in [`packages/schema/src/languages.ts`](../packages/schema/src/languages.ts), and its
+  words to `words.json` (below). A new script also needs its fonts in `packages/theme/theme.css` and
+  its letters' widths in `packages/theme/names.ts`, which long names are fitted by.
 
 ## Icons
 
@@ -78,12 +95,15 @@ fixes go in [`packages/sync/overrides/`](../packages/sync/overrides):
   (Behaviour's own). Until then its characters are treated as licensed.
 - **`text.json`**: fill in perk numbers that upstream doesn't provide (shown as "?" until then).
   Check them in-game or on the wiki; never guess.
+- **`words.json`**: for a new status effect or key prompt, add the game's word in each language
+  (English until then). Take it from the game's own texts in that language, such as an add-on's
+  that names the effect; never translate it yourself.
 - **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
   couldn't match, find the file on the wiki and add its exact file name under its id, in the
   section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Until
   then the site shows them without an icon.
 
-Editing `text.json` or `licensing.json` triggers a rebuild on the next `pnpm sync`.
+Editing `text.json`, `licensing.json` or `words.json` triggers a rebuild on the next `pnpm sync`.
 
 ## Automation
 

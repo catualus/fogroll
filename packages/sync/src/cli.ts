@@ -1,5 +1,6 @@
 /**
- * `pnpm sync`: download game data, check it, and write generated/snapshot.json.
+ * `pnpm sync`: download game data, check it, and write generated/snapshot.json, with the game's
+ * names and perk texts in other languages beside it (generated/languages/).
  *
  *   --offline   build from the raw responses cached by the last online run (no network)
  *   --force     download everything and rewrite the snapshot, even if nothing changed
@@ -18,9 +19,10 @@ import { fetchJson } from "./fetch.ts";
 import { checkIntegrity } from "./integrity.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 import { IssueLog } from "./issues.ts";
+import { buildLanguages, readLanguages, type LanguageSource } from "./languages.ts";
 import { buildLock } from "./lock.ts";
 import { normalize } from "./normalize.ts";
-import { loadOverrides } from "./overrides.ts";
+import { loadOverrides, OVERRIDE_FILES } from "./overrides.ts";
 import { buildReport } from "./report.ts";
 import { DATASETS, RawData, type DatasetName } from "./upstream.ts";
 
@@ -39,7 +41,7 @@ const log = (message: string) => console.log(message);
 
 async function hashOverrides(): Promise<string> {
   const hash = createHash("sha256");
-  for (const file of ["text.json", "licensing.json"]) {
+  for (const file of OVERRIDE_FILES) {
     hash.update(file).update(await readFile(join(OVERRIDES_DIR, file)));
   }
   return hash.digest("hex").slice(0, 16);
@@ -59,24 +61,43 @@ async function readPrevious(): Promise<{ snapshot: Snapshot | null; manifest: Ma
   };
 }
 
-const cacheFile = (name: DatasetName) => join(CACHE_DIR, `${name}.json`);
-
-async function download(name: DatasetName): Promise<unknown> {
-  log(`Fetching ${name}...`);
-  const data = await fetchJson(new URL(name, API_BASE).href, {
+/** Asks upstream for one list, with a pause before the next. */
+async function ask(list: string): Promise<unknown> {
+  const data = await fetchJson(new URL(list, API_BASE).href, {
     userAgent: USER_AGENT,
     timeoutMs: 30_000,
     retries: 4,
     minRetryDelayMs: 2_000,
     log,
   });
-  await writeFileAtomic(cacheFile(name), JSON.stringify(data));
   await sleep(DELAY_BETWEEN_REQUESTS_MS);
   return data;
 }
 
 /** One that's damaged counts as missing, and is downloaded again. */
-const saved = (name: DatasetName) => readJsonIfExists(cacheFile(name)).catch(() => null);
+const readSaved = (file: string) => readJsonIfExists(file).catch(() => null);
+
+const cacheFile = (name: DatasetName) => join(CACHE_DIR, `${name}.json`);
+
+async function download(name: DatasetName): Promise<unknown> {
+  log(`Fetching ${name}...`);
+  const data = await ask(name);
+  await writeFileAtomic(cacheFile(name), JSON.stringify(data));
+  return data;
+}
+
+const saved = (name: DatasetName) => readSaved(cacheFile(name));
+
+const languageFile = (language: string) => join(CACHE_DIR, "languages", `${language}.json`);
+
+const translations: LanguageSource = {
+  download(language, list) {
+    log(`Fetching ${list} in ${language}...`);
+    return ask(`${list}?locale=${language}`);
+  },
+  saved: (language) => readSaved(languageFile(language)),
+  save: (language, lists) => writeFileAtomic(languageFile(language), JSON.stringify(lists)),
+};
 
 async function readCached(name: DatasetName): Promise<unknown> {
   const data = await readJsonIfExists(cacheFile(name));
@@ -131,7 +152,18 @@ async function main(): Promise<number> {
   checkIntegrity(snapshot, previous.snapshot, issues);
 
   const ok = issues.errors.length === 0;
+  const lists = ok
+    ? await readLanguages(translations, parsed.data, issues, {
+        offline: flags.offline,
+        refresh: flags.force,
+      })
+    : new Map();
+  const languages = buildLanguages(lists, parsed.data, snapshot, overrides, issues);
   if (ok) {
+    for (const { translation } of languages) {
+      const file = join(OUT_DIR, "languages", `${translation.language}.json`);
+      await writeFileAtomic(file, toJson(translation));
+    }
     const manifest: Manifest = {
       schemaVersion: SCHEMA_VERSION,
       gameVersion: snapshot.gameVersion,
@@ -141,6 +173,7 @@ async function main(): Promise<number> {
         COLLECTIONS.map((name) => [name, Object.keys(snapshot[name]).length]),
       ),
       overridesHash,
+      languages: Object.fromEntries(languages.map((l) => [l.translation.language, l.state])),
       sources: [{ name: "dbd.tricky.lol", url: API_BASE }],
     };
     // Written even when nothing changed, so a checkout whose lock is behind (a sync PR closed
@@ -154,6 +187,10 @@ async function main(): Promise<number> {
         ? toJson(buildLock(previous.snapshot, previous.manifest))
         : null;
     if (!flags.force && lock === last) {
+      // Nothing to report but what went wrong with a translation today, if anything did.
+      for (const { code, message } of issues.warnings) {
+        if (code.startsWith("language.")) log(`${code}: ${message}`);
+      }
       log(`Up to date (game ${snapshot.gameVersion}); nothing to do. Use --force to rebuild.`);
       return 0;
     }
@@ -165,6 +202,7 @@ async function main(): Promise<number> {
   const report = buildReport({
     snapshot,
     previous: previous.snapshot,
+    languages,
     issues: issues.issues,
     written: ok,
   });

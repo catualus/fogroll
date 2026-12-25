@@ -28,11 +28,39 @@ describe("buildReport", () => {
     const report = buildReport({
       snapshot: snapshotOf(),
       previous: null,
+      languages: [],
       issues: [{ level: "error", code: "count.drop", message: "perks shrank" }],
       written: false,
     });
     expect(report).toContain("blocked by 1 error(s)");
     expect(report).toContain("- `count.drop` perks shrank");
     expect(report).toContain("| characters | 3 | 3 | 0 | 0 |");
+    expect(report).not.toContain("## Translations");
+  });
+
+  it("lists the translations, and how much of each stays English", () => {
+    const names = {
+      characters: {},
+      perks: {},
+      items: {},
+      powers: {},
+      addons: {},
+      offerings: {},
+      dlc: {},
+    };
+    const report = buildReport({
+      snapshot: snapshotOf(),
+      previous: null,
+      languages: [
+        {
+          translation: { version: 1, language: "de", names, texts: {} },
+          state: "behind",
+          missing: { names: 2, texts: 1 },
+        },
+      ],
+      issues: [],
+      written: true,
+    });
+    expect(report).toContain("| de | some from before the last update | 2 | 1 |");
   });
 });

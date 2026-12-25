@@ -41,7 +41,12 @@ export function pullRequestTitle(
       );
     }
   }
-  if (parts.length === 0) parts.push("changed entries");
+  if (parts.length === 0) {
+    // The same English data: a translation that was behind has caught up, or the other way round.
+    const same = previous?.snapshotHash === next.snapshotHash;
+    const languages = JSON.stringify(previous?.languages) !== JSON.stringify(next.languages);
+    parts.push(same && languages ? "translations" : "changed entries");
+  }
   if (missingIcons > 0)
     parts.push(`${missingIcons} ${missingIcons === 1 ? "icon" : "icons"} missing`);
   return `Data ${next.gameVersion}: ${parts.join(", ")}`;
@@ -70,6 +75,7 @@ export function pullRequestBody(report: string, icons: { text: string }): string
     "",
     "- [ ] New DLC added to `licensedDlc` or `originalDlc` in `packages/sync/overrides/licensing.json`",
     "- [ ] Perk numbers upstream left out filled in `packages/sync/overrides/text.json`",
+    "- [ ] New status effects given their word in each language in `packages/sync/overrides/words.json`",
     "- [ ] Missing icons added to `packages/sync/overrides/images.json`",
     "",
     "After changing an override, run `pnpm sync` locally and push the new `data/lock.json` to this branch.",
