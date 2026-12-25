@@ -23,7 +23,9 @@ export default defineConfig({
       "apps/*/src/**/*.test.ts",
     ],
     // The heaviest tests take 1 to 3 s of plain computing. On a busy PC a whole run can go eight
-    // times slower, which the usual 5 s limit reported as failures.
+    // times slower, which the usual 5 s limit reported as failures. So did the usual 10 s for what's
+    // done before and after a test, when closing a relay took longer.
     testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });
