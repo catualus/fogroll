@@ -315,12 +315,10 @@ impl Hotkeys {
         }
     }
 
-    /// The game came to the front, or left it: claims the keys that also type a character, or
-    /// gives them back.
+    /// Claims the keys that also type a character while the game is in front, and gives them back
+    /// when it isn't. Told at every look at the game, not only when that changes: a key another
+    /// program had just as the game came to the front is asked for again.
     pub fn set_playing(&mut self, app: &AppHandle, playing: bool) {
-        if self.playing == playing {
-            return;
-        }
         self.playing = playing;
         if self.paused {
             return;
@@ -524,8 +522,8 @@ mod tests {
             assert_eq!(held(), plain, "after leaving it, time {round}");
         }
 
-        // Another program takes one while the game is behind: only that one is lost, until the
-        // game is next in front.
+        // Another program takes one while the game is behind: only that one is lost, until it's
+        // given back and the helper next looks at the game.
         let (lost, lost_keys) = *defaults.iter().find(|(a, _)| typed.contains(a)).unwrap();
         assert!(take(&lost_keys));
         hotkeys.set_playing(app, true);
@@ -534,9 +532,10 @@ mod tests {
         assert_eq!(missing, [lost]);
         assert_eq!(hotkeys.action_for(&lost_keys), None);
         give_back();
-        hotkeys.set_playing(app, false);
         hotkeys.set_playing(app, true);
         assert_eq!(held(), all, "once the other program is done with it");
+        assert!(hotkeys.statuses().iter().all(|s| s.registered), "none is another program's again");
+        assert_eq!(hotkeys.action_for(&lost_keys), Some(lost));
 
         // Nothing is held while a new key is picked, whatever the game does meanwhile.
         hotkeys.pause(app);
