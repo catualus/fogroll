@@ -20,6 +20,10 @@
       text: "Record a win or a loss, undo one, or roll the next loadout without leaving the game. The card says what each key did, and every key can be changed.",
     },
     {
+      title: "A build for every match",
+      text: "Keep one build until you roll again, or get a new one after every result. Click any part of it to re-roll it, skip it or ban it.",
+    },
+    {
       title: "Rules for a win",
       text: "Decide what counts: kills, hooks and closed gates as killer, your own escape or the team's as survivor. Give a streak lives, or go for Ironman: a win with every killer.",
     },
@@ -38,6 +42,10 @@
     {
       title: "On every PC",
       text: "One sync code keeps the streak and your roll settings the same on each PC and browser you use.",
+    },
+    {
+      title: "Names from your game",
+      text: "Characters, perks and items as your game calls them, in English, German, Spanish, French, Polish, Brazilian Portuguese, Russian, Japanese, Korean or Traditional Chinese.",
     },
   ];
 
@@ -117,7 +125,7 @@
   </section>
 
   <section aria-label="What else it does" class="mt-16">
-    <ul class="grid gap-x-10 gap-y-8 border-y border-rule py-10 md:grid-cols-2 lg:grid-cols-3">
+    <ul class="grid gap-x-10 gap-y-8 border-y border-rule py-10 md:grid-cols-2 xl:grid-cols-4">
       {#each features as feature (feature.title)}
         <li>
           <h2 class="font-display text-2xl font-semibold text-ink">{feature.title}</h2>
