@@ -3,7 +3,7 @@
   import type { Role } from "@fogroll/schema";
   import { focusOn } from "@fogroll/theme/focus.ts";
   import { onMount, tick } from "svelte";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
   import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
@@ -11,7 +11,7 @@
     categoryLabel,
     filterPerks,
     ownerLabel,
-    perkAnchor,
+    perkCard,
     perkCategories,
     perkEntries,
     type PerkEntry,
@@ -84,6 +84,9 @@
     { value: "banned", label: "Banned" },
   ];
 
+  /** What led here, once SvelteKit has done its own scrolling for it: to the top, for a link. */
+  const arrival = new Promise<string>((resolve) => afterNavigate(({ type }) => resolve(type)));
+
   onMount(() => {
     const leave = session.use();
     const params = new URLSearchParams(location.search);
@@ -100,7 +103,10 @@
       (loaded) => {
         data = loaded;
         if (category && !categories.includes(category)) category = "";
-        showLinkedPerk();
+        void arrival.then((type) => {
+          // Back leads to where the list was left, not to the perk once more.
+          if (type !== "popstate") showLinkedPerk();
+        });
       },
       () => (failed = true),
     );
@@ -140,11 +146,18 @@
     await tick();
     target = perk.id;
     await tick();
-    const element = document.getElementById(perkAnchor(perk.id));
+    const element = document.getElementById(perkCard(perk.id));
     if (!element) return;
     // A card taller than the window (large text, a zoomed page) starts at its name.
-    element.scrollIntoView({ block: element.offsetHeight < innerHeight ? "center" : "start" });
+    const goThere = () =>
+      element.scrollIntoView({ block: element.offsetHeight < innerHeight ? "center" : "start" });
+    goThere();
     focusOn(element.querySelector<HTMLElement>("[data-ban]"), { preventScroll: true });
+    // On a first visit the site's fonts can come after that, and the cards above change their
+    // height. Safari doesn't make up for it: once more, unless the page was scrolled meanwhile.
+    const at = scrollY;
+    await document.fonts.ready;
+    if (scrollY === at) goThere();
   }
 
   async function toggleBan(entry: PerkEntry) {
@@ -162,7 +175,7 @@
       focusOn(
         next
           ? document
-              .getElementById(perkAnchor(next.perk.id))
+              .getElementById(perkCard(next.perk.id))
               ?.querySelector<HTMLElement>("[data-ban]")
           : document.getElementById("perks-tab-" + side),
       );
@@ -193,6 +206,9 @@
     pressable,
   ];
 </script>
+
+<!-- With the page open already, another perk's link changes only the end of the address. -->
+<svelte:window onhashchange={showLinkedPerk} />
 
 <svelte:head>
   <title>Perks · Fogroll</title>
@@ -339,7 +355,7 @@
             {const banned = $derived(settings.banned.has(entry.perk.id))}
             {const icon = $derived(iconUrl(data?.icons.perks[entry.perk.id]))}
             <li
-              id={perkAnchor(entry.perk.id)}
+              id={perkCard(entry.perk.id)}
               class={[
                 "perk-card scroll-mt-24 rounded-lg border bg-raised p-4 transition-[border-color,opacity] duration-150",
                 banned ? "border-stain/60" : "border-rule",

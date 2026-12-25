@@ -82,5 +82,11 @@ export function ownerLabel(entry: PerkEntry): string {
   return entry.owner ? `${entry.owner.name}’s perk` : "General perk";
 }
 
-/** The element id of a perk's entry, which links point at: /perks/#perk-<id>. */
+/** What a link to a perk's entry ends in: /perks/#perk-<id>. */
 export const perkAnchor = (perkId: string) => `perk-${perkId}`;
+
+/**
+ * The element id of that entry. Another name than the link's, as the page scrolls there itself: a
+ * browser that finds what a link names scrolls to it too, once everything has loaded.
+ */
+export const perkCard = (perkId: string) => `card-${perkId}`;
