@@ -2,6 +2,7 @@
  * The characters, in the order the game added them, for the roster wall and the portrait grids.
  */
 import type { Character, Role, Snapshot } from "@fogroll/schema";
+import { fold, words } from "./search.ts";
 
 export interface RosterEntry {
   character: Character;
@@ -57,9 +58,8 @@ export function chapters(snapshot: Snapshot): Chapter[] {
     .map(({ id, name, characters }) => ({ id, name, characters }));
 }
 
-/** Case- and accent-insensitive match on name and chapter. */
+/** Whether a search finds them, by their name and chapter. */
 export function matches(entry: RosterEntry, query: string): boolean {
-  const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const q = fold(query.trim());
-  return q === "" || fold(entry.character.name).includes(q) || fold(entry.chapter).includes(q);
+  const text = fold(`${entry.character.name} ${entry.chapter}`);
+  return words(query).every((word) => text.includes(word));
 }

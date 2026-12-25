@@ -14,6 +14,7 @@
   import Tabs from "#lib/components/Tabs.svelte";
   import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.ts";
   import { matches, roster, type RosterEntry } from "#lib/roster.ts";
+  import { asTyped } from "#lib/search.ts";
 
   let data = $state.raw<SiteData | null>(null);
   let failed = $state(false);
@@ -290,6 +291,7 @@
       <span class="sr-only">Find a character</span>
       <input
         type="search"
+        {...asTyped}
         bind:value={query}
         placeholder="Find by name or chapter"
         class="w-full rounded-md border border-rule bg-raised px-3 py-2 text-ink placeholder:text-quiet focus:border-quiet"

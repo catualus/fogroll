@@ -17,6 +17,7 @@
     type PerkShow,
   } from "#lib/perks.ts";
   import { session } from "#lib/session.ts";
+  import { asTyped } from "#lib/search.ts";
 
   const { settings } = session;
   let data = $state.raw<SiteData | null>(null);
@@ -215,6 +216,7 @@
     <div class="mt-8">
       <ShrinePanel {shrine} {data} onPick={(id) => void showPerk(id)} />
     </div>
+        {...asTyped}
   {/if}
 
   <div class="mt-6">

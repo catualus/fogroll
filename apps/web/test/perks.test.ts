@@ -42,6 +42,9 @@ const snapshot = {
     ),
     old: perk("old", "Ace in the Hole", null, ["hinderance"], "Chests."),
     hag: { ...perk("hag", "Make Your Choice", null, []), role: "killer" },
+    curly: { ...perk("curly", "Dead Man’s Switch", null, []), role: "killer" },
+    straight: { ...perk("straight", "Franklin's Demise", null, []), role: "killer" },
+    hyphen: { ...perk("hyphen", "All-Shaking Thunder", null, []), role: "killer" },
   },
   disabled: [{ id: "old", kind: "perk" }],
 } as unknown as Snapshot;
@@ -65,6 +68,21 @@ describe("the perk browser", () => {
     expect(names({ query: "AURAS allies" })).toEqual(["Kindred"]);
     expect(names({ query: "exhausted break" })).toEqual(["Sprint Burst"]);
     expect(names({ query: "nothing like this" })).toEqual([]);
+  });
+
+  it("finds perks however their apostrophes and hyphens are typed, or not", () => {
+    const killers = perkEntries(snapshot, "killer");
+    const found = (query: string) =>
+      filterPerks(killers, { ...none, query }).map((e) => e.perk.name);
+    for (const query of ["dead man's", "dead man’s", "dead mans"]) {
+      expect(found(query), query).toEqual(["Dead Man’s Switch"]);
+    }
+    for (const query of ["franklin's", "franklin’s", "franklins"]) {
+      expect(found(query), query).toEqual(["Franklin's Demise"]);
+    }
+    for (const query of ["all-shaking", "all shaking", "allshaking"]) {
+      expect(found(query), query).toEqual(["All-Shaking Thunder"]);
+    }
   });
 
   it("filters by what you can equip, what you banned, and category", () => {

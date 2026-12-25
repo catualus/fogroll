@@ -3,6 +3,7 @@
   import type { Icons } from "../data.ts";
   import { matches, roster } from "../roster.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
+  import { asTyped } from "../search.ts";
   import Tabs from "./Tabs.svelte";
 
   interface Props {
@@ -88,6 +89,7 @@
             type="search"
             bind:value={query}
             placeholder="Find a {side}"
+            {...asTyped}
             class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
           />
         </label>

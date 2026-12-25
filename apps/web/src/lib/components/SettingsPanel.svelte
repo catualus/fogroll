@@ -5,6 +5,7 @@
   import { tick } from "svelte";
   import { chapters, matches, roster } from "../roster.ts";
   import type { Settings } from "../settings.svelte.ts";
+  import { asTyped } from "../search.ts";
   import { ownedFromSteam, STEAM_OWNED_URL, steamOwnedApps, steamOwnership } from "../steam.ts";
   import type { SiteSync } from "../sync.svelte.ts";
   import CharacterGrid from "./CharacterGrid.svelte";
@@ -446,6 +447,7 @@
                 class="w-full rounded-md border border-rule bg-raised px-3 py-1.5 text-ink placeholder:text-quiet focus:border-quiet"
               />
             </label>
+                {...asTyped}
             <button
               type="button"
               class={[smallButton, "disabled:opacity-50"]}

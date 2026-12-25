@@ -2,6 +2,7 @@
  * The perk browser's list: every perk of a side, with what it's searched by, and the filters.
  */
 import type { Character, Perk, Role, Snapshot } from "@fogroll/schema";
+import { fold, words } from "./search.ts";
 
 export interface PerkEntry {
   perk: Perk;
@@ -25,8 +26,6 @@ export interface PerkFilter {
   owned: ReadonlySet<string> | null;
   banned: ReadonlySet<string>;
 }
-
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** The effect as plain text: the description holds only b, em, br, ul and li. */
 export function plainText(html: string): string {
@@ -62,13 +61,13 @@ export function canEquip(entry: PerkEntry, owned: ReadonlySet<string> | null): b
 }
 
 export function filterPerks(entries: readonly PerkEntry[], filter: PerkFilter): PerkEntry[] {
-  const words = fold(filter.query).split(/\s+/).filter(Boolean);
+  const wanted = words(filter.query);
   return entries.filter(
     (entry) =>
       (filter.show !== "banned" || filter.banned.has(entry.perk.id)) &&
       (filter.show !== "equip" || canEquip(entry, filter.owned)) &&
       (filter.category === "" || entry.perk.categories.includes(filter.category)) &&
-      words.every((word) => entry.haystack.includes(word)),
+      wanted.every((word) => entry.haystack.includes(word)),
   );
 }
 
