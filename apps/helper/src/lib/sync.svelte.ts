@@ -16,7 +16,7 @@ import {
 } from "@fogroll/remote";
 import { parseState, readsState, serializeState, type StreakState } from "@fogroll/streak";
 import { loadText, saveText } from "./bridge.ts";
-import { readChecked } from "./recover.ts";
+import { readChecked, withRetries } from "./recover.ts";
 import { SITE } from "./data.ts";
 import type { Helper } from "./helper.svelte.ts";
 
@@ -78,14 +78,25 @@ export class HelperSync {
         // good synced copy: this PC counts as never having met it, so sync takes the copy.
         return helper.file.lost ? forgetSection(checked.text, "streak") : checked.text;
       },
-      // Leaving deletes nothing on disk: an empty file reads as "not syncing".
-      save: (text) => saveText("sync.json", text ?? ""),
+      save: (text) => (text === null ? this.#saveOff() : saveText("sync.json", text)),
       changed: () => {
         this.code = this.#syncer.code;
         this.status = this.#syncer.status;
         this.conflicts = this.#syncer.conflicts;
         this.outdated = this.#syncer.outdated;
       },
+    });
+  }
+
+  /**
+   * Saves that this PC doesn't sync, as an empty file: leaving deletes nothing on disk. Tried a few
+   * times, as the helper's next start would go on with the code otherwise, and save a copy again
+   * that was deleted.
+   */
+  #saveOff() {
+    return withRetries(async () => {
+      // Unless a code was taken up meanwhile, which has been saved by itself.
+      if (this.#syncer.code === null) await saveText("sync.json", "");
     });
   }
 
@@ -98,7 +109,12 @@ export class HelperSync {
   stop = () => this.#syncer.stop();
   create = () => this.#syncer.create();
   join = (input: string) => this.#syncer.join(input);
+  /** Stops syncing. Rejects when that couldn't be saved: it's off then, until the next start. */
   leave = () => this.#syncer.leave();
+  /**
+   * Deletes the synced copy and stops syncing; false, and syncing as before, when the copy couldn't
+   * be deleted. Rejects as `leave` does.
+   */
   forget = () => this.#syncer.forget();
   now = () => this.#syncer.sync();
   soon = () => this.#syncer.soon();

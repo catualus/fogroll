@@ -114,6 +114,20 @@ describe("two tabs", () => {
     await vi.waitFor(() => expect(two.sync.code).toBeNull(), PATIENT);
     expect(saved.has("fogroll:sync")).toBe(false);
   });
+
+  it("don't bring back a deleted copy, even before hearing that it was", async () => {
+    const one = tab();
+    one.settings.setBanned(["lithe"], true);
+    await one.sync.create();
+    const two = tab();
+    await vi.waitFor(() => expect(two.sync.status.state).toBe("synced"), PATIENT);
+    expect(await one.sync.forget()).toBe(true);
+    two.history.add("c=1");
+    await two.sync.now();
+    await vi.waitFor(() => expect(two.sync.code).toBeNull(), PATIENT);
+    expect(saved.has("fogroll:sync")).toBe(false);
+    expect(copy).toBeNull();
+  });
 });
 
 describe("a sync link", () => {
@@ -194,5 +208,49 @@ describe("going from page to page", () => {
     saved.set("fogroll:history", JSON.stringify({ version: 1, entries: [{ code: "c=9", at: 1 }] }));
     hear("fogroll:history");
     expect(session.history.entries).toHaveLength(1);
+  });
+
+  it.each(["leave", "forget"] as const)(
+    "stays off when another tab ended syncing during a page that doesn't sync (%s)",
+    async (end) => {
+      const one = tab();
+      one.settings.setBanned(["lithe"], true);
+      await one.sync.create();
+      leaves.pop()!();
+      const two = tab();
+      await vi.waitFor(() => expect(two.sync.status.state).toBe("synced"), PATIENT);
+      await two.sync[end]();
+      const left = copy;
+      expect(left === null).toBe(end === "forget");
+
+      leaves.push(one.session.use());
+      expect(one.sync.code).toBeNull();
+      one.history.add("c=1");
+      await one.sync.now();
+      expect(one.sync.status.state).toBe("off");
+      expect(saved.has("fogroll:sync")).toBe(false);
+      expect(copy).toBe(left);
+    },
+  );
+
+  it("goes on syncing for the visit in a browser that saves nothing, until it's stopped", async () => {
+    const no = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: no, setItem: no, removeItem: no });
+    const { session, sync, history } = tab();
+    const code = await sync.create();
+    leaves.pop()!();
+    history.add("c=1");
+    leaves.push(session.use());
+    expect(sync.code).toBe(code);
+    await vi.waitFor(() => expect(copy!.doc.sections.rolls!.data).toContain("c=1"), PATIENT);
+
+    await sync.leave();
+    leaves.pop()!();
+    leaves.push(session.use());
+    expect(sync.code).toBeNull();
+    await sync.now();
+    expect(sync.status.state).toBe("off");
   });
 });

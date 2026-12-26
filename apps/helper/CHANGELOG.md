@@ -9,6 +9,10 @@ released yet goes under "Next", which becomes the version's number when it is
 
 - The helper says what's new when it offers an update, and once more after it.
 - The window comes back after an update, even when the helper was started with Windows.
+- Syncing stays off once you stop it, and a deleted copy stays deleted, even in the middle of a sync.
+  If Windows can't save that, the helper tells you.
+- When the synced copy can't be deleted, the Sync page says so and keeps the code, so you can try
+  again.
 
 ## 0.2.10
 

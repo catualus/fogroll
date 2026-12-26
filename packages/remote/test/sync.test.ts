@@ -8,6 +8,7 @@ import {
   parseSyncCode,
   parseSyncSaved,
   sealDoc,
+  SyncError,
   syncLink,
   syncOnce,
   Syncer,
@@ -86,11 +87,28 @@ describe("sealed copies", () => {
   });
 });
 
-describe("a copy on a relay that always sends it", () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe("a copy on a relay", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("isn't waited for without end", { timeout: 20_000 }, async () => {
+    const keys = await deriveSyncKeys(newSyncCode());
+    vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => {
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+    });
+    const enough = AbortSignal.timeout(20);
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(enough);
+    await expect(new SyncSlot("https://example.test/relay", keys).get()).rejects.toThrow(
+      "Can't reach Fogroll's server.",
+    );
+  });
 
   // The relay before it could say "you have it": a page or helper may be newer than the relay.
-  it("is taken as sent, every time", async () => {
+  it("is taken as sent by one that always sends it", async () => {
     const keys = await deriveSyncKeys(newSyncCode());
     const docs = [1, 1, 2].map((at): SyncDoc => ({
       version: 1,
@@ -155,12 +173,20 @@ describe("deciding a section", () => {
 /** A copy kept in memory, like the relay's. */
 class MemorySlot implements SlotStore {
   copy: { rev: number; doc: SyncDoc } | null = null;
+  looks = 0;
   puts = 0;
   /** Runs just before the next save lands, to stage another device saving first. */
   before: (() => void) | null = null;
+  /** Runs while the next look, or a deletion, is answered. */
+  meanwhile: { get?: () => Promise<unknown>; remove?: () => Promise<unknown> } = {};
 
   async get() {
-    return this.copy && structuredClone(this.copy);
+    this.looks++;
+    const copy = this.copy && structuredClone(this.copy);
+    const { get } = this.meanwhile;
+    this.meanwhile = {};
+    await get?.();
+    return copy;
   }
   async put(rev: number, doc: SyncDoc) {
     this.before?.();
@@ -173,6 +199,7 @@ class MemorySlot implements SlotStore {
   }
   async remove() {
     this.copy = null;
+    await this.meanwhile.remove?.();
   }
 }
 
@@ -368,19 +395,30 @@ describe("syncing", () => {
 });
 
 describe("a device's sync", () => {
-  function setup(slot = new MemorySlot(), data = "") {
+  /** `shared`: what another window of the same device saves too, like a browser's tabs. */
+  function setup(slot = new MemorySlot(), data = "", shared?: { text: string | null }) {
     const d = device("streak", data);
-    const store = { text: null as string | null };
+    const store = shared ?? { text: null as string | null };
     const syncer = new Syncer({
       relay: "unused",
       sides: [d.side],
       load: async () => store.text,
       save: (text) => void (store.text = text),
+      ...(shared && { stillSaved: (code) => parseSyncSaved(store.text)?.code === code }),
       changed: () => {},
       everyMs: 3_600_000,
       open: () => slot,
     });
     return { d, store, syncer, slot };
+  }
+
+  /** Two windows of one device, syncing. */
+  async function windows() {
+    const one = setup(undefined, "A1", { text: null });
+    const code = await one.syncer.create();
+    const two = setup(one.slot, "A1", one.store);
+    await two.syncer.start();
+    return { one, two, code, slot: one.slot, store: one.store };
   }
 
   it("makes a code, joins it elsewhere, and remembers both", async () => {
@@ -508,6 +546,133 @@ describe("a device's sync", () => {
     expect(two.syncer.status.state).toBe("off");
     one.syncer.stop();
     other.syncer.stop();
+  });
+
+  it("runs no more syncs once stopped, not even one that was waiting", async () => {
+    const { syncer, slot } = setup(undefined, "A1");
+    await syncer.create();
+    const before = slot.looks;
+    const syncing = syncer.sync();
+    void syncer.sync();
+    syncer.stop();
+    await syncing;
+    expect(slot.looks).toBe(before + 1);
+  });
+
+  it.each(["before", "after"])(
+    "deletes the copy for good, also with a sync begun just %s that would save it again",
+    async (when) => {
+      const { d, syncer, slot, store } = setup(undefined, "A1");
+      await syncer.create();
+      d.data = "A2";
+      if (when === "before") void syncer.sync();
+      // While the copy is already gone, and the answer still on its way.
+      slot.meanwhile.remove = () => syncer.sync();
+      expect(await syncer.forget()).toBe(true);
+      expect(slot.copy).toBeNull();
+      expect(store.text).toBeNull();
+      expect(syncer.status.state).toBe("off");
+    },
+  );
+
+  it("deletes the copy for good, also when it's started again before the answer", async () => {
+    const { d, syncer, slot, store } = setup(undefined, "A1");
+    await syncer.create();
+    d.data = "A2";
+    // As when the page is left and come back to.
+    slot.meanwhile.remove = () => {
+      syncer.stop();
+      return syncer.start();
+    };
+    expect(await syncer.forget()).toBe(true);
+    expect(slot.copy).toBeNull();
+    expect(store.text).toBeNull();
+    expect(syncer.status.state).toBe("off");
+  });
+
+  it("goes on with a code that another window took up while the old copy was deleted", async () => {
+    const { syncer, slot, store } = setup(undefined, "A1");
+    await syncer.create();
+    const next = newSyncCode();
+    slot.meanwhile.remove = () => {
+      store.text = JSON.stringify({ code: next, rev: 0, base: {} });
+      return syncer.reload();
+    };
+    expect(await syncer.forget()).toBe(true);
+    expect(syncer.code).toBe(next);
+    expect(syncer.status.state).toBe("synced");
+    expect(parseSyncSaved(store.text)).toMatchObject({ code: next, rev: 1 });
+    syncer.stop();
+  });
+
+  it("goes on with its code when the copy couldn't be deleted, to try again", async () => {
+    const { d, syncer, slot, store } = setup(undefined, "A1");
+    const code = await syncer.create();
+    vi.spyOn(slot, "remove").mockRejectedValueOnce(new SyncError("offline", "Can't reach it."));
+    expect(await syncer.forget()).toBe(false);
+    expect(syncer.code).toBe(code);
+    expect(parseSyncSaved(store.text)?.code).toBe(code);
+    d.data = "A2";
+    await syncer.sync();
+    expect(slot.copy?.doc.sections.streak?.data).toBe("A2");
+    expect(await syncer.forget()).toBe(true);
+    expect(slot.copy).toBeNull();
+    expect(store.text).toBeNull();
+  });
+
+  it("stays off when another window gave the code up while this one was stopped", async () => {
+    const { one, two, slot, store } = await windows();
+    one.syncer.stop();
+    await two.syncer.forget();
+    await one.syncer.start();
+    expect(one.syncer.code).toBeNull();
+    expect(one.syncer.status.state).toBe("off");
+    one.d.data = "A2";
+    await one.syncer.sync();
+    expect(slot.copy).toBeNull();
+    expect(store.text).toBeNull();
+  });
+
+  it("doesn't use a code given up in another window it hasn't heard from", async () => {
+    const { one, two, slot, store } = await windows();
+    await two.syncer.forget();
+    one.d.data = "A2";
+    await one.syncer.sync();
+    await vi.waitFor(() => expect(one.syncer.status.state).toBe("off"));
+    expect(slot.copy).toBeNull();
+    expect(store.text).toBeNull();
+  });
+
+  it("saves nothing once the code is given up in another window during a sync", async () => {
+    const { one, two, slot, store } = await windows();
+    one.d.data = "A2";
+    slot.meanwhile.get = () => two.syncer.forget();
+    await one.syncer.sync();
+    expect(slot.copy).toBeNull();
+    expect(store.text).toBeNull();
+    one.syncer.stop();
+  });
+
+  it("doesn't keep the code either when that sync only took something", async () => {
+    const { one, two, slot, store } = await windows();
+    const streak = { at: 9, data: "B1" };
+    slot.copy = { rev: 2, doc: { version: 1, sections: { streak } } };
+    slot.meanwhile.get = () => two.syncer.leave();
+    await one.syncer.sync();
+    expect(one.d.data).toBe("B1");
+    expect(store.text).toBeNull();
+    one.syncer.stop();
+  });
+
+  it("takes up the code that another window has moved on to", async () => {
+    const { one, two, code } = await windows();
+    await two.syncer.leave();
+    const next = await two.syncer.create();
+    expect(next).not.toBe(code);
+    await one.syncer.sync();
+    await vi.waitFor(() => expect(one.syncer.code).toBe(next));
+    one.syncer.stop();
+    two.syncer.stop();
   });
 
   it("reads saved state carefully", () => {

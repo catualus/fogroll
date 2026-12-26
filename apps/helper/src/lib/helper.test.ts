@@ -370,6 +370,54 @@ describe("settings that can't be saved", () => {
   });
 });
 
+describe("that this PC stopped syncing", () => {
+  /** A helper that syncs, with a relay that takes everything it's sent. */
+  async function syncing() {
+    let rev = 0;
+    vi.stubGlobal("fetch", async (_url: string, { method = "GET" }: RequestInit = {}) =>
+      method === "GET" ? new Response(null, { status: 404 }) : Response.json({ rev: ++rev }),
+    );
+    const code = "K7Q2-M9XD-4PH1-R8WT-2CV0";
+    rust.files["sync.json"] = JSON.stringify({ code, rev: 0, base: {} });
+    const helper = new Helper();
+    await helper.start();
+    await vi.waitFor(() => expect(helper.sync.status.state).toBe("synced"));
+    return helper;
+  }
+
+  it("is saved a moment later when it can't be at once, so a restart doesn't sync again", async () => {
+    const helper = await syncing();
+    rust.unsaved = "sync.json";
+    const left = helper.sync.leave();
+    await vi.advanceTimersByTimeAsync(100);
+    rust.unsaved = null;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    await left;
+    expect(rust.files["sync.json"]).toBe("");
+  });
+
+  it("isn't saved over a code taken up meanwhile", async () => {
+    const helper = await syncing();
+    rust.unsaved = "sync.json";
+    const left = helper.sync.leave();
+    await vi.advanceTimersByTimeAsync(100);
+    rust.unsaved = null;
+    const code = await helper.sync.create();
+    await vi.advanceTimersByTimeAsync(5000);
+    await left;
+    expect(rust.files["sync.json"]).toContain(code);
+  });
+
+  it("is said not to be saved when it can't be at all, with the copy deleted too", async () => {
+    const helper = await syncing();
+    rust.unsaved = "sync.json";
+    const unsaved = expect(helper.sync.forget()).rejects.toThrow("no space left");
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    await unsaved;
+    expect(helper.sync.code).toBeNull();
+  });
+});
+
 describe("what an update brought", () => {
   /** A helper of `version` starts, over what the one before it saved. */
   async function start(version: string) {

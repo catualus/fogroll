@@ -2,6 +2,7 @@
   import { parseState, recentMatches, summarize, type StreakState } from "@fogroll/streak";
   import { tick } from "svelte";
   import type { Helper } from "../helper.svelte.ts";
+  import { whyNot } from "../recover.ts";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -14,6 +15,8 @@
   let busy = $state(false);
   let confirming = $state(false);
   let confirmButton = $state<HTMLButtonElement>();
+  /** The copy couldn't be deleted when last asked, so it's still there. */
+  let stillThere = $state(false);
 
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
@@ -124,21 +127,41 @@
 
   async function ask() {
     confirming = true;
+    stillThere = false;
     await tick();
     confirmButton?.focus();
   }
 
   async function forget() {
+    if (busy) return;
+    busy = true;
+    stillThere = false;
+    let said = "Deleted the synced copy. This PC no longer syncs.";
+    try {
+      stillThere = !(await sync.forget());
+    } catch (error) {
+      said = `Deleted the copy, but couldn't save that syncing is off (${whyNot(error)}). It's on again after a restart: delete the copy once more then.`;
+    } finally {
+      busy = false;
+    }
+    if (stillThere) {
+      // What went wrong is said above the button, which that may have moved out of sight.
+      await tick();
+      confirmButton?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     confirming = false;
     shown = false;
-    await sync.forget();
-    helper.announcement = "Deleted the synced copy. This PC no longer syncs.";
+    helper.announcement = said;
   }
 
   async function leave() {
     shown = false;
-    await sync.leave();
-    helper.announcement = "This PC no longer syncs. Your other devices still do.";
+    helper.announcement = await sync.leave().then(
+      () => "This PC no longer syncs. Your other devices still do.",
+      (error: unknown) =>
+        `This PC no longer syncs, but that couldn't be saved (${whyNot(error)}). The helper syncs again after a restart: stop it once more then.`,
+    );
   }
 
   const button =
@@ -319,7 +342,7 @@
             </p>
 
             <div class="mt-7 flex flex-wrap gap-2">
-              <button type="button" class={button} onclick={() => void leave()}>
+              <button type="button" class={button} disabled={busy} onclick={() => void leave()}>
                 Stop syncing on this PC
               </button>
               {#if !confirming}
@@ -336,16 +359,28 @@
                   stop syncing on them too, then start again with a new code. Every device keeps its
                   own data.
                 </p>
+                {#if stillThere}
+                  <p class="mt-2 text-sm text-stain-text" role="alert">
+                    Couldn't delete the copy: Fogroll's server didn't answer. Check your connection,
+                    then try again. Until then this PC keeps the code.
+                  </p>
+                {/if}
                 <div class="mt-2 flex flex-wrap gap-2">
+                  <!-- Not disabled while it works: that would take the focus away. -->
                   <button
                     bind:this={confirmButton}
                     type="button"
-                    class={primary}
+                    class={[primary, "min-w-36 scroll-mb-5"]}
                     onclick={() => void forget()}
                   >
-                    Delete the copy
+                    {busy ? "Deleting…" : "Delete the copy"}
                   </button>
-                  <button type="button" class={button} onclick={() => (confirming = false)}>
+                  <button
+                    type="button"
+                    class={button}
+                    disabled={busy}
+                    onclick={() => (confirming = false)}
+                  >
                     Keep it
                   </button>
                 </div>

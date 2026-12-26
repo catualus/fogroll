@@ -15,6 +15,8 @@
   let busy = $state(false);
   let confirming = $state(false);
   let confirmButton = $state<HTMLButtonElement>();
+  /** The copy couldn't be deleted when last asked, so it's still there. */
+  let stillThere = $state(false);
 
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -94,14 +96,28 @@
 
   async function ask() {
     confirming = true;
+    stillThere = false;
     await tick();
     focusOn(confirmButton);
   }
 
   async function forget() {
+    if (busy) return;
+    busy = true;
+    stillThere = false;
+    try {
+      stillThere = !(await sync.forget());
+    } finally {
+      busy = false;
+    }
+    if (stillThere) {
+      // What went wrong is said above the button, which that may have moved out of sight.
+      await tick();
+      confirmButton?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     confirming = false;
     shown = false;
-    await sync.forget();
     said = "Deleted the synced copy. This browser no longer syncs.";
   }
 
@@ -284,7 +300,7 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      <button type="button" class={button} onclick={() => void leave()}>
+      <button type="button" class={button} disabled={busy} onclick={() => void leave()}>
         Stop syncing in this browser
       </button>
       {#if !confirming}
@@ -300,16 +316,25 @@
           by someone else. Devices still using the code would save it again, so stop syncing on them
           too, then start again with a new code. Every device keeps its own data.
         </p>
+        {#if stillThere}
+          <p class="mt-2 text-sm text-stain-text" role="alert">
+            Couldn't delete the copy: Fogroll's server didn't answer. Check your connection, then
+            try again. Until then this browser keeps the code.
+          </p>
+        {/if}
         <div class="mt-2 flex gap-2">
+          <!-- Not disabled while it works: that would take the focus away. -->
           <button
             bind:this={confirmButton}
             type="button"
-            class={primary}
+            class={[primary, "min-w-36 scroll-mb-5"]}
             onclick={() => void forget()}
           >
-            Delete the copy
+            {busy ? "Deleting…" : "Delete the copy"}
           </button>
-          <button type="button" class={button} onclick={() => (confirming = false)}>Keep it</button>
+          <button type="button" class={button} disabled={busy} onclick={() => (confirming = false)}>
+            Keep it
+          </button>
         </div>
       </div>
     {/if}

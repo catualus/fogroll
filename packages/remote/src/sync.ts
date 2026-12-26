@@ -230,7 +230,9 @@ export class SyncSlot implements SlotStore {
   async #fetch(url: string, init: RequestInit = {}) {
     let response: Response;
     try {
-      response = await fetch(url, { ...init, cache: "no-store" });
+      // One that never ended would hold up every sync after it, and a deletion.
+      const signal = AbortSignal.timeout(30_000);
+      response = await fetch(url, { ...init, signal, cache: "no-store" });
     } catch {
       throw new SyncError("offline", "Can't reach Fogroll's server.");
     }
@@ -327,7 +329,8 @@ const ATTEMPTS = 4;
 
 /**
  * Meets the copy once: takes, sends and merges each side's section, then saves the copy if this
- * device changed it. `choices` settles conflicts the person has answered.
+ * device changed it. `choices` settles conflicts the person has answered. `wanted` is asked just
+ * before saving: once the code was given up, the copy stays as it is, or gone.
  */
 export async function syncOnce(
   store: SlotStore,
@@ -335,6 +338,7 @@ export async function syncOnce(
   sides: readonly SyncSide[],
   choices: Partial<Record<SectionName, "local" | "remote">> = {},
   now: () => number = Date.now,
+  wanted: () => boolean = () => true,
 ): Promise<SyncReport> {
   const base = { ...point.base };
   const here = { ...point.here };
@@ -413,6 +417,7 @@ export async function syncOnce(
     const report = { took: [...took], sent, conflicts, outdated };
     const rev = remote?.rev ?? 0;
     if (sent.length === 0) return { point: { rev, base, here }, ...report };
+    if (!wanted()) return { point, ...report, sent: [] };
     const saved = await store.put(rev, { version: 1, sections });
     if (saved.ok) {
       Object.assign(base, pending.base);
@@ -471,6 +476,12 @@ export interface SyncerOptions {
   sides: readonly SyncSide[];
   load(): Promise<string | null>;
   save(text: string | null): Promise<void> | void;
+  /**
+   * Whether this is still the saved code, where other windows save too (a browser's tabs). Asked
+   * around every sync, so a code given up in one isn't used or saved again by another that hasn't
+   * heard of it.
+   */
+  stillSaved?(code: string): boolean;
   /** Called whenever the status, the code or the conflicts change. */
   changed(): void;
   /** Meets the copy this often while on, to pick up other devices' changes. */
@@ -506,8 +517,12 @@ export class Syncer {
 
   /** Reads the saved code, if any, and starts syncing with it. */
   async start() {
+    const before = this.saved;
     const saved = parseSyncSaved(await this.#options.load());
     if (saved) await this.#use(saved);
+    // Stopped before and started again, as when a page is left and come back to: another window
+    // gave the code up in between.
+    else if (before && this.saved === before) this.#off();
   }
 
   /**
@@ -526,8 +541,10 @@ export class Syncer {
     }
   }
 
+  /** Until `start`. What wasn't sent by then goes along with the first sync after it. */
   stop() {
     this.#uses++;
+    this.#again = false;
     clearTimeout(this.#soon);
     clearInterval(this.#timer);
   }
@@ -575,11 +592,29 @@ export class Syncer {
     this.#options.changed();
   }
 
-  /** Deletes the copy from the relay, then leaves. Other devices keep their own data. */
-  async forget() {
-    await this.#store?.remove().catch(() => {});
-    await this.leave();
+  /**
+   * Deletes the copy from the relay, then leaves. Other devices keep their own data. False if the
+   * relay couldn't be asked: this device goes on as before then, with the code to try again.
+   */
+  async forget(): Promise<boolean> {
+    const { code } = this;
+    const store = this.#store;
+    if (!store) return false;
+    // A sync could save the copy again: one under way ends first, and no other begins.
+    this.#deleting = code;
+    await this.#running;
+    const gone = await store.remove().then(
+      () => true,
+      () => false,
+    );
+    this.#deleting = null;
+    // Unless the code was given up or changed meanwhile, as by another window.
+    if (gone && this.code === code) await this.leave();
+    return gone;
   }
+
+  /** The code whose copy is being deleted. */
+  #deleting: string | null = null;
 
   /** Settles a conflict: keep this device's section or the synced one. */
   choose(name: SectionName, keep: "local" | "remote") {
@@ -613,14 +648,22 @@ export class Syncer {
   async #run() {
     const saved = this.saved;
     const store = this.#store;
-    if (!saved || !store) return;
+    if (!saved || !store || saved.code === this.#deleting) return;
+    const { sides, stillSaved } = this.#options;
+    const givenUp = () => stillSaved?.(saved.code) === false;
+    if (givenUp()) {
+      // Not waited for: taking up another code ends with a sync, which would wait for this one.
+      void this.reload();
+      return;
+    }
+    const inUse = () => this.saved === saved && !givenUp();
     this.status = { state: "syncing" };
     this.#options.changed();
     try {
       const choices = this.#choices;
-      const report = await syncOnce(store, saved, this.#options.sides, choices);
+      const report = await syncOnce(store, saved, sides, choices, Date.now, inUse);
       // Left or switched codes meanwhile: this result is for a code no longer in use.
-      if (this.saved !== saved) return;
+      if (!inUse()) return;
       for (const name of Object.keys(choices) as SectionName[]) {
         if (!report.conflicts.some((c) => c.name === name)) delete this.#choices[name];
       }

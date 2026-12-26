@@ -36,8 +36,8 @@ export class SiteSync {
   /** Why a sync link couldn't be used, if it couldn't. */
   linkError = $state<string | null>(null);
   readonly #syncer: Syncer;
-  /** Whether the browser keeps the code; if not, syncing lasts for this visit. */
-  #kept = false;
+  /** What the browser wouldn't save, with its storage blocked: syncing lasts for this visit then. */
+  #unsaved: string | null = null;
 
   /** `open` is for tests: where the synced copies are, instead of the relay. */
   constructor(settings: Settings, history: RollHistory, open?: () => SlotStore) {
@@ -65,6 +65,7 @@ export class SiteSync {
       sides: [prefs, rolls],
       load: async () => this.#read(),
       save: (text) => this.#write(text),
+      stillSaved: (code) => code === this.#savedCode(),
       changed: () => {
         this.code = this.#syncer.code;
         this.status = this.#syncer.status;
@@ -94,7 +95,7 @@ export class SiteSync {
     this.linkError = code
       ? null
       : "That sync link is incomplete. Copy it again from your other device.";
-    this.offered = code === parseSyncSaved(this.#read())?.code ? null : code;
+    this.offered = code === this.#savedCode() ? null : code;
   }
 
   /** Joins the link's code; returns what's wrong, if it can't. */
@@ -111,40 +112,38 @@ export class SiteSync {
 
   /** Starts syncing with the saved code, if there is one: known at once, while its keys are made. */
   start() {
-    this.code ??= parseSyncSaved(this.#read())?.code ?? null;
+    this.code = this.#savedCode();
     return this.#syncer.start();
   }
   stop = () => this.#syncer.stop();
-
   /** Takes up a code, or its end, saved by another tab. */
-  async reload() {
-    if (this.#kept || !this.code) await this.#syncer.reload();
-  }
-
+  reload = () => this.#syncer.reload();
   create = () => this.#syncer.create();
   join = (input: string) => this.#syncer.join(input);
   leave = () => this.#syncer.leave();
   forget = () => this.#syncer.forget();
   now = () => this.#syncer.sync();
 
+  #savedCode(): string | null {
+    return parseSyncSaved(this.#read())?.code ?? null;
+  }
+
   #read(): string | null {
+    if (this.#unsaved !== null) return this.#unsaved;
     try {
-      const text = localStorage.getItem(SYNC_KEY);
-      if (text !== null) this.#kept = true;
-      return text;
+      return localStorage.getItem(SYNC_KEY);
     } catch {
       return null;
     }
   }
 
   #write(text: string | null) {
+    this.#unsaved = null;
     try {
       if (text === null) localStorage.removeItem(SYNC_KEY);
       else localStorage.setItem(SYNC_KEY, text);
-      this.#kept = true;
     } catch {
-      // Storage blocked: syncing lasts for this visit only.
-      this.#kept = false;
+      this.#unsaved = text;
     }
   }
 }
