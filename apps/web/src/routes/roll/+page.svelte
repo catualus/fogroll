@@ -52,7 +52,7 @@
     "offering",
   ];
 
-  const { settings, history, sync } = session;
+  const { settings, history, sync, forgetful } = session;
   let data = $state.raw<Data>({ status: "loading" });
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
@@ -1048,6 +1048,38 @@
         </span>
       </div>
     {/if}
+    <!-- Comes with the build, not before it, so nothing jumps. -->
+    {#if loadout && forgetful.note}
+      <div
+        class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 border-rule bg-raised px-4 py-2.5 text-quiet"
+      >
+        <p>
+          {forgetful.note === "keep"
+            ? "This browser can delete your characters and bans if you stay away for about a month."
+            : "As an app, Fogroll starts empty. To bring everything over, copy the sync link from its settings in your browser."}
+        </p>
+        <span class="flex gap-3 font-display text-lg">
+          <button
+            type="button"
+            class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+            onclick={() => openSettings("sync")}
+          >
+            {forgetful.note === "keep" ? "Keep them" : "Bring it over"}
+          </button>
+          <button
+            type="button"
+            class="rounded text-ink underline decoration-rule underline-offset-2 transition-colors hover:decoration-accent"
+            onclick={() => {
+              forgetful.dismiss();
+              // As with "Unlock all": this button goes too.
+              focusOn(rollButton);
+            }}
+          >
+            Got it
+          </button>
+        </span>
+      </div>
+    {/if}
   </div>
 
   {#if data.status === "loading"}
@@ -1202,6 +1234,7 @@
       {icons}
       {settings}
       {sync}
+      forgets={forgetful.here === "tab"}
       onClose={settingsClosed}
     />
   {/if}

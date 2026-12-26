@@ -22,10 +22,12 @@
     icons: Icons;
     settings: Settings;
     sync: SiteSync;
+    /** Whether this browser deletes what it saves after a while (see forgetful.svelte.ts). */
+    forgets: boolean;
     onClose: () => void;
   }
 
-  let { snapshot, english, icons, settings, sync, onClose }: Props = $props();
+  let { snapshot, english, icons, settings, sync, forgets, onClose }: Props = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   let tab = $state("rolling");
@@ -530,7 +532,7 @@
         </div>
       {:else if tab === "sync"}
         <div role="tabpanel" id="settings-panel-sync" aria-labelledby="settings-tab-sync">
-          <SyncPanel {sync} />
+          <SyncPanel {sync} {forgets} />
         </div>
       {:else}
         <div role="tabpanel" id="settings-panel-chapters" aria-labelledby="settings-tab-chapters">

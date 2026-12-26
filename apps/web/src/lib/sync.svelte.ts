@@ -109,8 +109,11 @@ export class SiteSync {
     this.offered = null;
   }
 
-  /** Starts syncing with the saved code, if there is one. */
-  start = () => this.#syncer.start();
+  /** Starts syncing with the saved code, if there is one: known at once, while its keys are made. */
+  start() {
+    this.code ??= parseSyncSaved(this.#read())?.code ?? null;
+    return this.#syncer.start();
+  }
   stop = () => this.#syncer.stop();
 
   /** Takes up a code, or its end, saved by another tab. */

@@ -35,7 +35,9 @@ Fogroll has three parts, all free:
   German, Spanish, French, Polish, Brazilian Portuguese, Russian, Japanese, Korean or Traditional
   Chinese. The site's own words are in English.
 
-Settings stay in your browser. Sync (below) carries them to your other devices.
+Settings stay in your browser. Sync (below) carries them to your other devices. Safari, and nearly
+every browser on an iPhone or iPad, can delete them after about a month without a visit: a sync
+code brings them back, and Fogroll added to the home screen or the Dock isn't affected.
 
 ## The desktop helper
 

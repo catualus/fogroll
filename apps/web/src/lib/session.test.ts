@@ -175,6 +175,14 @@ describe("a sync link", () => {
   });
 });
 
+describe("a saved sync code", () => {
+  it("is known as soon as a page opens, before its keys are made", async () => {
+    const code = await tab().sync.create();
+    leaves.pop()!();
+    expect(tab().sync.code).toBe(code);
+  });
+});
+
 describe("going from page to page", () => {
   it("keeps what was skipped for now, and keeps listening while one page takes over", () => {
     const { session, hear } = tab();

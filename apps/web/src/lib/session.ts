@@ -3,6 +3,7 @@
  * going from page to page keeps what was skipped for now, and each follows what other tabs change.
  */
 import type { SlotStore } from "@fogroll/remote";
+import { Forgetful } from "./forgetful.svelte.ts";
 import { HISTORY_KEY, RollHistory } from "./history.svelte.ts";
 import { Settings, SETTINGS_KEY } from "./settings.svelte.ts";
 import { SiteSync, SYNC_KEY } from "./sync.svelte.ts";
@@ -11,18 +12,21 @@ export class Session {
   readonly settings = new Settings();
   readonly history = new RollHistory();
   readonly sync: SiteSync;
+  readonly forgetful: Forgetful;
   /** Pages using it now: two for a moment, while one takes over from another. */
   #pages = 0;
 
   /** `open` is for tests, as for SiteSync. */
   constructor(open?: () => SlotStore) {
     this.sync = new SiteSync(this.settings, this.history, open);
+    this.forgetful = new Forgetful(this.settings, this.sync);
   }
 
   /** Reads what's saved and keeps in step with it while a page is open. For a page's onMount. */
   use(): () => void {
     this.settings.load();
     this.history.load();
+    this.forgetful.load();
     this.sync.readLink();
     if (this.#pages++ === 0) {
       window.addEventListener("storage", this.#stored);

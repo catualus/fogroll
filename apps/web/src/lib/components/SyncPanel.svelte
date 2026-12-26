@@ -3,7 +3,8 @@
   import { tick } from "svelte";
   import type { SiteSync } from "../sync.svelte.ts";
 
-  let { sync }: { sync: SiteSync } = $props();
+  /** `forgets`: this browser deletes what it saves after a while (see forgetful.svelte.ts). */
+  let { sync, forgets }: { sync: SiteSync; forgets: boolean } = $props();
 
   const on = $derived(sync.code !== null);
   /** Hidden until asked for, so it isn't seen on a shared screen or stream. */
@@ -68,13 +69,26 @@
     }
   }
 
-  async function copy(text: string | null, what: string) {
+  /** What was just copied, for its button to say so. */
+  let copied = $state<"code" | "link" | null>(null);
+  let copyFailed = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function copy(what: "code" | "link") {
+    const text = sync[what];
     if (!text) return;
+    clearTimeout(copiedTimer);
+    // Emptied first, so a second copy is read out again.
+    said = "";
     try {
       await navigator.clipboard.writeText(text);
-      said = `Copied the ${what}. Keep it private: it opens your streak and settings.`;
+      copied = what;
+      copyFailed = false;
+      said = `Copied the sync ${what}.`;
+      copiedTimer = setTimeout(() => (copied = null), 2500);
     } catch {
-      said = `Couldn't copy the ${what}.`;
+      copied = null;
+      copyFailed = true;
     }
   }
 
@@ -102,6 +116,16 @@
   const primary =
     "rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent transition-[background-color,transform] duration-150 ease-out hover:bg-accent-hover active:scale-[0.97] disabled:opacity-50";
 </script>
+
+{#snippet begin(title: string, why: string)}
+  <section aria-labelledby="sync-new-title">
+    <h3 id="sync-new-title" class="font-display text-xl font-semibold">{title}</h3>
+    <p class="mt-1 text-sm text-quiet">{why}</p>
+    <button type="button" class={[primary, "mt-3"]} disabled={busy} onclick={() => void start()}>
+      Start syncing
+    </button>
+  </section>
+{/snippet}
 
 <div class="space-y-6">
   <p class="text-quiet">
@@ -158,6 +182,13 @@
   </p>
 
   {#if !on}
+    {#if forgets}
+      {@render begin(
+        "If you stay away for a while",
+        "After about a month without a visit, this browser can delete all that Fogroll has saved in it. A sync code brings it back: make one here, or join your devices below.",
+      )}
+    {/if}
+
     <section aria-labelledby="sync-join-title">
       <h3 id="sync-join-title" class="font-display text-xl font-semibold">Join your devices</h3>
       <form class="mt-1" onsubmit={join}>
@@ -184,15 +215,12 @@
       </form>
     </section>
 
-    <section aria-labelledby="sync-new-title">
-      <h3 id="sync-new-title" class="font-display text-xl font-semibold">Or start here</h3>
-      <p class="mt-1 text-sm text-quiet">
-        Make a code and send this browser's settings to it, then enter it on your other devices.
-      </p>
-      <button type="button" class={[primary, "mt-3"]} disabled={busy} onclick={() => void start()}>
-        Start syncing
-      </button>
-    </section>
+    {#if !forgets}
+      {@render begin(
+        "Or start here",
+        "Make a code and send this browser's settings to it, then enter it on your other devices.",
+      )}
+    {/if}
   {:else}
     <section aria-labelledby="sync-code-title">
       <h3 id="sync-code-title" class="font-display text-xl font-semibold">Your sync code</h3>
@@ -206,11 +234,11 @@
         <button type="button" class={button} aria-pressed={shown} onclick={() => (shown = !shown)}>
           {shown ? "Hide the code" : "Show the code"}
         </button>
-        <button type="button" class={button} onclick={() => void copy(sync.code, "sync code")}>
-          Copy the code
+        <button type="button" class={[button, "min-w-26"]} onclick={() => void copy("code")}>
+          {copied === "code" ? "Code copied" : "Copy the code"}
         </button>
-        <button type="button" class={button} onclick={() => void copy(sync.link, "sync link")}>
-          Copy the link
+        <button type="button" class={[button, "min-w-26"]} onclick={() => void copy("link")}>
+          {copied === "link" ? "Link copied" : "Copy the link"}
         </button>
         <button
           type="button"
@@ -221,10 +249,39 @@
           Sync now
         </button>
       </div>
+      {#if copyFailed}
+        <p class="mt-2 text-sm text-stain-text" role="alert">
+          Couldn't copy it. Show the code and type that in instead.
+        </p>
+      {/if}
       <p class="mt-2 text-sm text-quiet">
-        Settings changed in two places at once keep this browser's; roll histories are combined.
+        Keep the code and the link private: they open your streak and settings. Settings changed in
+        two places at once keep this browser's; roll histories are combined.
       </p>
     </section>
+
+    {#if forgets}
+      <section aria-labelledby="sync-forgets-title">
+        <h3 id="sync-forgets-title" class="font-display text-xl font-semibold">
+          If you stay away for a while
+        </h3>
+        <p class="mt-1 text-sm text-quiet">
+          After about a month without a visit, this browser can delete all that Fogroll has saved in
+          it, the code too. Do one of these:
+        </p>
+        <ul class="mt-2 list-disc space-y-1 pl-5 text-sm">
+          <li>
+            Keep the code somewhere else as well: in the helper, another browser or your notes. It
+            brings everything back.
+          </li>
+          <li>
+            Use Fogroll as an app, which the browser leaves alone. Copy the link, then choose Add to
+            Home Screen in the Share menu (on a Mac, Add to Dock). The app starts empty: paste the
+            link there, in Settings under Sync.
+          </li>
+        </ul>
+      </section>
+    {/if}
 
     <div class="flex flex-wrap gap-2">
       <button type="button" class={button} onclick={() => void leave()}>
