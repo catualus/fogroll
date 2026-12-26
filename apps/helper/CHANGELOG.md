@@ -5,6 +5,10 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- The helper says what's new when it offers an update, and once more after it.
+
 ## 0.2.10
 
 - Characters, perks and items have their names in the language you play in, on the overlay and your

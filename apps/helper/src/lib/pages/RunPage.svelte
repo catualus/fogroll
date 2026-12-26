@@ -9,6 +9,7 @@
   import StreakTally from "../StreakTally.svelte";
   import type { Page } from "../Rail.svelte";
   import WelcomeGuide from "../WelcomeGuide.svelte";
+  import WhatsNew from "../WhatsNew.svelte";
 
   let { helper, ongo }: { helper: Helper; ongo: (page: Page) => void } = $props();
 
@@ -71,6 +72,8 @@
 
   {#if !helper.welcomed}
     <WelcomeGuide {helper} {ongo} />
+  {:else if helper.news.changes.length > 0}
+    <WhatsNew news={helper.news} />
   {/if}
 
   {#if helper.roller.problem && helper.shown}

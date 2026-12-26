@@ -3,6 +3,8 @@
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import { onMount } from "svelte";
   import { flushSaves, prepareUpdate } from "./bridge.ts";
+  import ChangeList from "./ChangeList.svelte";
+  import { changesBetween } from "./changelog.ts";
 
   /** Whether Dead by Daylight is running: an update never interrupts a match. */
   let { gameRunning }: { gameRunning: boolean } = $props();
@@ -12,6 +14,11 @@
   /** True once `update` is downloaded, so trying again goes straight to installing. */
   let downloaded = $state(false);
   const busy = $derived(stage === "downloading" || stage === "installing");
+  /** What it brings to this helper, as its release says; releases up to 0.2.10 don't. */
+  const changes = $derived(
+    update ? changesBetween(update.body ?? "", update.currentVersion, update.version) : [],
+  );
+  let reading = $state(false);
 
   /** How often to look again: the helper can stay in the tray for days. */
   const EVERY = 6 * 60 * 60 * 1000;
@@ -63,19 +70,22 @@
 </script>
 
 {#if update}
-  <div class="mb-5 rounded-md border-l-4 border-accent bg-raised px-4 py-3" role="status">
-    {#if stage === "downloading"}
-      <p>Downloading Fogroll Helper {update.version}…</p>
-    {:else if stage === "installing"}
-      <p>Installing Fogroll Helper {update.version}. The helper restarts when it's done.</p>
-    {:else}
-      <p>
+  <div class="mb-5 rounded-md border-l-4 border-accent bg-raised px-4 py-3">
+    <!-- Only this is read out by itself, not the list each time it opens. -->
+    <p role="status">
+      {#if stage === "downloading"}
+        Downloading Fogroll Helper {update.version}…
+      {:else if stage === "installing"}
+        Installing Fogroll Helper {update.version}. The helper restarts when it's done.
+      {:else}
         Fogroll Helper {update.version} is ready to install (you have {update.currentVersion}).
         {#if stage === "failed"}
           <span class="text-stain-text">The last try didn't finish; you can try again.</span>
         {/if}
-      </p>
-      <div class="mt-2 flex flex-wrap items-center gap-3">
+      {/if}
+    </p>
+    {#if !busy}
+      <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <button
           type="button"
           class={`rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent hover:bg-accent-hover ${pressable}`}
@@ -84,12 +94,26 @@
         >
           Install and restart
         </button>
+        {#if changes.length > 0}
+          <button
+            type="button"
+            class="font-display text-lg text-accent underline-offset-4 hover:underline"
+            aria-expanded={reading}
+            aria-controls={reading ? "update-changes" : undefined}
+            onclick={() => (reading = !reading)}
+          >
+            {reading ? "Hide what's new" : "What's new"}
+          </button>
+        {/if}
         {#if gameRunning}
           <span class="text-sm text-quiet">
             Waits until Dead by Daylight closes, so a match is never interrupted.
           </span>
         {/if}
       </div>
+      {#if reading && changes.length > 0}
+        <div id="update-changes" class="mt-3"><ChangeList {changes} /></div>
+      {/if}
     {/if}
   </div>
 {/if}

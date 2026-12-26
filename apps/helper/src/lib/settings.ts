@@ -6,6 +6,7 @@ import { DEFAULT_PREFS, parsePrefs, serializePrefs, type RollPrefs } from "@fogr
 import { isSecret } from "@fogroll/remote";
 import { isLanguage, type LanguageCode } from "@fogroll/schema/languages";
 import type { Corner } from "./bridge.ts";
+import { isVersion } from "./changelog.ts";
 import { parseAchievements, type SteamAchievements } from "./steam-profile.ts";
 
 export interface OverlaySettings {
@@ -56,6 +57,8 @@ export interface Settings {
   steam: SteamSaved | null;
   watch: WatchSettings;
   language: LanguageChoice;
+  /** The last version whose news was put away (news.svelte.ts). Null in files up to 0.2.10. */
+  newsSeen: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -66,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   steam: null,
   watch: { on: false, keep: false },
   language: "game",
+  newsSeen: null,
 };
 
 /** The file. Whatever was added after the first version is missing from older files. */
@@ -80,6 +84,7 @@ interface SettingsV1 {
   watch?: WatchSettings;
   /** Missing while the names follow the game's. */
   language?: LanguageCode;
+  newsSeen?: string;
 }
 
 export function parseSettings(text: string | null): Settings {
@@ -95,11 +100,12 @@ export function parseSettings(text: string | null): Settings {
     steam: steamFrom(saved.steam),
     watch: { on: saved.watch?.on === true, keep: saved.watch?.keep === true },
     language: isLanguage(saved.language) ? saved.language : "game",
+    newsSeen: isVersion(saved.newsSeen) ? saved.newsSeen : null,
   };
 }
 
 export function serializeSettings(settings: Settings): string {
-  const { overlay, phone, prefs, welcomed, steam, watch, language } = settings;
+  const { overlay, phone, prefs, welcomed, steam, watch, language, newsSeen } = settings;
   return JSON.stringify({
     version: 1,
     overlay,
@@ -109,6 +115,7 @@ export function serializeSettings(settings: Settings): string {
     ...(steam ? { steam } : {}),
     ...(watch.on || watch.keep ? { watch } : {}),
     ...(language === "game" ? {} : { language }),
+    ...(newsSeen ? { newsSeen } : {}),
   } satisfies SettingsV1);
 }
 

@@ -48,6 +48,8 @@ const rust = vi.hoisted(() => ({
   first: false,
   /** The language the game is played in. */
   language: null as string | null,
+  /** The helper's own version. */
+  version: "0.3.1",
   game: (_: unknown) => {},
   hotkey: (_: string) => {},
   seen: (_: unknown) => {},
@@ -75,6 +77,7 @@ vi.mock("./bridge.ts", () => {
       language: rust.language,
       inFront: false,
     }),
+    helperVersion: async () => rust.version,
     pauseHotkeys: nothing,
     resumeHotkeys: async () => [],
     onGame: async (handler: (status: unknown) => void) => {
@@ -109,6 +112,26 @@ vi.mock("./data.ts", async (original) => ({
     if (!rust.data) throw new Error("offline");
     return rust.data;
   },
+}));
+vi.mock("../../CHANGELOG.md?raw", () => ({
+  default: `
+## Next
+
+- Not out yet.
+
+## 0.3.1
+
+- Fourth.
+
+## 0.3.0
+
+- Third.
+- Second.
+
+## 0.2.10
+
+- First.
+`,
 }));
 
 const { Helper } = await import("./helper.svelte.ts");
@@ -156,6 +179,7 @@ beforeEach(() => {
   rust.data = null;
   rust.first = false;
   rust.language = "en";
+  rust.version = "0.3.1";
   vi.stubGlobal(
     "ImageData",
     class {
@@ -343,6 +367,60 @@ describe("settings that can't be saved", () => {
     await next.start();
     expect(next.prefs.noRepeats).toBe(true);
     expect(next.overlay.settings.enabled).toBe(false);
+  });
+});
+
+describe("what an update brought", () => {
+  /** A helper of `version` starts, over what the one before it saved. */
+  async function start(version: string) {
+    rust.version = version;
+    const helper = new Helper();
+    await helper.start();
+    return helper;
+  }
+  /** Settings of someone who put the first-run guide away. */
+  const known = (more = {}) => JSON.stringify({ version: 1, welcomed: true, ...more });
+
+  it("is shown until it's put away, and then for good", async () => {
+    rust.files["settings.json"] = known({ newsSeen: "0.3.0" });
+    expect((await start("0.3.1")).news.changes).toEqual(["Fourth."]);
+    // Not put away, so it's there again; and saving something else doesn't lose it.
+    const helper = await start("0.3.1");
+    helper.setNoRepeats(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(helper.news.changes).toEqual(["Fourth."]);
+    helper.news.putAway();
+    expect(helper.news.changes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await start("0.3.1")).news.changes).toEqual([]);
+  });
+
+  it("covers the versions skipped, and everything for a helper from before there was a list", async () => {
+    rust.files["settings.json"] = known({ newsSeen: "0.2.10" });
+    expect((await start("0.3.1")).news.changes).toEqual(["Fourth.", "Third.", "Second."]);
+    rust.files["settings.json"] = known();
+    expect((await start("0.3.0")).news.changes).toEqual(["Third.", "Second.", "First."]);
+    // Results are enough to tell they aren't new, whatever became of the settings.
+    const helper = await started();
+    helper.results.enter({ count: 4 });
+    await vi.advanceTimersByTimeAsync(0);
+    delete rust.files["settings.json"];
+    expect((await start("0.3.0")).news.changes).toEqual(["Third.", "Second.", "First."]);
+  });
+
+  it("isn't for someone new, who hears of the next one", async () => {
+    expect((await start("0.3.0")).news.changes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    const helper = await start("0.3.1");
+    expect(helper.welcomed).toBe(false);
+    expect(helper.news.changes).toEqual(["Fourth."]);
+  });
+
+  it("isn't said again after going back to an older version", async () => {
+    rust.files["settings.json"] = known({ newsSeen: "0.3.1" });
+    expect((await start("0.3.0")).news.changes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await start("0.3.1")).news.changes).toEqual([]);
   });
 });
 

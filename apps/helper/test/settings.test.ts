@@ -27,8 +27,18 @@ const CHANGED: Settings = {
   },
   watch: { on: true, keep: true },
   language: "pt-BR",
+  newsSeen: "0.2.11",
 };
-const PARTS = ["overlay", "phone", "prefs", "welcomed", "steam", "watch", "language"] as const;
+const PARTS = [
+  "overlay",
+  "phone",
+  "prefs",
+  "welcomed",
+  "steam",
+  "watch",
+  "language",
+  "newsSeen",
+] as const;
 
 const file = (settings: Settings) =>
   JSON.parse(serializeSettings(settings)) as Record<string, unknown>;

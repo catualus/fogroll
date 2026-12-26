@@ -3,6 +3,9 @@ import type { CardView } from "@fogroll/overlay/view.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+/** The helper's own version: "0.2.10". */
+export { getVersion as helperVersion } from "@tauri-apps/api/app";
+
 export type HelperFile =
   | "streak.json"
   | "history.json"

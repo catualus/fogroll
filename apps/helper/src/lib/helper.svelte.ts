@@ -4,8 +4,8 @@
  *
  * It starts and stops everything, holds what the parts share (the streak's side and summary, the
  * game data, the hotkeys, the roll preferences), and says what happened. Each part has a file of
- * its own beside this one: the roller, results, scoreboard, Steam, overlay window, phone, sync and
- * the streak's own files.
+ * its own beside this one: the roller, results, scoreboard, Steam, overlay window, phone, sync,
+ * language, news and the streak's own files.
  */
 import { DEFAULT_PREFS, type RoleChoice, type RollPrefs } from "@fogroll/engine";
 import type { RemotePad } from "@fogroll/remote";
@@ -25,6 +25,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   earlyPresses,
   gameStatus,
+  helperVersion,
   hotkeyStatus,
   loadText,
   onGame,
@@ -43,6 +44,7 @@ import { ironmanKillers, ironmanProgress } from "./ironman.ts";
 import { askFor } from "./labels.ts";
 import { Language } from "./language.svelte.ts";
 import { characterName, lookUp } from "./loadout.ts";
+import { News } from "./news.svelte.ts";
 import { OverlayWindow } from "./overlay-window.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
 import { readChecked, saver, versioned, withRetries } from "./recover.ts";
@@ -85,6 +87,8 @@ export class Helper {
   prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
   /** What the game's names are in. */
   readonly language = new Language(this);
+  /** What an update brought. */
+  readonly news = new News(this);
   /** The game data as it came, in English. */
   #data = $state.raw<GameData | null>(null);
   /** The game data, with the names in the player's language. */
@@ -174,12 +178,13 @@ export class Helper {
     // A file that can't be read at all (not damaged: the disk or a lock said no) is tried a few
     // times, then starting stops with nothing saved: a save would write over the real streak.
     const history = this.file.openHistory();
-    const [streak, savedSettings, game, hotkeys] = await Promise.all([
+    const [streak, savedSettings, game, hotkeys, version] = await Promise.all([
       withRetries(() => loadText("streak.json")),
       withRetries(() => loadText("settings.json")),
       gameStatus(),
       // Not just the status: this also undoes a pause a reloaded window left behind.
       resumeHotkeys(),
+      helperVersion(),
     ]);
     const checked = await readChecked("settings.json", savedSettings, {
       valid: versioned(1),
@@ -203,6 +208,7 @@ export class Helper {
     this.language.choice = settings.language;
     // Someone updating with results already entered knows their way around.
     this.welcomed = settings.welcomed || this.streak.log.length > 0;
+    this.news.open(version, settings.newsSeen);
     if (!this.#stopped) void this.sync.start();
     if (!heard) this.game = game;
     this.hotkeys = hotkeys;
@@ -401,6 +407,7 @@ export class Helper {
         steam: this.steam.saved,
         watch: this.scoreboard.watch,
         language: this.language.choice,
+        newsSeen: this.news.seen,
       }),
     );
   }
