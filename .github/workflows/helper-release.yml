@@ -69,6 +69,11 @@ jobs:
           }
           "VERSION=$version" >> $env:GITHUB_ENV
 
+      # The release page and the helper's own notice of the update say it. Asked here rather than
+      # when it's needed, which is after the signing was approved.
+      - name: Check CHANGELOG.md says what's new in it
+        run: node apps/helper/scripts/release-notes.ts $env:VERSION
+
       - run: pnpm install --frozen-lockfile
 
       - name: Check the helper's pages
@@ -182,13 +187,6 @@ jobs:
         run: |
           setup="out/Fogroll-Setup_${VERSION}.exe"
           installer="out/Fogroll-Helper_${VERSION}_x64-setup.exe"
-          cat >notes.md <<EOF
-          Fogroll Helper $VERSION for Windows 10 and 11. Download **$(basename "$setup")** and run it. Installed helpers offer this update on their next start.
-
-          If the setup window doesn't open, use the plain installer, **$(basename "$installer")**. It installs the same helper.
-
-          SHA-256 of the setup: \`$(sha256sum "$setup" | cut -d' ' -f1)\`
-          SHA-256 of the plain installer: \`$(sha256sum "$installer" | cut -d' ' -f1)\`
-          EOF
+          node apps/helper/scripts/release-notes.ts "$VERSION" "$setup" "$installer" >notes.md
           gh release create "$TAG" "$setup" "$installer" "$installer.sig" out/latest.json --draft --verify-tag --repo "$GITHUB_REPOSITORY" --title "Fogroll Helper $VERSION" --notes-file notes.md
           echo "Draft release $TAG created. Try it, then publish it with: gh release edit $TAG --draft=false --latest" >>"$GITHUB_STEP_SUMMARY"

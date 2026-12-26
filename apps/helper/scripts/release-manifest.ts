@@ -5,7 +5,7 @@
  *   node apps/helper/scripts/release-manifest.ts <installer.exe> <tag> <owner/repo> <out.json>
  *
  * The installer's updater signature is read from <installer.exe>.sig, which `tauri signer sign`
- * writes beside it.
+ * writes beside it. What's new comes from CHANGELOG.md.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -31,6 +31,8 @@ export function manifest(args: {
   installer: string;
   signature: string;
   date: Date;
+  /** All of CHANGELOG.md. */
+  changelog: string;
 }): Manifest {
   const version = versionOf(args.tag);
   if (!/^[\w.-]+\/[\w.-]+$/.test(args.repo)) throw new Error(`Not a repository: ${args.repo}`);
@@ -38,13 +40,16 @@ export function manifest(args: {
   if (!/^[\w.-]+\.exe$/.test(name)) throw new Error(`Rename the installer without spaces: ${name}`);
   const signature = args.signature.trim();
   if (!signature) throw new Error("The updater signature is empty.");
+  // This version and those before it: a helper that skipped some shows what each of them brought.
+  const news = args.changelog.indexOf(`\n## ${version}\n`);
+  if (news < 0) throw new Error(`CHANGELOG.md doesn't say what's new in ${version}.`);
   const entry = {
     signature,
     url: `https://github.com/${args.repo}/releases/download/${args.tag}/${name}`,
   };
   return {
     version,
-    notes: `https://github.com/${args.repo}/releases/tag/${args.tag}`,
+    notes: args.changelog.slice(news).trim(),
     pub_date: args.date.toISOString(),
     // Tauri looks up "<os>-<arch>-<installer>" first, then "<os>-<arch>".
     platforms: { "windows-x86_64-nsis": entry, "windows-x86_64": entry },
@@ -58,7 +63,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(2);
   }
   const signature = readFileSync(`${installer}.sig`, "utf8");
-  const result = manifest({ tag, repo, installer, signature, date: new Date() });
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const result = manifest({ tag, repo, installer, signature, date: new Date(), changelog });
   writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
   console.log(`Wrote ${out} for ${result.version}`);
 }

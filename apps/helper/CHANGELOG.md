@@ -1,0 +1,16 @@
+# What's new in Fogroll Helper
+
+For players: a line for each change they'll notice, in plain words, as the helper shows it as it is.
+It does when it offers an update and once after it, and the release page has the list too. What isn't
+released yet goes under "Next", which becomes the version's number when it is
+([how](../../docs/maintaining.md#making-a-release)).
+
+## 0.2.10
+
+- Characters, perks and items have their names in the language you play in, on the overlay and your
+  phone too. You can pick another one at the foot of the window.
+- The Epic version gets the warning about exclusive fullscreen too, where no overlay can show.
+- A long character name gets smaller letters on the overlay instead of being cut off.
+- A number key that another program was using works again a few seconds after it's free.
+- The helper says so when it can't save your settings, and a full disk no longer keeps new game
+  data out.

@@ -189,7 +189,10 @@ undo.
 ## Making a release
 
 1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` (and its
-   `Cargo.lock`) and `apps/helper/src-tauri/tauri.conf.json`, and commit it to `main`.
+   `Cargo.lock`) and `apps/helper/src-tauri/tauri.conf.json`. In
+   [`apps/helper/CHANGELOG.md`](../apps/helper/CHANGELOG.md) turn "Next" into that version, and see
+   that it has every change players will notice: the helper and the release page show it as it is.
+   Commit it all to `main`.
 2. Once Check has passed on that commit, tag it and push the tag:
    `git tag helper-v0.2.0 && git push origin helper-v0.2.0`.
 3. The Helper release workflow builds the installer, and Fogroll Setup around it. The Rust checks
