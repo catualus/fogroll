@@ -22,6 +22,20 @@
       content="Fogroll, a Dead by Daylight loadout randomizer: four purple perk tiles marked with question marks, in the fog."
     />
     <meta name="twitter:card" content="summary_large_image" />
+    <!--
+      Safari holds on to a script it couldn't preload: every page of that tab gets the failure
+      again, reloaded or not, until the script is asked for in another way, even in vain. Fixed in
+      October 2026 for a later version (https://bugs.webkit.org/show_bug.cgi?id=270357).
+    -->
+    <script>
+      addEventListener(
+        "error",
+        ({ target }) => {
+          if (target.rel === "modulepreload") fetch(target.href).catch(() => {});
+        },
+        true,
+      );
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

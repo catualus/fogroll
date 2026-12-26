@@ -48,6 +48,43 @@ describe("the pages, for search engines", () => {
   });
 });
 
+// Without it, one script lost on the way leaves a visitor with Safari stuck until they close the tab.
+describe("the script in every page's HTML", () => {
+  const html = read("src/app.html");
+  const [whole = "", script = ""] = /<script>([^]*?)<\/script>/.exec(html) ?? [];
+
+  it("is the only one: the browser is told to run no other (vite.config.ts)", () => {
+    expect(html.match(/<script/g)).toHaveLength(1);
+  });
+
+  it("runs before the page's own scripts are asked for", () => {
+    expect(html.indexOf(whole)).toBeLessThan(html.indexOf("%sveltekit.head%"));
+  });
+
+  it("asks in another way for the scripts that couldn't be preloaded, and for nothing else", () => {
+    const asked: string[] = [];
+    let hear: (event: { target: unknown }) => void = () => {};
+    const page = {
+      addEventListener: (type: string, listener: typeof hear, capture: boolean) => {
+        // A link's error doesn't bubble up to the page: it's only heard on the way down.
+        expect([type, capture]).toEqual(["error", true]);
+        hear = listener;
+      },
+      fetch: async (address: string) => {
+        asked.push(address);
+        throw new TypeError("Failed to fetch");
+      },
+    };
+    new Function(...Object.keys(page), script)(...Object.values(page));
+    hear({ target: { rel: "stylesheet", href: "/perks.css" } });
+    hear({ target: { src: "/icon.webp" } });
+    hear({ target: globalThis });
+    expect(asked).toEqual([]);
+    hear({ target: { rel: "modulepreload", href: "/perks.js" } });
+    expect(asked).toEqual(["/perks.js"]);
+  });
+});
+
 // Written any other way, an address can leave visitors on the wrong page, without an error to see.
 describe("what a page writes into its address", () => {
   const sources = readdirSync(new URL("../src", import.meta.url), {

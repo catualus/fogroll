@@ -1,7 +1,13 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+
+const html = readFileSync(new URL("src/app.html", import.meta.url), "utf8");
+const [, script = ""] = /<script>([^]*?)<\/script>/.exec(html) ?? [];
+const scriptHash = `sha256-${createHash("sha256").update(script).digest("base64")}` as const;
 
 // The phone relay (apps/relay): nginx passes /relay to it on the server. Locally, run it with
 // `pnpm --filter @fogroll/relay dev` and these pass /relay to it the same way.
@@ -22,8 +28,9 @@ export default defineConfig({
       // any address the site doesn't have (error_page in deploy/nginx).
       adapter: adapter({ precompress: true, fallback: "404.html" }),
       // Prerendered, so SvelteKit writes this as a <meta> tag and adds the hash of its own inline
-      // startup script. Everything is served from this site; inline style attributes come from
-      // the prerendered markup. frame-ancestors can't go in a meta tag: nginx sends it (deploy/).
+      // startup script, but not of the one in app.html. Everything is served from this site; inline
+      // style attributes come from the prerendered markup. frame-ancestors can't go in a meta tag:
+      // nginx sends it (deploy/).
       // The one outside script is Cloudflare Web Analytics, which Cloudflare's proxy adds to every
       // page: cookieless visit counts, loaded from static.cloudflareinsights.com and reported to
       // cloudflareinsights.com. Cloudflare's inline bot-detection snippet changes on every
@@ -32,7 +39,7 @@ export default defineConfig({
         mode: "hash",
         directives: {
           "default-src": ["self"],
-          "script-src": ["self", "https://static.cloudflareinsights.com"],
+          "script-src": ["self", scriptHash, "https://static.cloudflareinsights.com"],
           "style-src": ["self", "unsafe-inline"],
           "img-src": ["self", "data:"],
           "font-src": ["self"],
