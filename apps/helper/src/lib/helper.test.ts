@@ -562,6 +562,40 @@ describe("that this PC stopped syncing", () => {
   });
 });
 
+describe("a streak lost to a damaged file", () => {
+  it("comes back from the synced copy, also when the start that lost it was offline", async () => {
+    let copy: { rev: number; data: string } | null = null;
+    let online = true;
+    vi.stubGlobal("fetch", async (_url: string, { method = "GET", body }: RequestInit = {}) => {
+      if (!online) throw new TypeError("fetch failed");
+      if (method === "GET") return copy ? Response.json(copy) : new Response(null, { status: 404 });
+      copy = { rev: (copy?.rev ?? 0) + 1, data: String(body) };
+      return Response.json({ rev: copy.rev });
+    });
+    const good = await started();
+    good.results.enter({ outcome: "win" });
+    await syncedWith(good, await good.sync.create());
+    good.stop();
+
+    rust.files["streak.json"] = '{"version":2,"mo';
+    online = false;
+    const damaged = new Helper();
+    await damaged.start();
+    await until(() => expect(damaged.sync.status).toMatchObject({ kind: "offline" }));
+    expect(damaged.summary.wins).toBe(0);
+    damaged.stop();
+
+    // It was renamed aside.
+    delete rust.files["streak.json"];
+    online = true;
+    const next = new Helper();
+    await next.start();
+    await until(() => expect(next.sync.status.state).toBe("synced"));
+    expect(next.summary.wins).toBe(1);
+    next.stop();
+  });
+});
+
 describe("a start that can't read the streak", () => {
   it("stops, saves nothing over it, and still says which version this is", async () => {
     const saved = serializeState(setRules(initialState(), COMMUNITY, 0));

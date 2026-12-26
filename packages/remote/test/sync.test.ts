@@ -421,6 +421,12 @@ describe("a device's sync", () => {
     return { one, two, code, slot: one.slot, store: one.store };
   }
 
+  /** Until it's on another code than `from`, and still has the keys to work out from it. */
+  async function takesUp(syncer: Syncer, from: string | null = null) {
+    for (let i = 0; i < 20 && syncer.code === from; i++) await Promise.resolve();
+    expect(syncer.code).not.toBe(from);
+  }
+
   it("makes a code, joins it elsewhere, and remembers both", async () => {
     const one = setup(undefined, "A1");
     const code = await one.syncer.create();
@@ -664,6 +670,16 @@ describe("a device's sync", () => {
       syncer.stop();
     });
 
+    it("doesn't go on once it's stopped while it's saved again", async () => {
+      const { slot, text } = await synced();
+      const { file, syncer } = onDisk(slot, "A1", text);
+      const { looks } = slot;
+      file.saving = async () => syncer.stop();
+      await syncer.start();
+      expect(slot.looks).toBe(looks);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("syncs all the same when it can't be saved again at the start, and saves it later", async () => {
       const { code, slot, text } = await synced();
       const { d, file, syncer } = onDisk(slot, "A1", text);
@@ -713,20 +729,38 @@ describe("a device's sync", () => {
         syncer.stop();
       },
     );
+
+    it("goes on with one that's entered before it's clear that a new one can't be saved", async () => {
+      const { code, slot } = await synced();
+      const { file, syncer } = onDisk(slot, "", null);
+      let fail: (() => void) | undefined;
+      file.saving = () => new Promise((_, no) => (fail = () => no(new Error("disk full"))));
+      const made = syncer.create();
+      await vi.waitFor(() => expect(fail).toBeDefined());
+      file.saving = fine;
+      expect(await syncer.join(code)).toBeNull();
+      fail!();
+      await expect(made).rejects.toThrow("disk full");
+      expect(syncer.status.state).toBe("synced");
+      expect(syncer.code).toBe(code);
+      syncer.stop();
+    });
   });
 
-  it("stays off when left while it's still starting", async () => {
-    const { syncer, store } = setup(undefined, "A1");
-    store.text = JSON.stringify({ code: newSyncCode(), rev: 1, base: {} });
-    const starting = syncer.start();
-    // It has the code as soon as it's read, and still has the keys to work out from it.
-    for (let i = 0; i < 20 && !syncer.code; i++) await Promise.resolve();
-    expect(syncer.code).not.toBeNull();
-    await syncer.leave();
-    await starting;
-    expect(syncer.code).toBeNull();
-    expect(store.text).toBeNull();
-  });
+  it.each(["start", "create"] as const)(
+    "stays off when left while its keys are made (%s)",
+    async (how) => {
+      const { slot, store, syncer } = setup(undefined, "A1");
+      if (how === "start") store.text = JSON.stringify({ code: newSyncCode(), rev: 1, base: {} });
+      const starting = syncer[how]();
+      await takesUp(syncer);
+      await syncer.leave();
+      await starting;
+      expect(syncer.code).toBeNull();
+      expect(store.text).toBeNull();
+      expect(slot.looks).toBe(0);
+    },
+  );
 
   it("follows what another window of the same device saved", async () => {
     const one = setup(undefined, "A1");
@@ -886,15 +920,65 @@ describe("a device's sync", () => {
     two.syncer.stop();
   });
 
+  it("goes off when another window gives the code up while its keys are made", async () => {
+    const { one, two, slot, store } = await windows();
+    one.syncer.stop();
+    const { syncer } = setup(slot, "A1", store);
+    const starting = syncer.start();
+    await takesUp(syncer);
+    await two.syncer.leave();
+    await starting;
+    expect(store.text).toBeNull();
+    expect(syncer.code).toBeNull();
+    expect(syncer.status.state).toBe("off");
+  });
+
+  it("does nothing more once it's stopped while its keys are made", async () => {
+    const { slot, store, syncer } = setup(undefined, "A1", { text: null });
+    store.text = JSON.stringify({ code: newSyncCode(), rev: 0, base: {} });
+    const starting = syncer.start();
+    await takesUp(syncer);
+    syncer.stop();
+    // Another window moves on to another code, which isn't for this one until it starts again.
+    const next = JSON.stringify({ code: newSyncCode(), rev: 0, base: {} });
+    store.text = next;
+    await starting;
+    expect(store.text).toBe(next);
+    expect(slot.looks).toBe(0);
+  });
+
+  it("gets going all the same when another window syncs while its keys are made", async () => {
+    const { one, two, slot, store } = await windows();
+    one.syncer.stop();
+    const older = store.text;
+    two.d.data = "A2";
+    await two.syncer.sync();
+    two.syncer.stop();
+    const newer = store.text;
+    expect(newer).not.toBe(older);
+
+    store.text = older;
+    const { syncer } = setup(slot, "A2", store);
+    const starting = syncer.start();
+    await takesUp(syncer);
+    store.text = newer;
+    await syncer.reload();
+    // The older meeting isn't saved over it, not even until the first look at the copy.
+    let kept: string | null = null;
+    slot.meanwhile.get = async () => void (kept = store.text);
+    await starting;
+    expect(syncer.status.state).toBe("synced");
+    expect(parseSyncSaved(kept)).toEqual(parseSyncSaved(newer));
+    syncer.stop();
+  });
+
   it("leaves the copy it was on alone while it moves on to another code", async () => {
     const { d, slot, store, syncer } = setup(undefined, "A1", { text: null });
-    await syncer.create();
+    const code = await syncer.create();
     const before = [slot.looks, slot.puts];
-    const next = newSyncCode();
-    store.text = JSON.stringify({ code: next, rev: 0, base: {} });
+    store.text = JSON.stringify({ code: newSyncCode(), rev: 0, base: {} });
     const moving = syncer.reload();
-    for (let i = 0; i < 20 && syncer.code !== next; i++) await Promise.resolve();
-    expect(syncer.code).toBe(next);
+    await takesUp(syncer, code);
     // As after a match that's entered right then, before the new one's copy can be opened.
     d.data = "A2";
     await syncer.sync();

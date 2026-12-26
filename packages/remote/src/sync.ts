@@ -767,27 +767,33 @@ export class Syncer {
       this.#options.changed();
     }
     const opened = store ?? this.#open(await deriveSyncKeys(saved.code));
-    // Left, or on another code, meanwhile: that has written its own.
-    if (this.saved !== saved) return;
+    // With a newer meeting by now, if another window had one.
+    const now = this.saved;
+    // Left, or on another code, meanwhile: that has written its own. Only stopped, one that was
+    // read isn't needed either: the next start goes by what's saved then.
+    if (now?.code !== saved.code || (!fresh && use !== this.#uses)) return;
+    // Given up by another window, which saving it again would undo.
+    if (!fresh && this.#options.stillSaved?.(saved.code) === false) return this.start();
     try {
-      await this.#write(saved);
+      // One that was read too, as `load` can have left something out of it (forgetSection).
+      await this.#write(now);
     } catch (error) {
       // One that was read is still saved, and the next sync tries again to save what's newer about
       // it. A fresh one would be gone at the next start, with other devices left on it: back to
       // what's saved instead.
       if (fresh) {
-        if (this.saved === saved) {
+        if (use === this.#uses) {
           this.#off();
           void this.start();
         }
         throw error;
       }
     }
-    if (this.saved !== saved) return;
+    // Stopped, left or on another code while it was written.
+    if (use !== this.#uses) return;
     this.#unread = false;
     this.#store = opened;
     this.#options.changed();
-    if (use !== this.#uses) return;
     const every = this.#options.everyMs ?? 60_000;
     this.#timer = setInterval(() => {
       if (this.#options.awake?.() ?? true) void this.sync();

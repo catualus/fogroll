@@ -38,7 +38,13 @@ function tab(at = "") {
   vi.stubGlobal("document", { ...events, visibilityState: "visible" });
   const session = new Session(() => slot);
   leaves.push(session.use());
-  return { ...session, session, hear: (key: string | null) => listeners.get("storage")?.({ key }) };
+  return {
+    ...session,
+    session,
+    hear: (key: string | null) => listeners.get("storage")?.({ key }),
+    /** Brings it to the front. */
+    wake: () => listeners.get("visibilitychange")?.({}),
+  };
 }
 
 beforeEach(() => {
@@ -194,6 +200,14 @@ describe("a saved sync code", () => {
     const code = await tab().sync.create();
     leaves.pop()!();
     expect(tab().sync.code).toBe(code);
+  });
+
+  it("is used all the same when the page is brought to the front before they're made", async () => {
+    await tab().sync.create();
+    leaves.pop()!();
+    const { sync, wake } = tab();
+    wake();
+    await vi.waitFor(() => expect(sync.status.state).toBe("synced"), PATIENT);
   });
 });
 
