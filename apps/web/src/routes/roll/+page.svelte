@@ -22,8 +22,8 @@
   } from "@fogroll/engine";
   import { focusOn } from "@fogroll/theme/focus.ts";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
-  import { goto } from "$app/navigation";
   import { onMount, tick, untrack } from "svelte";
+  import { keepAddress } from "#lib/address.svelte.ts";
   import CharacterPicker from "#lib/components/CharacterPicker.svelte";
   import CharacterStage from "#lib/components/CharacterStage.svelte";
   import ExtraSlot, { type Extra } from "#lib/components/ExtraSlot.svelte";
@@ -291,6 +291,12 @@
     return leave;
   });
 
+  // The address bar always holds this loadout's link, without adding browser history entries; the
+  // roll history keeps it instead.
+  $effect(() => {
+    if (loadout) keepAddress(`?${encodeLoadout(loadout)}`);
+  });
+
   // A sync link asks before it does anything (or says why it can't be used), in Settings, as soon
   // as the game data is there.
   $effect(() => {
@@ -350,10 +356,7 @@
         : fromLink
           ? "Parts of this link aren’t in the game anymore, so those slots were rolled fresh."
           : "Some locked slots no longer fit your settings, so they were rolled again.";
-    // The address bar always holds this loadout's link, without adding browser history entries;
-    // the roll history keeps it instead.
     const code = encodeLoadout(result.loadout);
-    void goto(`?${code}`, { shallow: true, replace: true });
     // A single re-roll or ban tunes the build just rolled: it takes that build's place in the
     // history, so tuning one build doesn't push the others out.
     if (tuned && before) history.amend(before, code);

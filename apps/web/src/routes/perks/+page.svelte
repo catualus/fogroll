@@ -4,7 +4,8 @@
   import { focusOn } from "@fogroll/theme/focus.ts";
   import { widestWord } from "@fogroll/theme/names.ts";
   import { onMount, tick } from "svelte";
-  import { afterNavigate, goto } from "$app/navigation";
+  import { afterNavigate } from "$app/navigation";
+  import { keepAddress } from "#lib/address.svelte.ts";
   import PerkOwner from "#lib/components/PerkOwner.svelte";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
@@ -127,8 +128,7 @@
     if (show !== "all") params.set("show", show);
     if (category) params.set("category", category);
     const search = params.size ? `?${params}` : "";
-    if (search === location.search) return;
-    void goto(`${location.pathname}${search}${location.hash}`, { shallow: true, replace: true });
+    keepAddress(`${location.pathname}${search}${location.hash}`);
   });
 
   /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */

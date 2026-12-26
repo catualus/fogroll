@@ -47,3 +47,19 @@ describe("the pages, for search engines", () => {
     expect(all(server, /'<([^>]*)>; rel="canonical"'/g).sort()).toEqual(addresses);
   });
 });
+
+// Written any other way, an address can leave visitors on the wrong page, without an error to see.
+describe("what a page writes into its address", () => {
+  const sources = readdirSync(new URL("../src", import.meta.url), {
+    recursive: true,
+    encoding: "utf8",
+  })
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => /\.(svelte|ts)$/.test(file) && !file.endsWith(".test.ts"))
+    .map((file) => ({ file, source: read(`src/${file}`) }));
+
+  it("goes through keepAddress, which gives up no page change for it", () => {
+    const writers = sources.filter(({ source }) => /\bshallow:/.test(source));
+    expect(writers.map(({ file }) => file)).toEqual(["lib/address.svelte.ts"]);
+  });
+});
