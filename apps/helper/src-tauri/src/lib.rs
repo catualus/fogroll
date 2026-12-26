@@ -640,10 +640,17 @@ pub fn run() {
             let game = game::status();
             let mut keys = hotkeys::Hotkeys::load(&handle, game.in_front);
             keys.register(&handle);
-            let desktop = desktop::load(&handle);
+            let (desktop, updated) = desktop::load(&handle);
+            // An update's installer starts the new version with what the one before was started
+            // with: after a start with Windows it would wait in the tray too, with the person who
+            // pressed "Install and restart" waiting for its window.
+            let hidden = hidden && !updated;
             desktop::check_run_key(&desktop);
             let place = desktop.place;
             app.manage(desktop::DesktopState(Mutex::new(desktop)));
+            if updated {
+                desktop::save(&handle);
+            }
             app.manage(Shared {
                 hotkeys: Mutex::new(keys),
                 game: Mutex::new(game),

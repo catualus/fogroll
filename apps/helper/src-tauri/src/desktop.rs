@@ -35,11 +35,18 @@ pub struct Desktop {
     /// something (an update's reinstall) took it away.
     pub start_with_windows: bool,
     pub place: Option<Place>,
+    /// The version that saved this; empty for those up to 0.2.10, which didn't say.
+    pub version: String,
 }
 
 impl Default for Desktop {
     fn default() -> Self {
-        Self { close_to_tray: true, start_with_windows: false, place: None }
+        Self {
+            close_to_tray: true,
+            start_with_windows: false,
+            place: None,
+            version: String::new(),
+        }
     }
 }
 
@@ -57,11 +64,17 @@ fn file(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join(FILE))
 }
 
-pub fn load(app: &AppHandle) -> Desktop {
-    file(app)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// What's saved, and whether this is the first start after an update.
+pub fn load(app: &AppHandle) -> (Desktop, bool) {
+    let text = file(app).and_then(|path| std::fs::read_to_string(path).ok());
+    read(text.as_deref(), &app.package_info().version.to_string())
+}
+
+/// What `text` says to a helper of this `version`, and whether another version saved it.
+fn read(text: Option<&str>, version: &str) -> (Desktop, bool) {
+    let saved = text.and_then(|text| serde_json::from_str::<Desktop>(text).ok());
+    let updated = saved.as_ref().is_some_and(|saved| saved.version != version);
+    (Desktop { version: version.into(), ..saved.unwrap_or_default() }, updated)
 }
 
 /// Writes the settings and the window's place. Losing this to a crash only loses the place.
@@ -455,10 +468,25 @@ mod tests {
 
     #[test]
     fn reads_old_or_partial_settings() {
-        let read = |text: &str| serde_json::from_str::<Desktop>(text).unwrap();
+        let read = |text: &str| read(Some(text), "").0;
         assert_eq!(read("{}"), Desktop::default());
         assert!(!read(r#"{"closeToTray":false}"#).close_to_tray);
         let place = read(r#"{"place":{"x":1,"y":2,"width":3,"height":4,"maximized":true}}"#).place;
         assert_eq!(place, Some(Place { x: 1, y: 2, width: 3, height: 4, maximized: true }));
+    }
+
+    #[test]
+    fn knows_the_first_start_after_an_update() {
+        let first = |text| read(text, "0.2.11").1;
+        // Saved by a version that didn't say which it is yet, and by one that did.
+        assert!(first(Some(r#"{"closeToTray":true}"#)));
+        assert!(first(Some(r#"{"version":"0.2.10"}"#)));
+        // This one again, someone new, and a file cut off halfway.
+        assert!(!first(Some(r#"{"version":"0.2.11"}"#)));
+        assert!(!first(None));
+        assert!(!first(Some(r#"{"version":"0.2"#)));
+        // Whoever saved it before, this version does from now on.
+        assert_eq!(read(Some(r#"{"version":"0.2.10"}"#), "0.2.11").0.version, "0.2.11");
+        assert_eq!(read(None, "0.2.11").0.version, "0.2.11");
     }
 }

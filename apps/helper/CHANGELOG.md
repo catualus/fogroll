@@ -8,6 +8,7 @@ released yet goes under "Next", which becomes the version's number when it is
 ## Next
 
 - The helper says what's new when it offers an update, and once more after it.
+- The window comes back after an update, even when the helper was started with Windows.
 
 ## 0.2.10
 
