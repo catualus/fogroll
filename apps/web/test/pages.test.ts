@@ -62,4 +62,11 @@ describe("what a page writes into its address", () => {
     const writers = sources.filter(({ source }) => /\bshallow:/.test(source));
     expect(writers.map(({ file }) => file)).toEqual(["lib/address.svelte.ts"]);
   });
+
+  it("leaves SvelteKit's state of the entry in place, which Back needs", () => {
+    const states = sources.flatMap(({ source }) =>
+      all(source, /\b(?:replace|push)State\(\s*(?:window\.)?([^,]+),/g),
+    );
+    expect(new Set(states)).toEqual(new Set(["history.state"]));
+  });
 });

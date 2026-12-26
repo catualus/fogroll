@@ -167,8 +167,9 @@
     const fromLink = location.hash.slice(1);
     if (isSecret(fromLink)) {
       store(STORE, fromLink);
-      // Off the address bar, so it isn't shared or bookmarked by accident.
-      history.replaceState(null, "", location.pathname);
+      // Off the address bar, so it isn't shared or bookmarked by accident. The entry's state is
+      // SvelteKit's: without it, Back to this page would change the address alone.
+      history.replaceState(history.state, "", location.pathname);
     }
     // With storage blocked (some private modes), the link's code still works until the tab closes.
     const secret = isSecret(fromLink) ? fromLink : stored(STORE);
