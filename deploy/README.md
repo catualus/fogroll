@@ -161,7 +161,9 @@ curl -fsSL -o fogroll.catualus.dev.conf \
 sha256sum fogroll.catualus.dev.conf
 sudo install -m 644 fogroll.catualus.dev.conf /etc/nginx/sites-available/
 sudo nginx -t && sudo systemctl reload nginx
-curl -s https://fogroll.catualus.dev/relay/health   # ok
+# Straight to nginx: Cloudflare turns away requests from the server's own address.
+curl -s --resolve fogroll.catualus.dev:443:127.0.0.1 \
+  https://fogroll.catualus.dev/relay/health   # ok
 ```
 
 **Updating it** after a change to `relay.mjs`: pull the new file over the old one and restart the
