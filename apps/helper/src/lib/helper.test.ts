@@ -51,6 +51,9 @@ const rust = vi.hoisted(() => ({
   language: null as string | null,
   /** The helper's own version. */
   version: "0.3.1",
+  /** The keys as the helper starts, and what's called when another program takes or leaves some. */
+  hotkeys: [] as unknown[],
+  hotkeysNow: (_: unknown) => {},
   game: (_: unknown) => {},
   hotkey: (_: string) => {},
   seen: (_: unknown) => {},
@@ -83,7 +86,11 @@ vi.mock("./bridge.ts", () => {
     }),
     helperVersion: async () => rust.version,
     pauseHotkeys: nothing,
-    resumeHotkeys: async () => [],
+    resumeHotkeys: async () => rust.hotkeys,
+    onHotkeys: async (handler: (hotkeys: unknown) => void) => {
+      rust.hotkeysNow = handler;
+      return () => {};
+    },
     onGame: async (handler: (status: unknown) => void) => {
       rust.game = handler;
       return () => {};
@@ -185,6 +192,7 @@ beforeEach(() => {
   rust.first = false;
   rust.language = "en";
   rust.version = "0.3.1";
+  rust.hotkeys = [];
   vi.stubGlobal(
     "ImageData",
     class {
@@ -768,6 +776,28 @@ describe("hotkeys pressed while the helper starts", () => {
     await helper.start();
     expect(helper.streak.log).toEqual([]);
     expect(helper.overlay.notice?.text).toMatch(/^Choose Survivor or Killer first/);
+  });
+});
+
+describe("keys another program has", () => {
+  const key = { action: "win", keys: "control+alt+KeyW", typing: false } as const;
+  const [theirs, ours] = [[{ ...key, registered: false }], [{ ...key, registered: true }]];
+
+  it("are the helper's once that's done with them, even while the helper starts", async () => {
+    rust.hotkeys = theirs;
+    rust.locked = "streak.json";
+    const helper = new Helper();
+    const starting = helper.start();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(helper.hotkeys).toEqual(theirs);
+    rust.hotkeysNow(ours);
+    rust.locked = null;
+    await vi.advanceTimersByTimeAsync(1000);
+    await starting;
+    // What the start had asked for is older.
+    expect(helper.hotkeys).toEqual(ours);
+    rust.hotkeysNow(theirs);
+    expect(helper.hotkeys).toEqual(theirs);
   });
 });
 

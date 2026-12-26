@@ -56,7 +56,6 @@
     helper.hotkeys.filter((h) => h.typing).map((h) => formatKeys(h.keys ?? "")),
   );
   const list = new Intl.ListFormat("en", { type: "conjunction" });
-  const anyTaken = $derived(helper.hotkeys.some((h) => h.keys && !h.registered));
 
   /** Each row's Change button, so focus can go back to it after listening. */
   const changeButtons: Partial<Record<HotkeyAction, HTMLButtonElement>> = {};
@@ -231,7 +230,7 @@
   {:else if keys && !registered}
     <tr>
       <td colspan="3" class="px-4 pb-2.5 text-right text-sm text-stain-text">
-        Another program already uses {formatKeys(keys)}.
+        Another program already uses {formatKeys(keys)}. Close it, or pick different keys.
       </td>
     </tr>
   {/if}
@@ -315,26 +314,14 @@
   {#if problem && problem.action === null}
     <p class="mt-2 text-sm text-stain-text">{problem.text}</p>
   {/if}
-  <div class="mt-3 flex flex-wrap gap-2">
-    <button
-      type="button"
-      class={small}
-      disabled={busy || listening !== null}
-      onclick={() => void reset()}
-    >
-      Put back the defaults
-    </button>
-    {#if anyTaken}
-      <button
-        type="button"
-        class={small}
-        disabled={busy || listening !== null}
-        onclick={() => void helper.resumeHotkeys()}
-      >
-        Try the taken keys again
-      </button>
-    {/if}
-  </div>
+  <button
+    type="button"
+    class="{small} mt-3"
+    disabled={busy || listening !== null}
+    onclick={() => void reset()}
+  >
+    Put back the defaults
+  </button>
   {#if typing.length > 0}
     <p class="mt-3 max-w-[75ch] text-sm text-quiet">
       On your keyboard, {list.format(typing)} also {typing.length === 1 ? "types" : "type"} a character
@@ -364,6 +351,7 @@
       flex-wrap: wrap;
       align-items: center;
       padding-block: 0.375rem;
+      padding-right: 0.75rem;
     }
     .action > * {
       padding-block: 0.25rem;
@@ -376,6 +364,7 @@
     }
     .action > :last-child {
       margin-left: auto;
+      padding-right: 0;
     }
   }
 </style>

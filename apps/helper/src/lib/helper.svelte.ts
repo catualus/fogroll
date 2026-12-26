@@ -30,6 +30,7 @@ import {
   loadText,
   onGame,
   onHotkey,
+  onHotkeys,
   pauseHotkeys,
   resetHotkeys,
   resumeHotkeys,
@@ -165,26 +166,30 @@ export class Helper {
   pad: RemotePad = $derived(phonePad(this));
 
   async start() {
-    // The game is listened for first, so it starting while the rest loads isn't missed (the
-    // Rust side only says when it changes). Hotkeys wait for the streak, which they change.
+    // The game and what other programs do with the hotkeys are listened for first, so a change
+    // while the rest loads isn't missed (the Rust side only says when there's one). Presses wait
+    // for the streak, which they change.
     let heard = false;
     this.#listeners.push(
-      await onGame((status) => {
-        heard = true;
-        this.game = status;
-        this.language.follow();
-      }),
+      ...(await Promise.all([
+        onGame((status) => {
+          heard = true;
+          this.game = status;
+          this.language.follow();
+        }),
+        onHotkeys((hotkeys) => (this.hotkeys = hotkeys)),
+      ])),
     );
     // A file that can't be read at all (not damaged: the disk or a lock said no) is tried a few
     // times, then starting stops with nothing saved: a save would write over the real streak.
     const history = this.file.openHistory();
-    const [streak, savedSettings, game, hotkeys, version] = await Promise.all([
+    const [streak, savedSettings, game, version] = await Promise.all([
       withRetries(() => loadText("streak.json")),
       withRetries(() => loadText("settings.json")),
       gameStatus(),
-      // Not just the status: this also undoes a pause a reloaded window left behind.
-      resumeHotkeys(),
       helperVersion(),
+      // Not just the status: this also undoes a pause a reloaded window left behind.
+      this.resumeHotkeys(),
     ]);
     const checked = await readChecked("settings.json", savedSettings, {
       valid: versioned(1),
@@ -211,7 +216,6 @@ export class Helper {
     this.news.open(version, settings.newsSeen);
     if (!this.#stopped) void this.sync.start();
     if (!heard) this.game = game;
-    this.hotkeys = hotkeys;
     void this.scoreboard.fates.load().then((note) => this.tell(note));
     // Hotkeys are acted on once the loadout is there, as its side says what a count means.
     let ready = false;

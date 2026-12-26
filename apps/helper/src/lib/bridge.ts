@@ -150,6 +150,9 @@ export const watchedPicture = (id: number) => invoke<ArrayBuffer>("watched_pictu
 export const onScoreboard = (handler: (seen: SeenScoreboard) => void): Promise<UnlistenFn> =>
   listen<SeenScoreboard>("scoreboard", (event) => handler(event.payload));
 export const hotkeyStatus = () => invoke<HotkeyStatus[]>("hotkey_status");
+/** Another program took some of the keys, or is done with them. */
+export const onHotkeys = (handler: (hotkeys: HotkeyStatus[]) => void): Promise<UnlistenFn> =>
+  listen<HotkeyStatus[]>("hotkeys", (event) => handler(event.payload));
 export const pauseHotkeys = () => invoke<void>("pause_hotkeys");
 export const resumeHotkeys = () => invoke<HotkeyStatus[]>("resume_hotkeys");
 /** Rejects with a message for the player when the keys can't be used. */

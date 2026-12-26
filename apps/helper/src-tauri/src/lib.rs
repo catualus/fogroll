@@ -329,7 +329,7 @@ fn pause_hotkeys(app: AppHandle, state: tauri::State<Shared>) {
     state.hotkeys.lock().unwrap().pause(&app);
 }
 
-/// Claims the hotkeys again (after a pause, or to retry keys another program held).
+/// Claims the hotkeys again, after a pause.
 #[tauri::command]
 fn resume_hotkeys(app: AppHandle, state: tauri::State<Shared>) -> Vec<hotkeys::HotkeyStatus> {
     let mut hotkeys = state.hotkeys.lock().unwrap();
@@ -455,7 +455,8 @@ fn wait_watch(most: Duration) {
 
 /// Checks the game and tells every window when that changes: at once when another window comes
 /// to the front (the game starting, or the player switching away and back), and otherwise
-/// every few seconds while it runs, less often while it doesn't.
+/// every few seconds while it runs, less often while it doesn't. The hotkeys another program had
+/// are asked for again each time.
 fn watch_game(app: AppHandle) {
     game::on_foreground_change(wake_watch);
     std::thread::spawn(move || loop {
@@ -476,7 +477,12 @@ fn watch_game(app: AppHandle) {
             let shared = handle.state::<Shared>();
             let game = shared.game.lock().unwrap().clone();
             let placement = *shared.placement.lock().unwrap();
-            shared.hotkeys.lock().unwrap().set_playing(&handle, game.in_front);
+            let mut hotkeys = shared.hotkeys.lock().unwrap();
+            let news = hotkeys.set_playing(&handle, game.in_front).then(|| hotkeys.statuses());
+            drop(hotkeys);
+            if let Some(statuses) = news {
+                let _ = handle.emit_to("main", "hotkeys", statuses);
+            }
             overlay::follow(&handle, placement, &game);
         });
         if changed {

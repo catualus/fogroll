@@ -58,6 +58,16 @@ struct Binding {
 }
 
 impl Binding {
+    /// Asks Windows for the keys, which another program may have. Keys that also type a character
+    /// go straight back outside the game: they're only asked for to tell.
+    fn claim(&mut self, app: &AppHandle, playing: bool) {
+        self.claimed = self.keys.is_some_and(|k| app.global_shortcut().register(k).is_ok());
+        self.taken = self.keys.is_some() && !self.claimed;
+        if self.typing && !playing {
+            self.release(app);
+        }
+    }
+
     fn release(&mut self, app: &AppHandle) {
         if let (Some(keys), true) = (self.keys, self.claimed) {
             let _ = app.global_shortcut().unregister(keys);
@@ -299,38 +309,36 @@ impl Hotkeys {
 
     /// Takes every key back from Windows, then claims the current ones. A key another program
     /// holds isn't fatal: the window lists it, and the buttons still work. Keys that also type a
-    /// character are only kept while the game is in front, so they still type everywhere else;
-    /// they're claimed for a moment here, to tell whether another program has them.
+    /// character are only kept while the game is in front, so they still type everywhere else.
     pub fn register(&mut self, app: &AppHandle) {
-        let shortcuts = app.global_shortcut();
-        let _ = shortcuts.unregister_all();
+        let _ = app.global_shortcut().unregister_all();
         self.paused = false;
         for b in &mut self.bindings {
             b.typing = b.keys.is_some_and(|k| typing::types_character(&k));
-            b.claimed = b.keys.is_some_and(|k| shortcuts.register(k).is_ok());
-            b.taken = b.keys.is_some() && !b.claimed;
-            if b.claimed && b.typing && !self.playing {
-                b.release(app);
-            }
+            b.claim(app, self.playing);
         }
     }
 
     /// Claims the keys that also type a character while the game is in front, and gives them back
-    /// when it isn't. Told at every look at the game, not only when that changes: a key another
-    /// program had just as the game came to the front is asked for again.
-    pub fn set_playing(&mut self, app: &AppHandle, playing: bool) {
+    /// when it isn't. Told at every look at the game, not only when that changes: what another
+    /// program had is asked for again each time, until that's done with it. True when which keys
+    /// those are has changed.
+    pub fn set_playing(&mut self, app: &AppHandle, playing: bool) -> bool {
         self.playing = playing;
         if self.paused {
-            return;
+            return false;
         }
-        for b in self.bindings.iter_mut().filter(|b| b.typing) {
-            if !playing {
+        let mut changed = false;
+        for b in &mut self.bindings {
+            let (wanted, taken) = (playing || !b.typing, b.taken);
+            if b.claimed && !wanted {
                 b.release(app);
-            } else if let (Some(keys), false) = (b.keys, b.claimed) {
-                b.claimed = app.global_shortcut().register(keys).is_ok();
-                b.taken = !b.claimed;
+            } else if !b.claimed && (wanted || taken) {
+                b.claim(app, playing);
             }
+            changed |= b.taken != taken;
         }
+        changed
     }
 
     pub fn pause(&mut self, app: &AppHandle) {
@@ -512,6 +520,7 @@ mod tests {
         hotkeys.register(app);
         assert_eq!(held(), plain, "outside the game");
         assert!(hotkeys.statuses().iter().all(|s| s.registered), "none is another program's");
+        assert!(!hotkeys.set_playing(app, false), "and that's no news");
         for round in 1..=3 {
             hotkeys.set_playing(app, true);
             assert_eq!(held(), all, "in the game, time {round}");
@@ -524,18 +533,38 @@ mod tests {
 
         // Another program takes one while the game is behind: only that one is lost, until it's
         // given back and the helper next looks at the game.
+        let theirs = |hotkeys: &Hotkeys| -> Vec<&str> {
+            hotkeys.statuses().iter().filter(|s| !s.registered).map(|s| s.action).collect()
+        };
         let (lost, lost_keys) = *defaults.iter().find(|(a, _)| typed.contains(a)).unwrap();
         assert!(take(&lost_keys));
-        hotkeys.set_playing(app, true);
-        let missing: Vec<_> =
-            hotkeys.statuses().iter().filter(|s| !s.registered).map(|s| s.action).collect();
-        assert_eq!(missing, [lost]);
+        assert!(hotkeys.set_playing(app, true));
+        assert_eq!(theirs(&hotkeys), [lost]);
         assert_eq!(hotkeys.action_for(&lost_keys), None);
+        assert!(!hotkeys.set_playing(app, true), "nothing new");
         give_back();
-        hotkeys.set_playing(app, true);
+        assert!(hotkeys.set_playing(app, true));
         assert_eq!(held(), all, "once the other program is done with it");
-        assert!(hotkeys.statuses().iter().all(|s| s.registered), "none is another program's again");
+        assert!(theirs(&hotkeys).is_empty(), "none is another program's again");
         assert_eq!(hotkeys.action_for(&lost_keys), Some(lost));
+
+        // It has one before the helper starts, with no game about: the next look after it's done
+        // with that one says so. Keys that type are still not held.
+        let plain_one = *defaults.iter().find(|(a, _)| plain.contains(a)).unwrap();
+        for (action, keys) in [plain_one, (lost, lost_keys)] {
+            hotkeys.pause(app);
+            assert!(take(&keys));
+            hotkeys.register(app);
+            for _ in 0..2 {
+                assert!(!hotkeys.set_playing(app, false), "nothing new");
+                assert_eq!(theirs(&hotkeys), [action]);
+            }
+            give_back();
+            assert!(hotkeys.set_playing(app, false));
+            assert!(theirs(&hotkeys).is_empty());
+            assert_eq!(held(), plain, "once {action} is free");
+        }
+        hotkeys.set_playing(app, true);
 
         // Nothing is held while a new key is picked, whatever the game does meanwhile.
         hotkeys.pause(app);

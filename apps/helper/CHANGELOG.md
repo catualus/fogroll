@@ -15,6 +15,8 @@ released yet goes under "Next", which becomes the version's number when it is
   you can try again.
 - The helper waits when a virus scanner or other program is using its files as it starts. Before,
   syncing could stay off, hotkeys and settings go back to the defaults, or OBS sources stay blank.
+- A hotkey that another program was using works again a few seconds after it's free, whichever key it
+  is.
 - The helper starts even when its streak or settings file is damaged beyond reading, and goes back to
   the copy from before.
 
