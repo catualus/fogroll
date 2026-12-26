@@ -123,7 +123,9 @@
     <footer
       class="mx-auto w-full max-w-6xl px-5 pt-10 pb-8 text-sm leading-relaxed text-quiet sm:px-8"
     >
-      <div class="grid gap-6 border-t border-rule pt-6 md:grid-cols-[auto_minmax(0,1fr)] md:gap-12">
+      <div
+        class="grid grid-cols-1 gap-6 border-t border-rule pt-6 md:grid-cols-[auto_minmax(0,1fr)] md:gap-12"
+      >
         <div>
           <Logo size="size-6" />
           <p class="mt-2 tabular-nums">
