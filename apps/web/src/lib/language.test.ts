@@ -107,6 +107,31 @@ describe("the language of names", () => {
     expect(saved.get(LANGUAGE_KEY)).toBe("de");
   });
 
+  it("is the browser's after all once its words load, as when the game data is asked for again", async () => {
+    const language = visit("de");
+    void language.ready();
+    await answer(false);
+    void language.ready();
+    // The field in the header doesn't go back and forth with every try.
+    expect([language.picked, language.shown]).toEqual(["en", "en"]);
+    await answer();
+    expect([language.picked, language.shown]).toEqual(["de", "de"]);
+  });
+
+  it("is a pick made in vain, too, and says until then that it was", async () => {
+    const language = visit("de");
+    void language.ready();
+    await answer();
+    void language.pick("fr");
+    await answer(false);
+    void language.ready();
+    await answer(false);
+    expect([language.picked, language.shown, language.failed]).toEqual(["de", "de", "fr"]);
+    void language.ready();
+    await answer();
+    expect([language.picked, language.shown, language.failed]).toEqual(["fr", "fr", null]);
+  });
+
   it("changes with a pick, which is kept", async () => {
     const language = visit();
     await language.ready();

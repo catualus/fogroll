@@ -1,129 +1,212 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Retry } from "./retry.svelte.ts";
+import { Refused } from "./site.ts";
 
-/** The site as an open page sees it: what comes back, what was asked for, and how often it loaded. */
-class Site {
-  /** A status, "gone" without a connection, or "silent" when nothing ever comes back. */
-  answer: number | "gone" | "silent" = 200;
-  asked: string[] = [];
-  loads = 0;
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const settled = () => pass(0);
 
-  fetch = async (address: string, { method, cache, signal }: RequestInit) => {
-    this.asked.push(`${method} ${address} ${cache}`);
-    if (this.answer === "gone") throw new TypeError("Failed to fetch");
-    if (this.answer !== "silent") return { status: this.answer };
-    return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
-  };
-}
+/** What the site does when it's asked for something. */
+let site: "answers" | "gone" | "refuses";
+/** How often the game data was asked for, and how often the whole page was loaded again. */
+let asked: number;
+let loads: number;
 
-describe("a page that didn't load", () => {
-  const ADDRESS = "https://fogroll.test/perks?perk=Dead_Hard";
-  /** The page itself, past the browser's cache, but not all of it. */
-  const ASKED = `HEAD ${ADDRESS} no-store`;
-  let site: Site;
+vi.mock("./data.svelte.ts", () => ({
+  siteData: async () => {
+    asked++;
+    if (site === "gone") throw new TypeError("Failed to fetch");
+    if (site === "refuses") throw new Refused("HTTP 404");
+    return "the game data";
+  },
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  site = "answers";
+  asked = loads = 0;
+  vi.stubGlobal("location", { href: "https://fogroll.test/perks/", reload: () => loads++ });
+  vi.stubGlobal("fetch", async () => {
+    if (site === "gone") throw new TypeError("Failed to fetch");
+    return { status: 200 };
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("the game data, for a page that shows it", () => {
+  let shown: unknown[];
   let retry: Retry;
-
-  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-  const settled = () => pass(0);
-  /** The page tried once, without a connection. */
+  /** It was tried once, without a connection. */
   const cutOff = async () => {
-    site.answer = "gone";
+    site = "gone";
     retry.start();
     await settled();
-    site.asked = [];
+    asked = 0;
   };
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    site = new Site();
-    vi.stubGlobal("fetch", site.fetch);
-    vi.stubGlobal("location", { href: ADDRESS, reload: () => site.loads++ });
-    // The real one doesn't follow the test's clock.
-    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(new DOMException("Too late", "TimeoutError")), ms);
-      return controller.signal;
-    });
-    retry = new Retry();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
+    shown = [];
+    retry = new Retry((data) => void shown.push(data));
   });
 
-  it("is loaded again as soon as the site answers", async () => {
+  it("is shown as soon as it's there", async () => {
+    expect([retry.trying, retry.trouble]).toEqual([false, null]);
     retry.start();
-    expect(retry.trying).toBe(true);
+    expect([retry.trying, retry.trouble]).toEqual([true, null]);
     await settled();
-    expect(site.asked).toEqual([ASKED]);
-    expect(site.loads).toBe(1);
-    // SvelteKit says that the page is being left. Until it's gone, it still looks like it's trying.
-    retry.stop();
-    expect([retry.trying, retry.unreachable]).toEqual([true, false]);
+    expect([asked, shown]).toEqual([1, ["the game data"]]);
+    await pass(60_000);
+    expect([asked, shown.length, loads]).toEqual([1, 1, 0]);
   });
 
-  it("says that the site is out of reach, and is loaded once it no longer is", async () => {
-    await cutOff();
-    expect([retry.trying, retry.unreachable, site.loads]).toEqual([false, true, 0]);
-    await pass(3000);
-    expect(site.asked).toEqual([ASKED]);
-    expect([retry.trying, site.loads]).toEqual([false, 0]);
-    site.answer = 200;
-    await pass(500 + 3000 + 500);
-    expect(site.loads).toBe(1);
-  });
-
-  it("doesn't wait for its next try when the browser has its connection back", async () => {
-    retry.hurry();
-    expect(site.asked).toEqual([]);
-    await cutOff();
-    site.answer = 200;
-    retry.hurry();
-    await pass(500);
-    expect(site.loads).toBe(1);
-  });
-
-  it.each([
-    [502, 0],
-    [522, 0],
-    [403, 1],
-    [404, 1],
-  ])("when the site answers with %i, is loaded %i times", async (status, loads) => {
-    site.answer = status;
+  // Any later, and going back to a page would end up somewhere else than where it was left.
+  it("is shown before anything else happens when it's there already", async () => {
     retry.start();
-    await settled();
-    expect([site.loads, retry.unreachable]).toEqual([loads, !loads]);
+    await Promise.resolve();
+    expect(shown).toHaveLength(1);
   });
 
-  it("gives up on an answer that doesn't come", async () => {
-    site.answer = "silent";
-    retry.start();
-    await pass(9999);
-    expect([retry.trying, retry.unreachable]).toEqual([true, false]);
+  it("is asked for again by itself until the site can be reached", async () => {
+    await cutOff();
+    expect([retry.trying, retry.trouble]).toEqual([false, "unreachable"]);
+    await pass(2999);
+    expect(asked).toBe(0);
     await pass(1);
-    expect([retry.trying, retry.unreachable]).toEqual([false, true]);
+    expect(asked).toBe(1);
+    // Nobody pressed anything: the words stay as they are.
+    expect([retry.trying, retry.trouble]).toEqual([false, "unreachable"]);
+    await pass(10_000);
+    expect(asked).toBeGreaterThan(2);
+    site = "answers";
+    await pass(3500);
+    expect([shown.length, loads]).toEqual([1, 0]);
   });
 
-  it("shows for a moment that it's trying again", async () => {
+  it("comes sooner when the browser has its connection back", async () => {
+    retry.hurry();
+    expect(asked).toBe(0);
+    await cutOff();
+    site = "answers";
+    retry.hurry();
+    await settled();
+    expect([asked, shown.length]).toEqual([1, 1]);
+  });
+
+  it("shows for a moment that a press does something, unless it comes at once", async () => {
     await cutOff();
     retry.start();
     await pass(499);
     expect(retry.trying).toBe(true);
     await pass(1);
-    expect([retry.trying, retry.unreachable, site.loads]).toEqual([false, true, 0]);
+    expect([retry.trying, retry.trouble]).toEqual([false, "unreachable"]);
+    site = "answers";
+    retry.start();
+    await settled();
+    expect(shown).toHaveLength(1);
   });
 
-  it("isn't loaded anymore once another page is on its way", async () => {
+  it("isn't shown, nor asked for again, once the page has been left", async () => {
     retry.start();
     retry.stop();
-    await pass(10_000);
-    expect(site.loads).toBe(0);
+    await settled();
+    expect([asked, shown]).toEqual([1, []]);
 
     await cutOff();
-    site.answer = 200;
+    site = "answers";
     retry.stop();
-    await pass(10_000);
-    expect([site.asked, site.loads]).toEqual([[], 0]);
+    await pass(60_000);
+    expect([asked, shown]).toEqual([0, []]);
+
+    // Nor if it's left while a press still shows.
+    await cutOff();
+    retry.start();
+    await pass(100);
+    retry.stop();
+    await pass(60_000);
+    expect(asked).toBe(1);
+
+    // Nor if the connection comes back before the next page does.
+    await cutOff();
+    retry.stop();
+    site = "answers";
+    retry.hurry();
+    await settled();
+    expect([asked, shown]).toEqual([0, []]);
+  });
+
+  describe("when the site won't give it", () => {
+    beforeEach(async () => {
+      site = "refuses";
+      retry.start();
+      await settled();
+      asked = 0;
+    });
+
+    it("isn't asked for again by itself, nor is the page loaded again", async () => {
+      expect([retry.trying, retry.trouble]).toEqual([false, "stuck"]);
+      retry.hurry();
+      await pass(60_000);
+      expect([asked, loads, retry.trouble]).toEqual([0, 0, "stuck"]);
+    });
+
+    it("has the whole page loaded again when the visitor asks for it", async () => {
+      retry.start();
+      expect(retry.trying).toBe(true);
+      await settled();
+      expect([asked, shown, loads]).toEqual([0, [], 1]);
+    });
+
+    it("has it loaded once there's a connection, if there's none by then", async () => {
+      site = "gone";
+      retry.start();
+      await settled();
+      expect([retry.trouble, loads]).toEqual(["unreachable", 0]);
+      site = "answers";
+      await pass(3000);
+      expect([asked, loads]).toEqual([0, 1]);
+    });
+  });
+});
+
+describe("a page that didn't load itself", () => {
+  let retry: Retry;
+  beforeEach(() => (retry = new Retry()));
+
+  it("is loaded again as soon as the site answers", async () => {
+    expect([retry.trying, retry.trouble]).toEqual([false, "stuck"]);
+    retry.start();
+    await settled();
+    expect(loads).toBe(1);
+    // SvelteKit says that the page is being left. Until it's gone, it still looks like it's trying.
+    retry.stop();
+    expect([retry.trying, retry.trouble]).toEqual([true, "stuck"]);
+  });
+
+  it("is loaded once the site can be reached again", async () => {
+    site = "gone";
+    retry.start();
+    await settled();
+    expect([retry.trying, retry.trouble, loads]).toEqual([false, "unreachable", 0]);
+    site = "answers";
+    retry.hurry();
+    await settled();
+    expect(loads).toBe(1);
+  });
+
+  it("is loaded after all when it was left and comes back from the browser's memory", async () => {
+    site = "gone";
+    retry.start();
+    await settled();
+    retry.stop();
+    // TryAgain.svelte does that then. From here on it's as if it had never been left.
+    retry.start();
+    await settled();
+    expect([retry.trying, retry.trouble]).toEqual([true, "unreachable"]);
+    site = "answers";
+    retry.hurry();
+    await settled();
+    expect([asked, loads]).toEqual([0, 1]);
   });
 });

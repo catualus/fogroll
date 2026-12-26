@@ -6,6 +6,7 @@ import { createIndex, translate, type EngineIndex } from "@fogroll/engine";
 import type { Shrine, Snapshot } from "@fogroll/schema";
 import meta from "./generated/data.json";
 import { Language } from "./language.svelte.ts";
+import { siteFile } from "./site.ts";
 
 export { meta };
 
@@ -54,13 +55,14 @@ export function siteData(): Promise<SiteData> {
   return loaded;
 }
 
-export async function loadData(fetchImpl: typeof fetch = fetch): Promise<SiteData> {
-  // With the words of another language, if it's to start in one, so no names change once shown.
-  const [response] = await Promise.all([fetchImpl(DATA_URL), language.ready()]);
-  if (!response.ok) throw new Error(`Couldn't load game data (HTTP ${response.status}).`);
-  // Validated with the full schema when the site was built; not re-validated here to keep
-  // the schema library out of the browser bundle.
-  const { icons, ...snapshot } = (await response.json()) as Snapshot & { icons?: Partial<Icons> };
+export async function loadData(): Promise<SiteData> {
+  const [{ icons, ...snapshot }] = await Promise.all([
+    // Validated with the full schema when the site was built; not re-validated here to keep
+    // the schema library out of the browser bundle.
+    siteFile<Snapshot & { icons?: Partial<Icons> }>(DATA_URL),
+    // With the words of another language, if it's to start in one, so no names change once shown.
+    language.ready(),
+  ]);
   return new SiteData(
     snapshot,
     Object.fromEntries(ICON_KINDS.map((kind) => [kind, icons?.[kind] ?? {}])) as Icons,

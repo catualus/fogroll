@@ -3,8 +3,9 @@
   import type { Role } from "@fogroll/schema";
   import { FIRELIGHT, MOONLIGHT } from "@fogroll/scene";
   import FogScene from "@fogroll/scene/FogScene.svelte";
+  import { focusOn } from "@fogroll/theme/focus.ts";
   import { goto } from "$app/navigation";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { motion } from "#lib/motion.svelte.ts";
   import CharacterGrid from "#lib/components/CharacterGrid.svelte";
@@ -12,14 +13,23 @@
   import Portrait from "#lib/components/Portrait.svelte";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
-  import { iconUrl, shrine, siteData, type SiteData } from "#lib/data.svelte.ts";
+  import TryAgain from "#lib/components/TryAgain.svelte";
+  import { iconUrl, shrine, type SiteData } from "#lib/data.svelte.ts";
+  import { Retry } from "#lib/retry.svelte.ts";
   import { matches, roster, type RosterEntry } from "#lib/roster.ts";
   import { asTyped } from "#lib/search.ts";
 
   let data = $state.raw<SiteData | null>(null);
-  let failed = $state(false);
   let side = $state<string>("survivor");
   let query = $state("");
+
+  const loading = new Retry(async (loaded) => {
+    const focused = document.activeElement;
+    data = loaded;
+    await tick();
+    // The button to try again is gone, with its words.
+    if (focused?.isConnected === false) focusOn(document.getElementById(`roster-tab-${side}`));
+  });
 
   onMount(() => {
     // Share links made before the roller had its own page pointed here.
@@ -32,11 +42,9 @@
       void goto(`/roll/${location.hash}`, { replace: true });
       return;
     }
-    siteData().then(
-      (loaded) => (data = loaded),
-      () => (failed = true),
-    );
+    loading.start();
   });
+  onDestroy(() => loading.stop());
 
   const sides = $derived(
     data
@@ -318,10 +326,17 @@
         }}
         empty="No one matches that name or chapter."
       />
-    {:else if failed}
-      <p class="py-8 text-quiet">Couldn’t load the roster. Reload the page to try again.</p>
     {:else}
-      <p class="py-8 text-quiet italic">Gathering the roster…</p>
+      <div class="py-8">
+        <TryAgain
+          retry={loading}
+          lost="The roster didn’t load."
+          later="the roster comes by itself"
+        />
+        {#if !loading.trouble}
+          <p class="text-quiet italic">Gathering the roster…</p>
+        {/if}
+      </div>
     {/if}
   </div>
 </section>

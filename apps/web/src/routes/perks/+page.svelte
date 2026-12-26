@@ -9,7 +9,8 @@
   import PerkOwner from "#lib/components/PerkOwner.svelte";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
-  import { iconUrl, language, shrine, siteData, type SiteData } from "#lib/data.svelte.ts";
+  import TryAgain from "#lib/components/TryAgain.svelte";
+  import { iconUrl, language, shrine, type SiteData } from "#lib/data.svelte.ts";
   import {
     categoryLabel,
     filterPerks,
@@ -19,12 +20,12 @@
     type PerkEntry,
     type PerkShow,
   } from "#lib/perks.ts";
+  import { Retry } from "#lib/retry.svelte.ts";
   import { asTyped } from "#lib/search.ts";
   import { session } from "#lib/session.ts";
 
   const { settings } = session;
   let data = $state.raw<SiteData | null>(null);
-  let failed = $state(false);
   let side = $state<string>("survivor");
   let query = $state("");
   let show = $state<PerkShow>("all");
@@ -89,6 +90,20 @@
   /** What led here, once SvelteKit has done its own scrolling for it: to the top, for a link. */
   const arrival = new Promise<string>((resolve) => afterNavigate(({ type }) => resolve(type)));
 
+  const loading = new Retry((loaded) => {
+    const focused = document.activeElement;
+    data = loaded;
+    if (category && !categories.includes(category)) category = "";
+    void tick().then(() => {
+      // The button to try again is gone, with its words.
+      if (focused?.isConnected === false) focusOn(document.getElementById("perks-tab-" + side));
+    });
+    void arrival.then((type) => {
+      // Back leads to where the list was left, not to the perk once more.
+      if (type !== "popstate") showLinkedPerk();
+    });
+  });
+
   onMount(() => {
     const leave = session.use();
     const params = new URLSearchParams(location.search);
@@ -101,18 +116,11 @@
     urlReady = true;
     const open = openShrine(shrine, Date.now());
     if (open) inShrine = new Set(open.perks.map((p) => p.id));
-    siteData().then(
-      (loaded) => {
-        data = loaded;
-        if (category && !categories.includes(category)) category = "";
-        void arrival.then((type) => {
-          // Back leads to where the list was left, not to the perk once more.
-          if (type !== "popstate") showLinkedPerk();
-        });
-      },
-      () => (failed = true),
-    );
-    return leave;
+    loading.start();
+    return () => {
+      loading.stop();
+      leave();
+    };
   });
 
   /** Set once the address has been read, so it isn't written over with the defaults first. */
@@ -245,7 +253,9 @@
     </label>
   </div>
 
-  {#if shrine}
+  <!-- Not when the perks don't load: empty, it would only push what's said about that off a phone's
+       screen. -->
+  {#if shrine && (data || !loading.trouble)}
     <div class="mt-8">
       <ShrinePanel {shrine} {data} onPick={(id) => void showPerk(id)} />
     </div>
@@ -454,10 +464,17 @@
           {/each}
         </ul>
       {/if}
-    {:else if failed}
-      <p class="py-8 text-quiet">Couldn’t load the perks. Reload the page to try again.</p>
     {:else}
-      <p class="py-8 text-quiet italic">Gathering the perks…</p>
+      <div class="py-8">
+        <TryAgain
+          retry={loading}
+          lost="The perks didn’t load."
+          later="the perks come by themselves"
+        />
+        {#if !loading.trouble}
+          <p class="text-quiet italic">Gathering the perks…</p>
+        {/if}
+      </div>
     {/if}
   </div>
 </div>

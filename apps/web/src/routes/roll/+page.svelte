@@ -14,6 +14,7 @@
     rerollSlot,
     roll,
     ROLES,
+    type EngineIndex,
     type Loadout,
     type RoleChoice,
     type RollResult,
@@ -30,19 +31,16 @@
   import HistoryPanel from "#lib/components/HistoryPanel.svelte";
   import PerkSlot from "#lib/components/PerkSlot.svelte";
   import SettingsPanel from "#lib/components/SettingsPanel.svelte";
-  import { iconUrl, language, siteData, type SiteData } from "#lib/data.svelte.ts";
+  import TryAgain from "#lib/components/TryAgain.svelte";
+  import { iconUrl, language, type SiteData } from "#lib/data.svelte.ts";
   import spin from "#lib/generated/spin.json";
   import { itemTypeLabel, rarityLabel } from "#lib/labels.ts";
   import { Reveal } from "#lib/reveal.svelte.ts";
   import { motion } from "#lib/motion.svelte.ts";
+  import { Retry } from "#lib/retry.svelte.ts";
   import { chapterName } from "#lib/roster.ts";
   import { session } from "#lib/session.ts";
   import { sound } from "#lib/sound.svelte.ts";
-
-  type Data =
-    | { status: "loading" }
-    | { status: "ready"; site: SiteData }
-    | { status: "failed"; message: string };
 
   const ALL_SLOTS: readonly Slot[] = [
     "character",
@@ -53,7 +51,7 @@
   ];
 
   const { settings, history, sync, forgetful } = session;
-  let data = $state.raw<Data>({ status: "loading" });
+  let site = $state.raw<SiteData | null>(null);
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
@@ -76,7 +74,6 @@
    */
   const panels = $state({ settings: false, picker: false, history: false });
 
-  const site = $derived(data.status === "ready" ? data.site : null);
   const index = $derived(site?.index ?? null);
   const icons = $derived(site?.icons ?? null);
   const character = $derived(
@@ -243,53 +240,50 @@
   const STAGGER_MS = [90, 150, 200, 240];
   const EXTRA_STAGGER_MS = [260, 285, 305, 320];
 
+  const loading = new Retry(async (loaded) => {
+    const focused = document.activeElement;
+    site = loaded;
+    firstRoll(loaded.index);
+    await tick();
+    // The button to try again is gone, with its words.
+    if (focused?.isConnected === false) focusOn(rollButton);
+  });
+
   onMount(() => {
     const leave = session.use();
-    siteData().then(
-      (loaded) => {
-        data = { status: "ready", site: loaded };
-        const query = new URLSearchParams(location.search);
-        const linked = decodeLoadout(query);
-        const chosen = query.get("character");
-        const perk = query.get("perk");
-        const side = query.get("role");
-        if (linked) {
-          // A shared link opens its loadout, with the side switch on its character's side, as
-          // when bringing one back from the history.
-          const own = linked.characterId
-            ? loaded.index.snapshot.characters[linked.characterId]
-            : undefined;
-          if (own && settings.role !== "any" && settings.role !== own.role) {
-            settings.setRole(own.role);
-          }
-          if (apply(roll(loaded.index, rollSettings(), newSeed(), linked), new Set(), true)) {
-            beginReveal();
-          }
-        } else if (chosen && loaded.index.snapshot.characters[chosen]) {
-          // From the roster: this character, the rest rolled.
-          pickCharacter(chosen);
-        } else if (perk && loaded.index.snapshot.perks[perk]) {
-          // From the perk browser: this perk locked, the rest rolled.
-          pickPerk(perk);
-        } else {
-          // From the landing page's two doors, or its link that leaves the side to the fog.
-          const door = roles.find((r) => r.value === side);
-          if (door) settings.setRole(door.value);
-          rollAll();
-        }
-      },
-      (error: unknown) => {
-        data = {
-          status: "failed",
-          message:
-            error instanceof Error
-              ? `${error.message} Reload the page to try again.`
-              : "Couldn't load game data. Reload the page to try again.",
-        };
-      },
-    );
-    return leave;
+    loading.start();
+    return () => {
+      loading.stop();
+      leave();
+    };
   });
+
+  /** What the address asks for, or anything. */
+  function firstRoll(index: EngineIndex) {
+    const query = new URLSearchParams(location.search);
+    const linked = decodeLoadout(query);
+    const chosen = query.get("character");
+    const perk = query.get("perk");
+    const side = query.get("role");
+    if (linked) {
+      // A shared link opens its loadout, with the side switch on its character's side, as when
+      // bringing one back from the history.
+      const own = linked.characterId ? index.snapshot.characters[linked.characterId] : undefined;
+      if (own && settings.role !== "any" && settings.role !== own.role) settings.setRole(own.role);
+      if (apply(roll(index, rollSettings(), newSeed(), linked), new Set(), true)) beginReveal();
+    } else if (chosen && index.snapshot.characters[chosen]) {
+      // From the roster: this character, the rest rolled.
+      pickCharacter(chosen);
+    } else if (perk && index.snapshot.perks[perk]) {
+      // From the perk browser: this perk locked, the rest rolled.
+      pickPerk(perk);
+    } else {
+      // From the landing page's two doors, or its link that leaves the side to the fog.
+      const door = roles.find((r) => r.value === side);
+      if (door) settings.setRole(door.value);
+      rollAll();
+    }
+  }
 
   // The address bar always holds this loadout's link, without adding browser history entries; the
   // roll history keeps it instead.
@@ -979,22 +973,16 @@
     </p>
   {/if}
 
+  {#if !site}
+    <TryAgain
+      retry={loading}
+      lost="The build didn’t load."
+      later="the build comes by itself"
+      boxed
+    />
+  {/if}
   <!-- As wide as what they say, so on a PC one takes a single line and the build stays in view. -->
   <div aria-live="polite" class="mt-3 space-y-2 empty:hidden sm:mt-5 sm:*:w-fit">
-    {#if data.status === "failed"}
-      <div
-        class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
-      >
-        <p>{data.message}</p>
-        <button
-          type="button"
-          class={[...quietButton, "font-display text-lg text-ink underline underline-offset-4"]}
-          onclick={() => location.reload()}
-        >
-          Try again
-        </button>
-      </div>
-    {/if}
     {#if problem}
       <div
         class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border-l-4 border-accent bg-raised px-4 py-3"
@@ -1089,7 +1077,7 @@
     {/if}
   </div>
 
-  {#if data.status === "loading"}
+  {#if !site && !loading.trouble}
     <!-- As tall as a build, so the footer doesn't jump when one lands. -->
     <p class="grid min-h-[25rem] place-items-center text-quiet italic lg:min-h-[27rem]">
       Walking into the fog…

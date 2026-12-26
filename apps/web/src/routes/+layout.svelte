@@ -1,5 +1,6 @@
 <script lang="ts">
   import "../app.css";
+  import { beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { PRELOAD_FONTS } from "@fogroll/theme/fonts.ts";
   import Atmosphere from "#lib/components/Atmosphere.svelte";
@@ -10,9 +11,12 @@
   import { DATA_URL, language, meta } from "#lib/data.svelte.ts";
   import { longDate } from "#lib/labels.ts";
   import { LANGUAGE_KEY } from "#lib/language.svelte.ts";
+  import { overtake } from "#lib/site.ts";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
+
+  beforeNavigate(overtake);
 
   const iconSource = (meta.sources as { name: string; url: string }[]).find(
     (source) => source.name === "deadbydaylight.wiki.gg",

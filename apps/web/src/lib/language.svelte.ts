@@ -7,6 +7,7 @@
  */
 import type { Translation } from "@fogroll/schema";
 import { LANGUAGES, matchLanguage, type LanguageCode } from "@fogroll/schema/languages";
+import { siteFile } from "./site.ts";
 
 export const LANGUAGE_KEY = "fogroll:language";
 
@@ -24,6 +25,8 @@ export class Language {
   readonly #files: ReadonlyMap<string, string>;
   /** The words loaded this visit, or on their way. */
   readonly #loads = new Map<LanguageCode, Promise<Translation | null>>();
+  /** The one asked for last. It stays so when its words don't load, unlike the one picked. */
+  #wanted: LanguageCode = "en";
   #started = false;
 
   constructor(files: readonly { code: string; file: string }[]) {
@@ -35,13 +38,16 @@ export class Language {
   start() {
     if (this.#started) return;
     this.#started = true;
-    this.picked = this.#chosen();
+    this.picked = this.#wanted = this.#chosen();
   }
 
-  /** Has the names in the language to start with, or in English when its words don't load. */
+  /**
+   * Has the names in the language to start with, or in English when its words don't load. Called
+   * again, it tries that language again.
+   */
   async ready() {
     this.start();
-    await this.#show(this.picked);
+    await this.#show(this.#wanted);
   }
 
   /** The person's choice, for this visit and later ones. */
@@ -71,14 +77,20 @@ export class Language {
   }
 
   async #show(code: LanguageCode, asked = false) {
-    this.picked = code;
-    this.failed = null;
+    this.#wanted = code;
+    if (asked) {
+      this.picked = code;
+      this.failed = null;
+    }
     try {
       const words = await this.#load(code);
       // Another one may have been picked meanwhile.
-      if (this.picked === code) this.words = words;
+      if (this.#wanted !== code) return;
+      this.words = words;
+      this.picked = code;
+      this.failed = null;
     } catch {
-      if (this.picked !== code) return;
+      if (this.#wanted !== code) return;
       this.picked = this.shown;
       if (asked) this.failed = code;
     }
@@ -89,18 +101,12 @@ export class Language {
     if (file === undefined) return Promise.resolve(null);
     let load = this.#loads.get(code);
     if (!load) {
-      load = fetchWords(`/${file}`);
+      // Checked against the schema when the site was built, like the game data.
+      load = siteFile<Translation>(`/${file}`);
       this.#loads.set(code, load);
       // One that failed isn't kept: picking the language again tries again.
       load.catch(() => this.#loads.delete(code));
     }
     return load;
   }
-}
-
-/** Checked against the schema when the site was built, like the game data. */
-async function fetchWords(url: string): Promise<Translation> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Couldn't load the names (HTTP ${response.status}).`);
-  return (await response.json()) as Translation;
 }

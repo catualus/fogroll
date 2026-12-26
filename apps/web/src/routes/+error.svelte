@@ -6,6 +6,7 @@
   import { onDestroy } from "svelte";
   import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
+  import TryAgain from "#lib/components/TryAgain.svelte";
   import { Retry } from "#lib/retry.svelte.ts";
 
   const missing = $derived(page.status === 404);
@@ -23,40 +24,29 @@
 </script>
 
 <svelte:head>
-  <title>{missing ? "Not found" : "This page didn't load"} · Fogroll</title>
+  <title>{missing ? "Not found" : "This page didn’t load"} · Fogroll</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<svelte:window ononline={() => retry.hurry()} />
-
 <div
-  class={["mx-auto max-w-6xl px-5 pt-16 pb-24 sm:px-8", !missing && !retry.unreachable && "late"]}
+  class={[
+    "mx-auto max-w-6xl px-5 pt-16 pb-24 sm:px-8",
+    !missing && retry.trouble !== "unreachable" && "late",
+  ]}
 >
   <h1 class="font-display text-5xl font-bold tracking-tight text-ink sm:text-6xl">
-    {missing ? "Lost in the fog" : "This page didn't load"}
+    {missing ? "Lost in the fog" : "This page didn’t load"}
   </h1>
-  <p class="mt-4 max-w-[60ch] text-lg leading-relaxed text-quiet">
+  <div class="mt-4 text-lg leading-relaxed">
     {#if missing}
-      There's nothing at this address. A shared loadout link opens on the roller, so if one sent you
-      here, check that it was copied whole.
-    {:else if retry.unreachable}
-      Fogroll can't be reached. Check your connection: this page opens by itself once it's back.
+      <p class="max-w-[60ch] text-quiet">
+        There’s nothing at this address. A shared loadout link opens on the roller, so if one sent
+        you here, check that it was copied whole.
+      </p>
     {:else}
-      Trying again usually helps.
+      <TryAgain {retry} later="this page opens by itself" />
     {/if}
-  </p>
-  {#if !missing}
-    <button
-      type="button"
-      class="mt-6 min-w-32 rounded-md bg-accent px-4 py-1.5 font-display text-xl font-semibold text-on-accent transition-[background-color,transform] duration-150 ease-out hover:bg-accent-hover active:scale-[0.97]"
-      onclick={() => retry.start()}
-    >
-      {retry.trying ? "Trying…" : "Try again"}
-    </button>
-    <p class="sr-only" role="status">
-      {retry.trying ? "Trying again." : retry.unreachable ? "Fogroll can't be reached." : ""}
-    </p>
-  {/if}
+  </div>
   <nav aria-label="Ways back" class="mt-8 -ml-3 flex flex-wrap gap-2">
     <a href="/" class={link}>Home</a>
     <a href="/roll/" class={link}>Roll a loadout</a>

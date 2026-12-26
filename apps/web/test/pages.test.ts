@@ -85,16 +85,53 @@ describe("the script in every page's HTML", () => {
   });
 });
 
+const sources = readdirSync(new URL("../src", import.meta.url), {
+  recursive: true,
+  encoding: "utf8",
+})
+  .map((file) => file.replaceAll("\\", "/"))
+  .filter((file) => /\.(svelte|ts)$/.test(file) && !file.endsWith(".test.ts"))
+  .map((file) => ({ file, source: read(`src/${file}`) }));
+
+describe("what doesn't load", () => {
+  it("has no page load itself again before the site answers", () => {
+    const loaders = sources.filter(({ source }) => /\blocation\.reload\(/.test(source));
+    expect(loaders.map(({ file }) => file)).toEqual(["lib/site.ts"]);
+  });
+
+  it("gives way to a link tapped while a page is being loaded again, whichever that is", () => {
+    expect(read("src/routes/+layout.svelte")).toContain("beforeNavigate(overtake)");
+  });
+
+  it("is tried again when its page comes back from the browser's memory", () => {
+    const words = read("src/lib/components/TryAgain.svelte");
+    expect(words).toMatch(/onpageshow=.*persisted[^]*if \(persisted\) retry\.start\(\)/);
+  });
+
+  it("is said and tried again by every page that needs the game data, until it's left", () => {
+    const askers = sources.filter(
+      ({ file, source }) => file !== "lib/data.svelte.ts" && /\bsiteData\(/.test(source),
+    );
+    expect(askers.map(({ file }) => file)).toEqual(["lib/retry.svelte.ts"]);
+    const waiting = sources.filter(({ source }) => /\bnew Retry\(/.test(source));
+    expect(waiting.map(({ file }) => file).sort()).toEqual([
+      "routes/+error.svelte",
+      "routes/+page.svelte",
+      "routes/perks/+page.svelte",
+      "routes/roll/+page.svelte",
+    ]);
+    for (const { file, source } of waiting) {
+      const [, name = "none"] = /const (\w+) = new Retry\(/.exec(source) ?? [];
+      for (const part of [`${name}.start()`, `${name}.stop()`]) {
+        expect(source, file).toContain(part);
+      }
+      expect(source, file).toMatch(/<TryAgain\s+(retry={\w+}|{retry})/);
+    }
+  });
+});
+
 // Written any other way, an address can leave visitors on the wrong page, without an error to see.
 describe("what a page writes into its address", () => {
-  const sources = readdirSync(new URL("../src", import.meta.url), {
-    recursive: true,
-    encoding: "utf8",
-  })
-    .map((file) => file.replaceAll("\\", "/"))
-    .filter((file) => /\.(svelte|ts)$/.test(file) && !file.endsWith(".test.ts"))
-    .map((file) => ({ file, source: read(`src/${file}`) }));
-
   it("goes through keepAddress, which gives up no page change for it", () => {
     const writers = sources.filter(({ source }) => /\bshallow:/.test(source));
     expect(writers.map(({ file }) => file)).toEqual(["lib/address.svelte.ts"]);
