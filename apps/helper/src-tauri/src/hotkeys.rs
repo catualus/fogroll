@@ -255,7 +255,7 @@ mod typing {
 impl Hotkeys {
     /// The saved choices, not yet registered. `playing`: the game is in front.
     pub fn load(app: &AppHandle, playing: bool) -> Self {
-        let text = file(app).ok().and_then(|path| std::fs::read_to_string(path).ok());
+        let text = file(app).and_then(|path| crate::read_patiently(&path)).ok().flatten();
         let bindings = parse_saved(text.as_deref())
             .into_iter()
             .map(|(action, keys)| Binding {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SyncError } from "@fogroll/remote";
   import { parseState, recentMatches, summarize, type StreakState } from "@fogroll/streak";
   import { tick } from "svelte";
   import type { Helper } from "../helper.svelte.ts";
@@ -11,6 +12,7 @@
   /** The code is hidden until asked for: anyone who has it can read and change your streak. */
   let shown = $state(false);
   let input = $state("");
+  let startError = $state<string | null>(null);
   let joinError = $state<string | null>(null);
   let busy = $state(false);
   let confirming = $state(false);
@@ -91,11 +93,18 @@
       sides.here.best === sides.there.best,
   );
 
+  /** For a code that can't be saved: it isn't used then, as it would be gone after a restart. */
+  const unsaved = (error: unknown) =>
+    `Couldn't save the code on this PC (${whyNot(error)}), so syncing didn't start. Try again.`;
+
   async function start() {
     busy = true;
+    startError = joinError = null;
     try {
       await sync.create();
       helper.announcement = "Syncing is on. Use the code on your other PCs and on the website.";
+    } catch (error) {
+      startError = error instanceof SyncError ? error.message : unsaved(error);
     } finally {
       busy = false;
     }
@@ -104,12 +113,15 @@
   async function join(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
+    startError = joinError = null;
     try {
       joinError = await sync.join(input);
       if (!joinError) {
         input = "";
         helper.announcement = "Joined. This PC now syncs with your other devices.";
       }
+    } catch (error) {
+      joinError = unsaved(error);
     } finally {
       busy = false;
     }
@@ -234,10 +246,11 @@
       class="grid grid-cols-1 gap-8 @3xl:grid-cols-[minmax(0,1fr)_19rem] @3xl:items-start @3xl:gap-10"
     >
       <div>
-        <p class="flex items-center gap-2 font-display text-base text-quiet" role="status">
+        <p class="flex items-start gap-2 font-display text-base text-quiet" role="status">
+          <!-- By the first line of a message that takes several. -->
           <span
             class={[
-              "size-2 shrink-0 rounded-full",
+              "mt-[calc(0.5lh-0.25rem)] size-2 shrink-0 rounded-full",
               status.tone === "good" && "bg-win",
               status.tone === "ready" && "bg-accent",
               status.tone === "bad" && "bg-stain",
@@ -264,11 +277,14 @@
               >
                 Start syncing
               </button>
+              {#if startError}
+                <p class="mt-2 text-sm text-stain-text" role="alert">{startError}</p>
+              {/if}
             </section>
             <section aria-labelledby="join-title">
               <h2 id="join-title" class="font-display text-xl font-semibold">Already syncing</h2>
               <form class="mt-1" onsubmit={join}>
-                <label for="sync-code" class="text-sm text-quiet">
+                <label for="sync-code" class="block text-sm text-quiet">
                   Enter the code from your other device, or paste its link.
                 </label>
                 <div class="mt-2 flex gap-2">
@@ -287,7 +303,9 @@
                   </button>
                 </div>
                 {#if joinError}
-                  <p id="join-error" class="mt-2 text-sm text-stain-text">{joinError}</p>
+                  <p id="join-error" class="mt-2 text-sm text-stain-text" role="alert">
+                    {joinError}
+                  </p>
                 {/if}
               </form>
             </section>

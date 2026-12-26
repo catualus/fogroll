@@ -7,6 +7,7 @@ import { isDefaultPrefs, parsePrefs, readsPrefs, serializePrefs } from "@fogroll
 import {
   forgetSection,
   parseSyncSaved,
+  SyncError,
   Syncer,
   syncLink,
   type Conflict,
@@ -16,7 +17,7 @@ import {
 } from "@fogroll/remote";
 import { parseState, readsState, serializeState, type StreakState } from "@fogroll/streak";
 import { loadText, saveText } from "./bridge.ts";
-import { readChecked, withRetries } from "./recover.ts";
+import { readChecked, whyNot, withRetries } from "./recover.ts";
 import { SITE } from "./data.ts";
 import type { Helper } from "./helper.svelte.ts";
 
@@ -67,7 +68,14 @@ export class HelperSync {
       // a moment after each result (soon), and the looking picks up again after the game.
       awake: () => !helper.game.running,
       load: async () => {
-        const checked = await readChecked("sync.json", await loadText("sync.json"), {
+        const text = await withRetries(() => loadText("sync.json")).catch((error: unknown) => {
+          const why = whyNot(error);
+          throw new SyncError(
+            "unread",
+            `Couldn't read the sync code saved on this PC (${why}). The helper keeps trying.`,
+          );
+        });
+        const checked = await readChecked("sync.json", text, {
           // An empty file is how leaving sync is saved.
           valid: (text) => text === "" || parseSyncSaved(text) !== null,
           what: "sync code",
@@ -78,7 +86,7 @@ export class HelperSync {
         // good synced copy: this PC counts as never having met it, so sync takes the copy.
         return helper.file.lost ? forgetSection(checked.text, "streak") : checked.text;
       },
-      save: (text) => (text === null ? this.#saveOff() : saveText("sync.json", text)),
+      save: (text) => this.#save(text),
       changed: () => {
         this.code = this.#syncer.code;
         this.status = this.#syncer.status;
@@ -89,14 +97,15 @@ export class HelperSync {
   }
 
   /**
-   * Saves that this PC doesn't sync, as an empty file: leaving deletes nothing on disk. Tried a few
-   * times, as the helper's next start would go on with the code otherwise, and save a copy again
-   * that was deleted.
+   * Saves the code and what was last synced, or an empty file once this PC doesn't sync: leaving
+   * deletes nothing on disk. Tried a few times, as the helper's next start goes by it: it would be
+   * without a new code, or go on with one that was given up and save a deleted copy again.
    */
-  #saveOff() {
+  #save(text: string | null) {
     return withRetries(async () => {
-      // Unless a code was taken up meanwhile, which has been saved by itself.
-      if (this.#syncer.code === null) await saveText("sync.json", "");
+      // Unless there's something newer by now, which is saved by itself.
+      const { saved } = this.#syncer;
+      if (text === (saved && JSON.stringify(saved))) await saveText("sync.json", text ?? "");
     });
   }
 
@@ -107,7 +116,12 @@ export class HelperSync {
 
   start = () => this.#syncer.start();
   stop = () => this.#syncer.stop();
+  /**
+   * Starts syncing with a new code. Rejects when that couldn't be saved, or there may be one that
+   * can't be read just now (a SyncError then): nothing changed.
+   */
   create = () => this.#syncer.create();
+  /** Joins other devices; returns what's wrong with the code, if anything. Rejects if unsaved. */
   join = (input: string) => this.#syncer.join(input);
   /** Stops syncing. Rejects when that couldn't be saved: it's off then, until the next start. */
   leave = () => this.#syncer.leave();

@@ -51,13 +51,27 @@ fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(name))
 }
 
-/// A file's text, or None if it doesn't exist.
+/// A file's text, or None if it doesn't exist. Bytes that aren't text come as `�`, so a damaged
+/// file is found out by what's in it, and an error says that it can't be read at all just now.
 fn read_text(path: &Path) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// `read_text` for the files this side reads, once, as the helper starts. Another program can have
+/// one open for a moment, such as a virus scanner, so it's tried a few times more, as the web side
+/// does with its own (recover.ts).
+pub(crate) fn read_patiently(path: &Path) -> Result<Option<String>, String> {
+    for wait in [200, 500, 1000] {
+        if let Ok(text) = read_text(path) {
+            return Ok(text);
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+    }
+    read_text(path)
 }
 
 /// The copy of a file kept from before its last save.
@@ -769,7 +783,40 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{daily_copies, is_scoreboard_name, keep_daily};
+    use super::{daily_copies, is_scoreboard_name, keep_daily, read_patiently, read_text};
+
+    #[cfg(windows)]
+    #[test]
+    fn waits_for_a_file_another_program_has() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = std::env::temp_dir().join(format!("fogroll-held-{}", std::process::id()));
+        std::fs::write(&file, "kept").unwrap();
+        // Nobody else may open it meanwhile.
+        let hold = || std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        let held = hold();
+        assert!(read_text(&file).is_err());
+        let done = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        assert_eq!(read_patiently(&file), Ok(Some("kept".into())));
+        done.join().unwrap();
+        // Not forever, and never as if there were no file.
+        let held = hold();
+        assert!(read_patiently(&file).is_err());
+        drop(held);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(read_patiently(&file), Ok(None));
+    }
+
+    /// What isn't text is damage to put right, as with half a file, and not a file in use.
+    #[test]
+    fn reads_what_is_left_of_a_damaged_file() {
+        let file = std::env::temp_dir().join(format!("fogroll-damaged-{}", std::process::id()));
+        std::fs::write(&file, b"{\"version\":1,\xff\xfe\0").unwrap();
+        assert_eq!(read_text(&file), Ok(Some("{\"version\":1,\u{fffd}\u{fffd}\0".into())));
+        std::fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn keeps_the_first_streak_of_each_day_for_two_weeks() {

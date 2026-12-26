@@ -37,8 +37,9 @@ const rust = vi.hoisted(() => ({
   files: {} as Record<string, string | null>,
   /** A file that can't be read, though it's there. */
   locked: null as string | null,
-  /** One that can't be saved. */
+  /** One that can't be saved, and how often that was tried. */
   unsaved: null as string | null,
+  refused: 0,
   picture: null as { data: ArrayLike<number> } | null,
   /** The hotkeys pressed while the helper starts. */
   early: [] as unknown[],
@@ -67,7 +68,10 @@ vi.mock("./bridge.ts", () => {
     streakCopies: async () => [],
     setAside: nothing,
     saveText: async (name: string, text: string) => {
-      if (name === rust.unsaved) throw new Error("no space left");
+      if (name === rust.unsaved) {
+        rust.refused++;
+        throw new Error("no space left");
+      }
       rust.files[name] = text;
     },
     gameStatus: async () => ({
@@ -175,6 +179,7 @@ beforeEach(() => {
   rust.files = {};
   rust.locked = null;
   rust.unsaved = null;
+  rust.refused = 0;
   rust.early = [];
   rust.data = null;
   rust.first = false;
@@ -370,18 +375,149 @@ describe("settings that can't be saved", () => {
   });
 });
 
-describe("that this PC stopped syncing", () => {
-  /** A helper that syncs, with a relay that takes everything it's sent. */
-  async function syncing() {
-    let rev = 0;
-    vi.stubGlobal("fetch", async (_url: string, { method = "GET" }: RequestInit = {}) =>
-      method === "GET" ? new Response(null, { status: 404 }) : Response.json({ rev: ++rev }),
-    );
-    const code = "K7Q2-M9XD-4PH1-R8WT-2CV0";
-    rust.files["sync.json"] = JSON.stringify({ code, rev: 0, base: {} });
+const SYNC_CODE = "K7Q2-M9XD-4PH1-R8WT-2CV0";
+/**
+ * A PC that syncs, before its helper starts, and a relay that takes everything it's sent, but
+ * never has a copy. Returns how often that was looked at, and sent something.
+ */
+function syncs() {
+  const relay = { looks: 0, sent: 0 };
+  vi.stubGlobal("fetch", async (_url: string, { method = "GET" }: RequestInit = {}) => {
+    if (method !== "GET") return Response.json({ rev: ++relay.sent });
+    relay.looks++;
+    return new Response(null, { status: 404 });
+  });
+  rust.files["sync.json"] = JSON.stringify({ code: SYNC_CODE, rev: 0, base: {} });
+  return relay;
+}
+/**
+ * Lets time go by until `check` passes. Copies are sealed in real time and tries wait in the
+ * test's, so neither alone gets there.
+ */
+async function until(check: () => void) {
+  for (let i = 0; i < 3000; i++) {
+    try {
+      return check();
+    } catch {
+      await vi.advanceTimersByTimeAsync(100);
+    }
+  }
+  check();
+}
+const syncedWith = (helper: InstanceType<typeof Helper>, code: string) =>
+  until(() => {
+    expect(helper.sync.status.state).toBe("synced");
+    expect(helper.sync.code).toBe(code);
+    expect(rust.files["sync.json"]).toContain(code);
+  });
+
+describe("syncing, with another program at its file as the helper starts,", () => {
+  it("goes on with the same code when that can't be read at once", async () => {
+    syncs();
+    rust.locked = "sync.json";
     const helper = new Helper();
     await helper.start();
-    await vi.waitFor(() => expect(helper.sync.status.state).toBe("synced"));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(helper.sync.status.state).toBe("off");
+    rust.locked = null;
+    await syncedWith(helper, SYNC_CODE);
+  });
+
+  it("says so when it can't be read for longer, and goes on once it can", async () => {
+    syncs();
+    rust.locked = "sync.json";
+    const helper = new Helper();
+    await helper.start();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(helper.sync.status).toMatchObject({
+      state: "failed",
+      message:
+        "Couldn't read the sync code saved on this PC (Error: in use). The helper keeps trying.",
+    });
+    expect(helper.sync.code).toBeNull();
+    // A match entered meanwhile doesn't end the trying.
+    helper.results.enter({ outcome: "win" });
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    rust.locked = null;
+    await syncedWith(helper, SYNC_CODE);
+  });
+
+  it("goes on with the same code when asked to start syncing before it could be read", async () => {
+    syncs();
+    rust.locked = "sync.json";
+    const helper = new Helper();
+    await helper.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    // It could be saved over by now, but not read yet.
+    const before = rust.files["sync.json"];
+    let why = "";
+    helper.sync.create().catch((error: unknown) => (why = String(error)));
+    await until(() => expect(why).toContain("There may be a code here already"));
+    expect(rust.files["sync.json"]).toBe(before);
+    rust.locked = null;
+    expect(await helper.sync.create()).toBe(SYNC_CODE);
+    await syncedWith(helper, SYNC_CODE);
+  });
+
+  it("goes on with it when it can't be saved, and looks regularly", async () => {
+    const relay = syncs();
+    const before = rust.files["sync.json"];
+    rust.unsaved = "sync.json";
+    const helper = new Helper();
+    await helper.start();
+    helper.results.enter({ outcome: "win" });
+    await until(() => expect(relay.sent).toBeGreaterThan(0));
+    const { looks } = relay;
+    await until(() => expect(relay.looks).toBeGreaterThan(looks + 2));
+    await syncedWith(helper, SYNC_CODE);
+    expect(rust.files["sync.json"]).toBe(before);
+
+    rust.unsaved = null;
+    await until(() => expect(rust.files["sync.json"]).not.toBe(before));
+    await syncedWith(helper, SYNC_CODE);
+    helper.stop();
+  });
+});
+
+describe("a new sync code", () => {
+  it("that can't be saved isn't used, and is made again when asked", async () => {
+    const relay = syncs();
+    delete rust.files["sync.json"];
+    const helper = await started();
+    rust.unsaved = "sync.json";
+    let why = "";
+    helper.sync.create().catch((error: unknown) => (why = String(error)));
+    await until(() => expect(why).toContain("no space left"));
+    helper.results.enter({ count: 3 });
+    for (let i = 0; i < 50; i++) await vi.advanceTimersByTimeAsync(1000);
+    expect(helper.sync.code).toBeNull();
+    expect(helper.sync.status.state).toBe("off");
+    expect(relay).toEqual({ looks: 0, sent: 0 });
+
+    rust.unsaved = null;
+    await syncedWith(helper, await helper.sync.create());
+    expect(relay.sent).toBe(1);
+  });
+
+  it("is saved a moment later when it can't be at once", async () => {
+    syncs();
+    delete rust.files["sync.json"];
+    const helper = await started();
+    rust.unsaved = "sync.json";
+    const made = helper.sync.create();
+    await until(() => expect(rust.refused).toBe(2));
+    rust.unsaved = null;
+    await until(() => expect(helper.sync.code).not.toBeNull());
+    await syncedWith(helper, await made);
+  });
+});
+
+describe("that this PC stopped syncing", () => {
+  async function syncing() {
+    syncs();
+    const helper = new Helper();
+    await helper.start();
+    await syncedWith(helper, SYNC_CODE);
     return helper;
   }
 

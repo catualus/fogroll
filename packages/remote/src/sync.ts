@@ -163,9 +163,12 @@ export async function digest(data: string): Promise<string> {
 /** Which sealed copy this is, for the relay to compare: 128 bits of its digest. */
 const printOf = async (sealed: string) => (await digest(sealed)).slice(0, 32);
 
-/** Why a sync didn't happen: no connection, a busy or full relay, or an unreadable copy. */
+/**
+ * Why a sync didn't happen: no connection, a busy or full relay, an unreadable copy, or a code saved
+ * on this device that can't be read just now.
+ */
 export class SyncError extends Error {
-  readonly kind: "offline" | "busy" | "full" | "unreadable";
+  readonly kind: "offline" | "busy" | "full" | "unreadable" | "unread";
 
   constructor(kind: SyncError["kind"], message: string) {
     super(message);
@@ -474,6 +477,7 @@ export interface SyncerOptions {
   /** The relay's address, as for phone control: `${SITE}/relay`. */
   relay: string;
   sides: readonly SyncSide[];
+  /** Rejects when what's saved can't be read, with a SyncError that says why. */
   load(): Promise<string | null>;
   save(text: string | null): Promise<void> | void;
   /**
@@ -491,6 +495,9 @@ export interface SyncerOptions {
   /** Opens a slot; tests pass their own. */
   open?(keys: SyncKeys): SlotStore;
 }
+
+/** How long until a saved code that couldn't be read is tried again (ms). */
+const REREAD_MS = 10_000;
 
 /** Keeps one device in sync: its code, regular checks, and the conflicts it's waiting on. */
 export class Syncer {
@@ -515,15 +522,36 @@ export class Syncer {
     return this.saved?.code ?? null;
   }
 
-  /** Reads the saved code, if any, and starts syncing with it. */
+  /**
+   * Reads the saved code, if any, and starts syncing with it. While it can't be read, the status
+   * says so, and it's tried again every few seconds.
+   */
   async start() {
-    const before = this.saved;
-    const saved = parseSyncSaved(await this.#options.load());
+    const use = this.#uses;
+    this.#unread = true;
+    let text: string | null;
+    try {
+      text = await this.#options.load();
+    } catch (error) {
+      if (use !== this.#uses) return;
+      this.#fail(error, "unread", "The saved sync code couldn't be read.");
+      this.#options.changed();
+      clearTimeout(this.#soon);
+      this.#soon = setTimeout(() => void this.start(), REREAD_MS);
+      return;
+    }
+    // Stopped, or on another code, while it was read.
+    if (use !== this.#uses) return;
+    this.#unread = false;
+    const saved = parseSyncSaved(text);
     if (saved) await this.#use(saved);
-    // Stopped before and started again, as when a page is left and come back to: another window
-    // gave the code up in between.
-    else if (before && this.saved === before) this.#off();
+    // Also when it was on before, as when a page is left and come back to: another window gave the
+    // code up in between.
+    else this.#off();
   }
+
+  /** Whether there's a saved code isn't known: it's being read, or couldn't be. */
+  #unread = false;
 
   /**
    * Takes up what another window of this device saved since (a second browser tab): its last
@@ -552,14 +580,32 @@ export class Syncer {
   /** Counts starts and stops, so a start still awaiting when stopped doesn't go on to sync. */
   #uses = 0;
 
-  /** Starts syncing with a new code, sending this device's data. */
+  /**
+   * Starts syncing with a new code, sending this device's data. Rejects when the code can't be
+   * saved: nothing was sent then, and it's as if this wasn't asked for. While it isn't known
+   * whether there's a saved one, that's looked up first: it's used if there is, and this rejects
+   * if it still can't be read. On a new one, this device would be out of step with the others.
+   */
   async create(): Promise<string> {
+    if (this.#unread) {
+      await this.start();
+      if (this.code !== null) return this.code;
+      if (this.#unread) {
+        throw new SyncError(
+          "unread",
+          "There may be a code here already, and a new one would replace it. Try again in a moment.",
+        );
+      }
+    }
     const code = newSyncCode();
-    await this.#use({ code, rev: 0, base: {} });
+    await this.#use({ code, rev: 0, base: {} }, { fresh: true });
     return code;
   }
 
-  /** Joins an existing code; returns what's wrong, if it can't. */
+  /**
+   * Joins an existing code; returns what's wrong, if it can't. Rejects when the code can't be
+   * saved, as `create` does.
+   */
   async join(input: string): Promise<string | null> {
     const code = parseSyncCode(input);
     if (!code)
@@ -571,7 +617,7 @@ export class Syncer {
     } catch (error) {
       return error instanceof SyncError ? error.message : "That code couldn't be checked.";
     }
-    await this.#use({ code, rev: 0, base: {} }, store);
+    await this.#use({ code, rev: 0, base: {} }, { store, fresh: true });
     return null;
   }
 
@@ -675,13 +721,16 @@ export class Syncer {
       if (JSON.stringify(this.saved) !== this.#written) await this.#write(this.saved);
     } catch (error) {
       if (this.saved !== saved) return;
-      this.status =
-        error instanceof SyncError
-          ? { state: "failed", kind: error.kind, message: error.message }
-          : { state: "failed", kind: "offline", message: "Syncing failed." };
+      this.#fail(error, "offline", "Syncing failed.");
     } finally {
       this.#options.changed();
     }
+  }
+
+  /** Says what went wrong; `kind` and `message` are for an error that doesn't say itself. */
+  #fail(error: unknown, kind: SyncError["kind"], message: string) {
+    const said = error instanceof SyncError ? error : { kind, message };
+    this.status = { state: "failed", kind: said.kind, message: said.message };
   }
 
   /** `saved` as it was last written or read; null after a write that failed, so it's tried again. */
@@ -702,18 +751,41 @@ export class Syncer {
     return this.#options.open?.(keys) ?? new SyncSlot(this.#options.relay, keys);
   }
 
-  async #use(saved: SyncSaved, store?: SlotStore) {
+  /** Syncs with a code from here on. `fresh`: made or entered just now, so it isn't saved yet. */
+  async #use(saved: SyncSaved, { store, fresh }: { store?: SlotStore; fresh?: true } = {}) {
     this.stop();
     const use = this.#uses;
     this.saved = saved;
+    // Nothing is sent with a code before it's saved.
+    this.#store = null;
     this.conflicts = [];
     this.outdated = [];
     this.#choices = {};
+    if (!fresh) {
+      // On from here, so no other code is asked for while this one gets going.
+      this.status = { state: "syncing" };
+      this.#options.changed();
+    }
     const opened = store ?? this.#open(await deriveSyncKeys(saved.code));
     // Left, or on another code, meanwhile: that has written its own.
     if (this.saved !== saved) return;
+    try {
+      await this.#write(saved);
+    } catch (error) {
+      // One that was read is still saved, and the next sync tries again to save what's newer about
+      // it. A fresh one would be gone at the next start, with other devices left on it: back to
+      // what's saved instead.
+      if (fresh) {
+        if (this.saved === saved) {
+          this.#off();
+          void this.start();
+        }
+        throw error;
+      }
+    }
+    if (this.saved !== saved) return;
+    this.#unread = false;
     this.#store = opened;
-    await this.#write(saved);
     this.#options.changed();
     if (use !== this.#uses) return;
     const every = this.#options.everyMs ?? 60_000;

@@ -11,8 +11,12 @@ released yet goes under "Next", which becomes the version's number when it is
 - The window comes back after an update, even when the helper was started with Windows.
 - Syncing stays off once you stop it, and a deleted copy stays deleted, even in the middle of a sync.
   If Windows can't save that, the helper tells you.
-- When the synced copy can't be deleted, the Sync page says so and keeps the code, so you can try
-  again.
+- When the synced copy can't be deleted, or a new sync code can't be saved, the Sync page says so and
+  you can try again.
+- The helper waits when a virus scanner or other program is using its files as it starts. Before,
+  syncing could stay off, hotkeys and settings go back to the defaults, or OBS sources stay blank.
+- The helper starts even when its streak or settings file is damaged beyond reading, and goes back to
+  the copy from before.
 
 ## 0.2.10
 

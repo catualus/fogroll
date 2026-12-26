@@ -63,6 +63,8 @@ pub struct Stream {
     saved: Mutex<Saved>,
     /// The ports listened on, the address's own first; none if it couldn't start.
     ports: Vec<u16>,
+    /// Why it couldn't.
+    problem: Option<String>,
     sender: Sender<Message>,
 }
 
@@ -72,11 +74,7 @@ impl Stream {
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || broadcast(receiver));
 
-        let remembered = load(app);
-        let (saved, listeners) = listen(remembered.clone());
-        if !listeners.is_empty() && remembered.as_ref() != Some(&saved) {
-            let _ = store(app, &saved);
-        }
+        let (saved, listeners, problem) = begin(load(app), |saved| store(app, saved));
         let mut ports = Vec::new();
         for (port, listener) in listeners {
             ports.push(port);
@@ -90,7 +88,7 @@ impl Stream {
                 }
             });
         }
-        Stream { saved: Mutex::new(saved), ports, sender }
+        Stream { saved: Mutex::new(saved), ports, problem, sender }
     }
 
     pub fn info(&self) -> StreamInfo {
@@ -98,10 +96,7 @@ impl Stream {
         let port = self.ports.first();
         StreamInfo {
             base: port.map(|port| format!("http://127.0.0.1:{port}/obs/{}/", saved.token)),
-            problem: match port {
-                Some(_) => None,
-                None => Some("No free port for the stream overlay on this PC.".into()),
-            },
+            problem: self.problem.clone(),
             old_taken: port.is_some() && saved.older.iter().any(|old| !self.ports.contains(old)),
         }
     }
@@ -130,6 +125,41 @@ impl Stream {
     }
 }
 
+/// Listens as `listen` does, and has the address saved when it's a new one. Without listeners, it
+/// also says why.
+fn begin(
+    remembered: Result<Option<Saved>, String>,
+    save: impl FnOnce(&Saved) -> Result<(), String>,
+) -> (Saved, Vec<(u16, TcpListener)>, Option<String>) {
+    let remembered = match remembered {
+        Ok(remembered) => remembered,
+        // OBS still has the one that couldn't be read. A new one saved over it would leave those
+        // sources blank for good.
+        Err(why) => {
+            let why = why.split(" (os error").next().unwrap_or_default().trim_end_matches('.');
+            let problem = format!(
+                "Couldn't read the addresses made for OBS before ({why}), so sources on them stay \
+                 blank for now. Restart the helper to try again."
+            );
+            return (fresh(), Vec::new(), Some(problem));
+        }
+    };
+    let (saved, listeners) = listen(remembered.clone());
+    if listeners.is_empty() {
+        let problem = "No free port for the stream overlay on this PC.";
+        return (saved, listeners, Some(problem.into()));
+    }
+    if remembered.as_ref() != Some(&saved) {
+        let _ = save(&saved);
+    }
+    (saved, listeners, None)
+}
+
+/// An address nobody has yet.
+fn fresh() -> Saved {
+    Saved { port: random_port(), token: new_token(), older: Vec::new() }
+}
+
 /// Listens on the remembered address's port, or a new one for good when another program has it,
 /// and on the older ones that are free; returns what to remember next time, and the ports with
 /// their listeners, the address's own first. No listeners when no port at all is free.
@@ -138,11 +168,7 @@ fn listen(remembered: Option<Saved>) -> (Saved, Vec<(u16, TcpListener)>) {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
         Some((port, listener))
     };
-    let mut saved = remembered.clone().unwrap_or_else(|| Saved {
-        port: random_port(),
-        token: new_token(),
-        older: Vec::new(),
-    });
+    let mut saved = remembered.clone().unwrap_or_else(fresh);
     let mut own = PORTS.contains(&saved.port).then(|| open(saved.port)).flatten();
     if own.is_none() {
         own = (0..20).find_map(|_| open(random_port()));
@@ -320,11 +346,13 @@ fn not_found(conn: &mut TcpStream) -> std::io::Result<()> {
     respond(conn, "404 Not Found", "text/plain", &[], b"")
 }
 
-fn load<R: Runtime>(app: &AppHandle<R>) -> Option<Saved> {
-    let path = app.path().app_data_dir().ok()?.join(FILE);
-    let saved: Saved = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+/// The address given out before, if there is one.
+fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Saved>, String> {
+    let path = app.path().app_data_dir().map_err(|e| e.to_string())?.join(FILE);
+    let text = crate::read_patiently(&path)?;
+    let saved = text.and_then(|text| serde_json::from_str::<Saved>(&text).ok());
     // A hand-edited file with a short token, or without a real port, isn't kept.
-    (saved.token.len() == 32 && saved.port != 0).then_some(saved)
+    Ok(saved.filter(|saved| saved.token.len() == 32 && saved.port != 0))
 }
 
 fn store<R: Runtime>(app: &AppHandle<R>, saved: &Saved) -> Result<(), String> {
@@ -413,6 +441,36 @@ mod tests {
         let (later, listeners) = listen(Some(moved.clone()));
         assert_eq!(later, moved);
         assert_eq!(ports(&listeners), [moved.port, first.port]);
+    }
+
+    #[test]
+    fn a_new_address_is_saved_once() {
+        let mut saves = Vec::new();
+        let mut start = |remembered| {
+            let (saved, listeners, problem) = begin(Ok(remembered), |saved| {
+                saves.push(saved.clone());
+                Ok(())
+            });
+            assert_eq!((ports(&listeners), problem), (vec![saved.port], None));
+            saved
+        };
+        let first = start(None);
+        assert_eq!(start(Some(first.clone())), first);
+        assert_eq!(saves, [first]);
+    }
+
+    #[test]
+    fn an_address_that_cant_be_read_is_never_replaced() {
+        let in_use = "The process cannot access the file because it is being used by another \
+                      process. (os error 32)";
+        let (_, listeners, problem) = begin(Err(in_use.into()), |_| panic!("saved over it"));
+        assert!(listeners.is_empty());
+        assert_eq!(
+            problem.unwrap(),
+            "Couldn't read the addresses made for OBS before (The process cannot access the file \
+             because it is being used by another process), so sources on them stay blank for now. \
+             Restart the helper to try again."
+        );
     }
 
     /// The address a version before 0.2.7 gave out goes on working beside a steadier one.

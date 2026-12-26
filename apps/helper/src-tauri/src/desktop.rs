@@ -37,6 +37,10 @@ pub struct Desktop {
     pub place: Option<Place>,
     /// The version that saved this; empty for those up to 0.2.10, which didn't say.
     pub version: String,
+    /// The file couldn't be read, so these are the defaults. It's left as it is, for the next
+    /// start, until the person changes one of them.
+    #[serde(skip)]
+    pub unread: bool,
 }
 
 impl Default for Desktop {
@@ -46,7 +50,15 @@ impl Default for Desktop {
             start_with_windows: false,
             place: None,
             version: String::new(),
+            unread: false,
         }
+    }
+}
+
+impl Desktop {
+    /// The file's new text, if it's to be written.
+    fn to_save(&self) -> Option<String> {
+        if self.unread { None } else { serde_json::to_string(self).ok() }
     }
 }
 
@@ -66,24 +78,36 @@ fn file(app: &AppHandle) -> Option<PathBuf> {
 
 /// What's saved, and whether this is the first start after an update.
 pub fn load(app: &AppHandle) -> (Desktop, bool) {
-    let text = file(app).and_then(|path| std::fs::read_to_string(path).ok());
-    read(text.as_deref(), &app.package_info().version.to_string())
+    let text = file(app).map_or(Ok(None), |path| crate::read_patiently(&path));
+    read(text, &app.package_info().version.to_string())
 }
 
-/// What `text` says to a helper of this `version`, and whether another version saved it.
-fn read(text: Option<&str>, version: &str) -> (Desktop, bool) {
-    let saved = text.and_then(|text| serde_json::from_str::<Desktop>(text).ok());
+/// What the file's `text` says to a helper of this `version`, and whether another version saved it.
+fn read(text: Result<Option<String>, String>, version: &str) -> (Desktop, bool) {
+    let unread = text.is_err();
+    let text = text.ok().flatten();
+    let saved = text.and_then(|text| serde_json::from_str::<Desktop>(&text).ok());
     let updated = saved.as_ref().is_some_and(|saved| saved.version != version);
-    (Desktop { version: version.into(), ..saved.unwrap_or_default() }, updated)
+    (Desktop { version: version.into(), unread, ..saved.unwrap_or_default() }, updated)
 }
 
 /// Writes the settings and the window's place. Losing this to a crash only loses the place.
 pub fn save(app: &AppHandle) {
     let Some(state) = app.try_state::<DesktopState>() else { return };
-    let Ok(text) = serde_json::to_string(&*state.0.lock().unwrap()) else { return };
+    let Some(text) = state.0.lock().unwrap().to_save() else { return };
     if let Some(path) = file(app) {
         let _ = crate::write_atomic(&path, &text, || {});
     }
+}
+
+/// Changes a setting as the person asked, and saves them all as they are now.
+fn change(app: &AppHandle, set: impl FnOnce(&mut Desktop)) {
+    let state = app.state::<DesktopState>();
+    let mut desktop = state.0.lock().unwrap();
+    set(&mut desktop);
+    desktop.unread = false;
+    drop(desktop);
+    save(app);
 }
 
 pub fn status(app: &AppHandle) -> DesktopStatus {
@@ -95,15 +119,13 @@ pub fn status(app: &AppHandle) -> DesktopStatus {
 }
 
 pub fn set_close_to_tray(app: &AppHandle, on: bool) -> DesktopStatus {
-    app.state::<DesktopState>().0.lock().unwrap().close_to_tray = on;
-    save(app);
+    change(app, |desktop| desktop.close_to_tray = on);
     status(app)
 }
 
 pub fn set_start_with_windows(app: &AppHandle, on: bool) -> Result<DesktopStatus, String> {
     run_key::set(if on { Some(run_command()?) } else { None })?;
-    app.state::<DesktopState>().0.lock().unwrap().start_with_windows = on;
-    save(app);
+    change(app, |desktop| desktop.start_with_windows = on);
     Ok(status(app))
 }
 
@@ -468,7 +490,7 @@ mod tests {
 
     #[test]
     fn reads_old_or_partial_settings() {
-        let read = |text: &str| read(Some(text), "").0;
+        let read = |text: &str| read(Ok(Some(text.into())), "").0;
         assert_eq!(read("{}"), Desktop::default());
         assert!(!read(r#"{"closeToTray":false}"#).close_to_tray);
         let place = read(r#"{"place":{"x":1,"y":2,"width":3,"height":4,"maximized":true}}"#).place;
@@ -477,16 +499,33 @@ mod tests {
 
     #[test]
     fn knows_the_first_start_after_an_update() {
-        let first = |text| read(text, "0.2.11").1;
+        let read = |text: Option<&str>| read(Ok(text.map(Into::into)), "0.2.11");
         // Saved by a version that didn't say which it is yet, and by one that did.
-        assert!(first(Some(r#"{"closeToTray":true}"#)));
-        assert!(first(Some(r#"{"version":"0.2.10"}"#)));
+        assert!(read(Some(r#"{"closeToTray":true}"#)).1);
+        assert!(read(Some(r#"{"version":"0.2.10"}"#)).1);
         // This one again, someone new, and a file cut off halfway.
-        assert!(!first(Some(r#"{"version":"0.2.11"}"#)));
-        assert!(!first(None));
-        assert!(!first(Some(r#"{"version":"0.2"#)));
+        assert!(!read(Some(r#"{"version":"0.2.11"}"#)).1);
+        assert!(!read(None).1);
+        assert!(!read(Some(r#"{"version":"0.2"#)).1);
         // Whoever saved it before, this version does from now on.
-        assert_eq!(read(Some(r#"{"version":"0.2.10"}"#), "0.2.11").0.version, "0.2.11");
-        assert_eq!(read(None, "0.2.11").0.version, "0.2.11");
+        assert_eq!(read(Some(r#"{"version":"0.2.10"}"#)).0.version, "0.2.11");
+        assert_eq!(read(None).0.version, "0.2.11");
+    }
+
+    #[test]
+    fn leaves_a_file_it_couldnt_read_alone() {
+        let (mut desktop, updated) = read(Err("in use".into()), "0.2.11");
+        assert!(!updated && desktop.close_to_tray);
+        // The window's place is noted all the same, but isn't worth the settings in the file.
+        desktop.place = Some(at(100, 100));
+        assert_eq!(desktop.to_save(), None);
+        // Until the person changes one.
+        desktop.unread = false;
+        let saved = desktop.to_save().unwrap();
+        assert_eq!(read(Ok(Some(saved)), "0.2.11").0, desktop);
+        // One that isn't there, or can't be made sense of, is written as ever.
+        for text in [None, Some("{".to_string())] {
+            assert!(read(Ok(text), "0.2.11").0.to_save().is_some());
+        }
     }
 }

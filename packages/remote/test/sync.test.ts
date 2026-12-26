@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   decide,
   deriveSyncKeys,
@@ -504,6 +504,217 @@ describe("a device's sync", () => {
     syncer.stop();
   });
 
+  const fine = async () => {};
+  const held = async () => {
+    throw new SyncError("unread", "Another program has the file.");
+  };
+  const full = async () => {
+    throw new Error("disk full");
+  };
+  /** One that keeps its state in a file, which can turn out to be `held`, or the disk `full`. */
+  function onDisk(slot: MemorySlot, data: string, text: string | null) {
+    const d = device("streak", data);
+    const file = { text, reading: fine, saving: fine };
+    const syncer = new Syncer({
+      relay: "unused",
+      sides: [d.side],
+      load: async () => {
+        await file.reading();
+        return file.text;
+      },
+      save: async (text) => {
+        await file.saving();
+        file.text = text;
+      },
+      changed: () => {},
+      open: () => slot,
+    });
+    return { d, file, syncer };
+  }
+
+  /** What a device keeps that has synced A1. */
+  async function synced() {
+    const { syncer, slot, store } = setup(undefined, "A1");
+    const code = await syncer.create();
+    syncer.stop();
+    return { code, slot, text: store.text };
+  }
+
+  describe("that can't read or save its code", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("says so, and starts once it can be read", async () => {
+      const { code, slot, text } = await synced();
+      const { d, file, syncer } = onDisk(slot, "A1", text);
+      file.reading = held;
+      await syncer.start();
+      expect(syncer.status).toMatchObject({
+        kind: "unread",
+        message: "Another program has the file.",
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(syncer.code).toBeNull();
+
+      file.reading = fine;
+      d.data = "A2";
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() => expect(syncer.status.state).toBe("synced"));
+      expect(syncer.code).toBe(code);
+      expect(slot.copy!.doc.sections.streak!.data).toBe("A2");
+      syncer.stop();
+    });
+
+    it("is off when there turns out to be none", async () => {
+      const { file, syncer } = onDisk(new MemorySlot(), "A1", null);
+      file.reading = held;
+      await syncer.start();
+      expect(syncer.status.state).toBe("failed");
+      file.reading = fine;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(syncer.status.state).toBe("off");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("doesn't try again once stopped, also when that's while it's read", async () => {
+      const { slot, text } = await synced();
+      const { file, syncer } = onDisk(slot, "A1", text);
+      file.reading = held;
+      await syncer.start();
+      syncer.stop();
+      const starting = syncer.start();
+      syncer.stop();
+      await starting;
+      expect(vi.getTimerCount()).toBe(0);
+
+      file.reading = fine;
+      const again = syncer.start();
+      syncer.stop();
+      await again;
+      expect(syncer.code).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("goes on with it when a new one is asked for before it's read", async () => {
+      const { code, slot, text } = await synced();
+      const { file, syncer } = onDisk(slot, "A1", text);
+      const starting = syncer.start();
+      expect(await syncer.create()).toBe(code);
+      await starting;
+      expect(syncer.code).toBe(code);
+      expect(parseSyncSaved(file.text)?.code).toBe(code);
+      syncer.stop();
+    });
+
+    it("goes on with it when a new one is asked for and it can be read after all", async () => {
+      const { code, slot, text } = await synced();
+      const { file, syncer } = onDisk(slot, "A1", text);
+      file.reading = held;
+      await syncer.start();
+      // Held for longer: it isn't saved over, however often a new one is asked for.
+      for (let i = 0; i < 2; i++) {
+        await expect(syncer.create()).rejects.toThrow("There may be a code here already");
+      }
+      expect(syncer.status).toMatchObject({ kind: "unread" });
+      expect(file.text).toBe(text);
+
+      file.reading = fine;
+      expect(await syncer.create()).toBe(code);
+      expect(syncer.status.state).toBe("synced");
+      expect(parseSyncSaved(file.text)?.code).toBe(code);
+      syncer.stop();
+    });
+
+    it("makes way for one that's entered, while it can't be read, if that can be saved", async () => {
+      const other = await synced();
+      const { slot, text } = await synced();
+      const { file, syncer } = onDisk(other.slot, "A1", text);
+      file.reading = held;
+      file.saving = full;
+      await syncer.start();
+      await expect(syncer.join(other.code)).rejects.toThrow("disk full");
+      await vi.waitFor(() => expect(syncer.status).toMatchObject({ kind: "unread" }));
+      expect(syncer.code).toBeNull();
+      expect(file.text).toBe(text);
+
+      file.saving = fine;
+      expect(await syncer.join(other.code)).toBeNull();
+      expect(syncer.status.state).toBe("synced");
+      expect(parseSyncSaved(file.text)?.code).toBe(other.code);
+      expect(slot.copy!.doc.sections.streak!.data).toBe("A1");
+      syncer.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("says it's on as soon as it's read, while it can't be saved again yet", async () => {
+      const { code, slot, text } = await synced();
+      const { file, syncer } = onDisk(slot, "A1", text);
+      const { looks } = slot;
+      let save: (() => void) | undefined;
+      file.saving = () => new Promise<void>((done) => (save = done));
+      const starting = syncer.start();
+      await vi.waitFor(() => expect(save).toBeDefined());
+      expect(syncer.status.state).toBe("syncing");
+      expect(syncer.code).toBe(code);
+      expect(slot.looks).toBe(looks);
+      file.saving = fine;
+      save!();
+      await starting;
+      expect(syncer.status.state).toBe("synced");
+      syncer.stop();
+    });
+
+    it("syncs all the same when it can't be saved again at the start, and saves it later", async () => {
+      const { code, slot, text } = await synced();
+      const { d, file, syncer } = onDisk(slot, "A1", text);
+      file.saving = full;
+      await syncer.start();
+      expect(syncer.status.state).toBe("synced");
+      expect(syncer.code).toBe(code);
+      // Regularly too, not only when something changes here.
+      const other = onDisk(slot, "A1", text);
+      await other.syncer.start();
+      other.syncer.stop();
+      other.d.data = "A2";
+      await other.syncer.sync();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(d.data).toBe("A2"));
+
+      file.saving = fine;
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(parseSyncSaved(file.text)?.rev).toBe(2));
+      syncer.stop();
+    });
+
+    it.each(["create", "join"] as const)(
+      "stays off, with nothing sent or taken, when a fresh one can't be saved (%s)",
+      async (how) => {
+        const other = await synced();
+        const slot = how === "create" ? new MemorySlot() : other.slot;
+        const mine = how === "create" ? "A2" : "";
+        const { d, file, syncer } = onDisk(slot, mine, null);
+        const { puts } = slot;
+        file.saving = async () => {
+          // As after a match that's entered right then.
+          await syncer.sync();
+          await full();
+        };
+        const taken = how === "create" ? syncer.create() : syncer.join(other.code);
+        await expect(taken).rejects.toThrow("disk full");
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(syncer.code).toBeNull();
+        expect(syncer.status.state).toBe("off");
+        expect([slot.puts, d.data]).toEqual([puts, mine]);
+        expect(vi.getTimerCount()).toBe(0);
+
+        file.saving = fine;
+        const code = await syncer.create();
+        expect(parseSyncSaved(file.text)?.code).toBe(code);
+        syncer.stop();
+      },
+    );
+  });
+
   it("stays off when left while it's still starting", async () => {
     const { syncer, store } = setup(undefined, "A1");
     store.text = JSON.stringify({ code: newSyncCode(), rev: 1, base: {} });
@@ -673,6 +884,23 @@ describe("a device's sync", () => {
     await vi.waitFor(() => expect(one.syncer.code).toBe(next));
     one.syncer.stop();
     two.syncer.stop();
+  });
+
+  it("leaves the copy it was on alone while it moves on to another code", async () => {
+    const { d, slot, store, syncer } = setup(undefined, "A1", { text: null });
+    await syncer.create();
+    const before = [slot.looks, slot.puts];
+    const next = newSyncCode();
+    store.text = JSON.stringify({ code: next, rev: 0, base: {} });
+    const moving = syncer.reload();
+    for (let i = 0; i < 20 && syncer.code !== next; i++) await Promise.resolve();
+    expect(syncer.code).toBe(next);
+    // As after a match that's entered right then, before the new one's copy can be opened.
+    d.data = "A2";
+    await syncer.sync();
+    expect([slot.looks, slot.puts]).toEqual(before);
+    await moving;
+    syncer.stop();
   });
 
   it("reads saved state carefully", () => {
