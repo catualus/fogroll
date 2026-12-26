@@ -117,7 +117,12 @@
 </script>
 
 <svelte:head>
-  <title>Fogroll: Dead by Daylight loadout randomizer</title>
+  <!-- With the short name too, which many people search for. -->
+  <title>Fogroll: Dead by Daylight (DBD) loadout randomizer</title>
+  <meta
+    name="description"
+    content="One tap rolls a survivor or killer for Dead by Daylight with four perks, gear and an offering, from the characters you own. Free, unofficial and fan-made."
+  />
   <meta property="og:title" content="Fogroll: Dead by Daylight loadout randomizer" />
   <meta
     property="og:description"

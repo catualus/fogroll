@@ -212,7 +212,11 @@
 <svelte:window onhashchange={showLinkedPerk} />
 
 <svelte:head>
-  <title>Perks · Fogroll</title>
+  <title>All Dead by Daylight perks and what they do · Fogroll</title>
+  <meta
+    name="description"
+    content="Search every survivor and killer perk in Dead by Daylight by name, owner or effect, and ban the ones you never want rolled."
+  />
   <meta property="og:title" content="Every Dead by Daylight perk, on Fogroll" />
   <meta
     property="og:description"

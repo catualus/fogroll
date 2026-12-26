@@ -801,7 +801,11 @@
 </script>
 
 <svelte:head>
-  <title>Roll a loadout · Fogroll</title>
+  <title>Roll a random Dead by Daylight build · Fogroll</title>
+  <meta
+    name="description"
+    content="A random survivor or killer for Dead by Daylight, with four perks, an item or power, add-ons and an offering. Lock what you like, roll the rest, share the link."
+  />
   <meta property="og:title" content="A Dead by Daylight loadout, rolled on Fogroll" />
   <meta
     property="og:description"

@@ -57,7 +57,7 @@
   <title>Fogroll Helper: streak overlay for Dead by Daylight</title>
   <meta
     name="description"
-    content="A small Windows app that keeps your Fogroll streak and shows it over Dead by Daylight. It reads the end scoreboard for you, with hotkeys, OBS sources and phone control."
+    content="A free Windows app that counts your Dead by Daylight win streak and shows it over the game, with scoreboard reading, hotkeys, OBS sources and phone control."
   />
   <meta property="og:title" content="Fogroll Helper: streak overlay for Dead by Daylight" />
   <meta
