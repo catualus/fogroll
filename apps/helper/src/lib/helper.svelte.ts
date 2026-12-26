@@ -95,6 +95,8 @@ export class Helper {
   /** The game data, with the names in the player's language. */
   readonly data: GameData | null = $derived(this.#data && named(this.#data, this.language.words));
   dataError = $state<string | null>(null);
+  /** The helper's own version; null until the start has asked. */
+  version = $state<string | null>(null);
   game = $state.raw<GameStatus>({
     running: false,
     store: null,
@@ -187,7 +189,8 @@ export class Helper {
       withRetries(() => loadText("streak.json")),
       withRetries(() => loadText("settings.json")),
       gameStatus(),
-      helperVersion(),
+      // Shown even when the start stops here, for whoever is asked for help.
+      helperVersion().then((version) => (this.version = version)),
       // Not just the status: this also undoes a pause a reloaded window left behind.
       this.resumeHotkeys(),
     ]);

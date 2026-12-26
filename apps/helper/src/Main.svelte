@@ -245,15 +245,17 @@
         {/if}
 
         <footer class="mt-12 border-t border-rule/70 pt-4 text-xs leading-relaxed text-quiet">
-          {#if helper.data}
-            <p>
+          <!-- A line's height until the start has asked, so nothing under it moves. -->
+          <p class="min-h-[1lh]">
+            {#if helper.version}Fogroll Helper {helper.version}.{/if}
+            {#if helper.data}
               Game data for Dead by Daylight {helper.data.meta.gameVersion}{helper.data.source ===
               "cache"
                 ? ", from the saved copy (the site couldn't be reached)"
                 : ""}.
-            </p>
-            <LanguageField {helper} />
-          {/if}
+            {/if}
+          </p>
+          {#if helper.data}<LanguageField {helper} />{/if}
           <p class="mt-2">
             Fogroll is an unofficial, fan-made project, not affiliated with or endorsed by Behaviour
             Interactive. Dead by Daylight and all related names and art are trademarks or copyrights

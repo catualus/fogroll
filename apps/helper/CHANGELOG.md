@@ -19,6 +19,7 @@ released yet goes under "Next", which becomes the version's number when it is
   is.
 - The helper starts even when its streak or settings file is damaged beyond reading, and goes back to
   the copy from before.
+- The helper's version is at the foot of every page.
 
 ## 0.2.10
 

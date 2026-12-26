@@ -562,6 +562,23 @@ describe("that this PC stopped syncing", () => {
   });
 });
 
+describe("a start that can't read the streak", () => {
+  it("stops, saves nothing over it, and still says which version this is", async () => {
+    const saved = serializeState(setRules(initialState(), COMMUNITY, 0));
+    rust.files["streak.json"] = saved;
+    rust.locked = "streak.json";
+    const helper = new Helper();
+    const stopped = expect(helper.start()).rejects.toThrow("in use");
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopped;
+    helper.setRole("killer");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(helper.loaded).toBe(false);
+    expect(rust.files).toEqual({ "streak.json": saved });
+    expect(helper.version).toBe("0.3.1");
+  });
+});
+
 describe("what an update brought", () => {
   /** A helper of `version` starts, over what the one before it saved. */
   async function start(version: string) {
