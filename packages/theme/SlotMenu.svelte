@@ -13,7 +13,7 @@
   /**
    * The menu a rolled slot opens on right-click, and in the desktop helper on a click or Enter
    * too: re-roll it, keep it, avoid it for now, or ban it. One at a time. The site's roller also
-   * keeps its other actions in one on phones.
+   * has one for sharing the build, and on phones one for all its other actions.
    */
   import { tick } from "svelte";
   import { focusOn, focusOpener } from "./focus.ts";
@@ -21,6 +21,8 @@
   let items = $state.raw<SlotMenuItem[]>([]);
   let title = $state("");
   let titleLang = $state<string>();
+  /** What a screen reader calls the menu: its heading, or else what the button for it says. */
+  let label = $state("");
   let at = $state({ x: 0, y: 0 });
   let open = $state(false);
   let menu: HTMLDivElement | undefined = $state();
@@ -42,6 +44,7 @@
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     title = heading;
     titleLang = lang;
+    label = heading || (returnTo?.getAttribute("aria-label") ?? returnTo?.textContent.trim() ?? "");
     items = list;
     at = { x, y };
     open = true;
@@ -100,7 +103,7 @@
     bind:this={menu}
     role="menu"
     tabindex="-1"
-    aria-label={title || "More"}
+    aria-label={label}
     class="fixed z-50 max-h-[calc(100dvh-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
     style:left="{at.x}px"
     style:top="{at.y}px"

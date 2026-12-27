@@ -119,7 +119,7 @@ The shrine API doesn't allow browsers to ask it directly, so the deploy fetches 
 Secrets and bakes it into the site, and runs again each Tuesday after the shrine changes at
 15:00 UTC.
 
-## Share links
+## Share links and pictures
 
 The roller's address always holds the current loadout as readable ids, for example
 `?c=268435473&p=Play_With_Your_Food.Monstrous_Shrine.K31P02.K36P02&a=Addon_Kanobo_ChippedSaihai.Addon_Kanobo_WoodenOniMask&o=SmokingSplinter`.
@@ -127,6 +127,13 @@ Survivor links add `i`, the item, or `i=none`. A challenge adds `x`, such as `x=
 `x=fewer.2`, and an empty perk slot stays empty (`p=A.B..`). Opening a link rolls with every slot
 locked to it, so anything the game has since removed is rolled fresh and the page says so. Links
 name ids, not a seed, so they keep working when the game data changes.
+
+The roller's **Share** button can also make a picture of the build. `apps/web/src/lib/picture.ts`
+draws it in the visitor's browser from the icons the page already has: nothing is sent anywhere, and
+no game art gets into the repo. It has the theme's colours and fog written into it, as a canvas
+can't use a stylesheet, and a test compares them with `theme.css`. Chats show pictures smaller than
+they are, so look at a change to it at half its size too, and with the longest names in every
+language (`lines.ts` breaks them into lines).
 
 ## Building the helper
 

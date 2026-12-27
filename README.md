@@ -29,7 +29,8 @@ Fogroll has three parts, all free:
   which has every perk's effect and is searchable by name, owner or effect.
 - **Challenges**: a themed build (all four perks from one category), Adept, general perks only,
   or fewer perks.
-- **Share the build.** Every loadout has its own link, and recent rolls are kept in History.
+- **Share the build** as a link, or as a picture to paste into a chat or send from a phone. Recent
+  rolls are kept in History.
 - **Shrine of Secrets**: this week's shrine perks and the time left.
 - **Names as your game has them.** Characters, perks, their effects, items and offerings in English,
   German, Spanish, French, Polish, Brazilian Portuguese, Russian, Japanese, Korean or Traditional

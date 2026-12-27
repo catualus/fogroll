@@ -35,14 +35,20 @@ function width(letter: string): number {
 const across = (word: string) => [...word].reduce((sum, letter) => sum + width(letter), 0);
 
 /**
- * How wide a name's longest word is, in ems. `whole` keeps Chinese and Japanese together up to the
- * next space or dot too, for a headline; `end` is what always stands right after the last word.
+ * A name's words, each with the space behind it: a line can end after any of them. Chinese and
+ * Japanese come in single letters, or with `whole` together up to the next space or dot too.
  */
-export function widestWord(name: string, { whole = false, end = 0 } = {}): number {
-  const words = (name.match(WORDS) ?? []).flatMap((word) =>
+export const wordsOf = (name: string, whole = false): string[] =>
+  (name.match(WORDS) ?? []).flatMap((word) =>
     !whole && CHINESE_OR_JAPANESE.test(word) ? (word.match(PIECES) ?? []) : [word],
   );
-  const widths = words.map((word) => across(word.trim()));
+
+/**
+ * How wide a name's longest word is, in ems. `whole` is for a headline, as for `wordsOf`; `end` is
+ * what always stands right after the last word.
+ */
+export function widestWord(name: string, { whole = false, end = 0 } = {}): number {
+  const widths = wordsOf(name, whole).map((word) => across(word.trim()));
   if (widths.length > 0) widths[widths.length - 1]! += end;
   return Math.round(Math.max(1, ...widths) * 100) / 100;
 }

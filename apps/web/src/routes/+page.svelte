@@ -91,7 +91,7 @@
     },
     {
       title: "Share the build",
-      text: "Every loadout has its own link. Send it to your duo, or drop it in chat for the stream.",
+      text: "Send your duo the link, drop it in chat for the stream, or post a picture of the build on Discord.",
     },
     {
       title: "Play a streak",

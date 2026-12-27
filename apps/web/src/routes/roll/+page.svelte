@@ -40,6 +40,7 @@
   import { Retry } from "#lib/retry.svelte.ts";
   import { chapterName } from "#lib/roster.ts";
   import { session } from "#lib/session.ts";
+  import { pictureName, pictureWays, Sharing, type PictureWay } from "#lib/sharing.svelte.ts";
   import { sound } from "#lib/sound.svelte.ts";
 
   const ALL_SLOTS: readonly Slot[] = [
@@ -61,7 +62,7 @@
   let undoButton: HTMLButtonElement | undefined = $state();
   /** The slots the person locked. Replaced, never mutated. */
   let pinned = $state.raw<ReadonlySet<Slot>>(new Set());
-  let copied = $state(false);
+  const sharing = new Sharing();
   /** Perk slots whose effect text is open. Replaced, never mutated. */
   let openEffects = $state.raw<ReadonlySet<number>>(new Set());
   let settingsPanel: SettingsPanel | undefined = $state();
@@ -339,7 +340,7 @@
     ) {
       pinned = new Set([...pinned].filter((s) => typeof s !== "number"));
     }
-    copied = false;
+    sharing.clear();
     lastBan = null;
     const dropped = fromLink
       ? result.ignoredLocks
@@ -680,8 +681,9 @@
         action: toggleAllEffects,
       });
     }
-    if (loadout) items.push({ label: "Copy link", action: () => void copyLink() });
     items.push(
+      // Without their hints, as the others have none.
+      ...shareItems().map(({ label, action }) => ({ label, action })),
       { label: "History", action: openHistory },
       { label: "Settings", action: () => openSettings() },
     );
@@ -689,25 +691,49 @@
     void slotMenu?.show("", items, left, top - 8);
   }
 
-  const COPY_FAILED = "Couldn’t copy the link. Copy it from your browser’s address bar instead.";
+  function openShare(event: MouseEvent & { currentTarget: HTMLElement }) {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    void slotMenu?.show("", shareItems(), left, bottom + 8);
+  }
 
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  const PICTURE_ITEMS: Record<PictureWay, { label: string; hint: string }> = {
+    share: { label: "Share picture", hint: "Send it with another app" },
+    copy: { label: "Copy picture", hint: "To paste into a chat" },
+    save: { label: "Save picture", hint: "As a PNG file" },
+  };
 
-  async function copyLink() {
-    if (!loadout) return;
+  /** What this browser can do with the build's link and its picture. */
+  function shareItems(): SlotMenuItem[] {
+    if (!loadout) return [];
     const link = `${location.origin}${location.pathname}?${encodeLoadout(loadout)}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      // Off, then on once the DOM has caught up, so a second copy is read out again.
-      copied = false;
-      await tick();
-      copied = true;
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => (copied = false), 2500);
-      if (notice === COPY_FAILED) notice = null;
-    } catch {
-      notice = COPY_FAILED;
-    }
+    return [
+      {
+        label: "Copy link",
+        hint: "Whoever opens it sees this build",
+        action: () => void sharing.link(link),
+      },
+      ...pictureWays().map((way) => ({ ...PICTURE_ITEMS[way], action: () => sharePicture(way) })),
+    ];
+  }
+
+  function sharePicture(way: PictureWay) {
+    if (!site || !index || !loadout || !character) return;
+    const { snapshot } = index;
+    const build = {
+      role: loadout.role,
+      character: character.name,
+      portrait: iconUrl(icons?.characters[character.id]),
+      challenge,
+      perks: loadout.perkIds.map((id) => {
+        const perk = id ? snapshot.perks[id] : undefined;
+        return perk ? { name: perk.name, icon: iconUrl(icons?.perks[perk.id]) } : null;
+      }),
+      extras,
+      lang: language.shown,
+    };
+    // The file has their English name, as not every program can cope with all letters.
+    const { name } = site.english.characters[character.id] ?? character;
+    void sharing.picture(way, build, pictureName(name));
   }
 
   function chooseRole(role: RoleChoice) {
@@ -801,7 +827,7 @@
   <title>Roll a random Dead by Daylight build · Fogroll</title>
   <meta
     name="description"
-    content="A random survivor or killer for Dead by Daylight, with four perks, an item or power, add-ons and an offering. Lock what you like, roll the rest, share the link."
+    content="A random survivor or killer for Dead by Daylight, with four perks, an item or power, add-ons and an offering. Lock what you like, roll the rest, share it."
   />
   <meta property="og:title" content="A Dead by Daylight loadout, rolled on Fogroll" />
   <meta
@@ -886,14 +912,26 @@
       >
         Choose character
       </button>
-      <button
-        type="button"
-        class={[...quietButton, "min-w-[6.5rem] max-sm:hidden"]}
-        disabled={!loadout}
-        onclick={copyLink}
-      >
-        {copied ? "Link copied" : "Copy link"}
-      </button>
+      <div class="relative max-sm:hidden">
+        <button
+          type="button"
+          class={quietButton}
+          aria-haspopup="menu"
+          disabled={!loadout}
+          onclick={openShare}
+        >
+          Share
+        </button>
+        {#if sharing.said}
+          <!-- What was chosen has closed the menu, so it says so in its place. -->
+          <p
+            class="fog-clear absolute top-full left-1/2 z-20 mt-3 w-max -translate-x-1/2 rounded-md bg-ink px-3 py-1 text-paper"
+            aria-hidden="true"
+          >
+            {sharing.said}
+          </p>
+        {/if}
+      </div>
       <button
         type="button"
         class={[...quietButton, "max-sm:hidden"]}
@@ -962,14 +1000,14 @@
   </div>
 
   <p class="sr-only" aria-live="polite">{announcement}</p>
-  <p class="sr-only" aria-live="polite">{copied ? "Link copied." : ""}</p>
-  {#if copied}
-    <!-- The phone's menu has closed by now, so it says so over the Roll bar. -->
+  <p class="sr-only" aria-live="polite">{sharing.said}</p>
+  {#if sharing.said}
+    <!-- On a phone, over the Roll bar. -->
     <p
       class="fog-clear fixed inset-x-0 bottom-22 z-20 mx-auto w-fit rounded-md bg-ink px-3.5 py-1.5 font-display text-lg text-paper sm:hidden"
       aria-hidden="true"
     >
-      Link copied
+      {sharing.said}
     </p>
   {/if}
 
@@ -997,9 +1035,15 @@
         </button>
       </div>
     {/if}
-    {#if notice}
-      <p class="rounded-md border-l-4 border-rule bg-raised px-4 py-2.5 text-quiet">{notice}</p>
-    {/if}
+    {#each [notice, sharing.problem].filter((words) => words !== null) as words (words)}
+      <!-- A problem with sharing may come while the page is scrolled down, on a phone. -->
+      <p
+        class="scroll-mt-4 rounded-md border-l-4 border-rule bg-raised px-4 py-2.5 text-quiet"
+        {@attach words === sharing.problem && ((p) => p.scrollIntoView({ block: "nearest" }))}
+      >
+        {words}
+      </p>
+    {/each}
     {#if lastBan}
       {@const { slot, id, how } = lastBan}
       {@const perk = typeof slot === "number" ? index?.snapshot.perks[id] : undefined}
