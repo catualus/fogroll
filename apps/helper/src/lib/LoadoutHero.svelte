@@ -169,7 +169,7 @@
             ]}
           ></div>
           {#if portrait}
-            <!-- The bust fills the stage's height; its square edges are cut by the column. -->
+            <!-- The bust is as high as the stage; a narrower column cuts off its sides. -->
             <div
               class="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,black_75%,transparent)]"
             >

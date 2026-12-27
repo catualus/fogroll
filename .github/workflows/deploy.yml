@@ -129,13 +129,14 @@ jobs:
           [ "$code" != 3 ]
 
       # Saved straight away, so a failure further on doesn't throw the downloads away. Keyed by
-      # the list of images and their versions: a new entry only when that list changed.
+      # the list of images and their versions, and by the code that converts them: a new entry
+      # only when one of those changed.
       - name: Look for this set of icon images
         id: iconcache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/icons
-          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+          key: icons-${{ hashFiles('.cache/icons/originals.json', 'packages/sync/src/icons-cli.ts', 'packages/sync/src/portraits.ts') }}
           lookup-only: true
 
       - name: Save the icon images
@@ -143,7 +144,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/icons
-          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+          key: ${{ steps.iconcache.outputs.cache-primary-key }}
 
       # Only for the jobs below; the same files are public on the site once it's live.
       - name: Hand the data and icons on

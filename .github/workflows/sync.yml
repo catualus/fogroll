@@ -135,14 +135,15 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # A new entry only when icons were fetched and the set of images changed.
+      # A new entry only when icons were fetched and the set of images changed. The same key as in
+      # deploy.yml, which saves one when the code that converts them changed.
       - name: Look for this set of icon images
         id: iconcache
         if: hashFiles('.cache/icons/originals.json') != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/icons
-          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+          key: icons-${{ hashFiles('.cache/icons/originals.json', 'packages/sync/src/icons-cli.ts', 'packages/sync/src/portraits.ts') }}
           lookup-only: true
 
       - name: Save the icon images
@@ -150,7 +151,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/icons
-          key: icons-${{ hashFiles('.cache/icons/originals.json') }}
+          key: ${{ steps.iconcache.outputs.cache-primary-key }}
 
       # Save only when there was nothing to restore or the data was rebuilt. Restoring the
       # entry daily keeps GitHub from evicting it (it drops entries unused for 7 days).

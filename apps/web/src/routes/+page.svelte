@@ -198,12 +198,10 @@
               <span class="absolute inset-x-0 bottom-0 flex items-end justify-center">
                 {#each fan as entry, i (entry.character.id)}
                   {const centre = $derived(i === 2)}
-                  <!-- Faded at the sides: the game cuts its portraits off 13% inside the picture,
-                       some in the middle of an arm or a blade. -->
                   <Portrait
                     src={iconUrl(data?.icons.characters[entry.character.id])}
                     class={[
-                      "-mx-6 shrink-0 mask-x-from-78% mask-x-to-87% transition-transform duration-300 ease-out sm:-mx-8",
+                      "-mx-6 shrink-0 transition-transform duration-300 ease-out sm:-mx-8",
                       centre
                         ? "z-10 size-44 sm:size-56"
                         : i === 1 || i === 3

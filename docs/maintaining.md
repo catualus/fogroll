@@ -77,6 +77,13 @@ and add it to `LIST_PAGES` in `packages/sync/src/icons-cli.ts`. A few icons with
 left out, with a warning. With many of a kind missing (more than ten, and more than a tenth), the
 deploy fails and the site stays as it was.
 
+The game cuts every portrait off at the same frame, some through an arm or a head of hair. The job
+fades those cuts out ([`portraits.ts`](../packages/sync/src/portraits.ts)), so they're soft wherever
+a portrait is shown: on the site, in the helper and its overlay, and in shared pictures. A portrait
+that isn't in this frame is left as it is; if new ones show straight edges, the frame has changed,
+and its measures are at the top of that file. Change `SOFTENING` there with anything that changes how
+portraits look, or the copies converted before stay in use.
+
 Licensed characters (Michael Myers, Ghost Face, Leon, ...) get their portraits too, with a credit
 to their owners in the footer. They belong to other companies, so Behaviour's fan-content
 guidelines don't cover them. If a rights holder ever asks, set `SHOW_LICENSED_PORTRAITS` to

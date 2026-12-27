@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Snapshot, type IconIndex } from "@fogroll/schema";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { z } from "zod";
 import { fetchBytes, fetchText, type FetchOptions } from "./fetch.ts";
 import {
@@ -48,6 +48,7 @@ import {
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 import { createPageReader } from "./pages.ts";
 import { createLimiter, mapConcurrent } from "./pool.ts";
+import { softenCuts, SOFTENING } from "./portraits.ts";
 
 const WIKI = "https://deadbydaylight.wiki.gg";
 /** The articles that list each kind's icons. */
@@ -136,24 +137,41 @@ function originalPath(name: string): string {
 /** The settings below, as a name part: change it whenever they change, to redo every icon. */
 const WEBP_SETTINGS = "v1-q82-a90-e6";
 
+/** The icon as WebP at its kind's size. A portrait's straight cuts are softened. */
+export async function convert(original: Uint8Array, kind: IconKind): Promise<Buffer> {
+  const image = kind === "characters" ? await softened(original) : sharp(original);
+  return image
+    .resize(SIZE[kind], SIZE[kind], { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 82, alphaQuality: 90, effort: 6 })
+    .toBuffer();
+}
+
+async function softened(portrait: Uint8Array): Promise<Sharp> {
+  const { data, info } = await sharp(portrait)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width, height, channels } = info;
+  softenCuts({ data, width, height });
+  return sharp(data, { raw: { width, height, channels } });
+}
+
 /**
- * The icon as WebP at `size`, from the cache when this exact image was converted at this size
- * and these settings before. Converting is the slow part of a run with every image cached.
+ * The icon converted, from the cache when this exact image was converted this way before.
+ * Converting is the slow part of a run with every image cached.
  */
 async function toWebp(
   original: Uint8Array,
-  size: number,
+  kind: IconKind,
 ): Promise<{ webp: Buffer; cacheName: string }> {
   const source = createHash("sha256").update(original).digest("hex").slice(0, 24);
-  const cacheName = `${source}-${size}-${WEBP_SETTINGS}.webp`;
+  const recipe = kind === "characters" ? `${WEBP_SETTINGS}-${SOFTENING}` : WEBP_SETTINGS;
+  const cacheName = `${source}-${SIZE[kind]}-${recipe}.webp`;
   const path = join(CACHE_DIR, "webp", cacheName);
   try {
     return { webp: await readFile(path), cacheName };
   } catch {
-    const webp = await sharp(original)
-      .resize(size, size, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 82, alphaQuality: 90, effort: 6 })
-      .toBuffer();
+    const webp = await convert(original, kind);
     await writeFileAtomic(path, webp);
     return { webp, cacheName };
   }
@@ -313,7 +331,7 @@ async function main(): Promise<number> {
     const { request } = resolution;
     try {
       const bytes = await original(resolution.file);
-      const { webp, cacheName } = await toWebp(bytes, SIZE[request.kind]);
+      const { webp, cacheName } = await toWebp(bytes, request.kind);
       webpCacheUsed.add(cacheName);
       const name = `${createHash("sha256").update(webp).digest("hex").slice(0, 12)}.webp`;
       await writeFile(join(OUT_DIR, name), webp);

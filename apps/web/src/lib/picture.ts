@@ -195,7 +195,7 @@ function fade(ctx: Context, gradient: CanvasGradient, stops: readonly [number, n
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-/** The bust, going over into the dark all around. */
+/** The bust, going over into the dark at its feet. */
 function bust(portrait: HTMLImageElement | null, side: number): HTMLCanvasElement {
   const [canvas, ctx] = surface(side, side);
   if (portrait) {
@@ -211,20 +211,8 @@ function bust(portrait: HTMLImageElement | null, side: number): HTMLCanvasElemen
     ctx.fill(new Path2D("M8 64c0-15 10.7-24 24-24s24 9 24 24z"));
     ctx.restore();
   }
-  // The game's own pictures are cut off straight: about an eighth from either side, and the tallest
-  // killers a twentieth from the top. The wider that cut, the further down the fading reaches.
-  const row = ctx.getImageData(0, Math.round(side * 0.056), side, 1).data;
-  const cut = row.filter((value, i) => i % 4 === 3 && value > 200).length / side;
   fade(ctx, ctx.createLinearGradient(0, 0, 0, side), [
-    [0.05, 0],
-    [0.06 + 1.4 * Math.min(cut, 0.1), 1],
     [0.62, 1],
-    [1, 0],
-  ]);
-  fade(ctx, ctx.createLinearGradient(side * 0.125, 0, side * 0.865, 0), [
-    [0, 0],
-    [0.14, 1],
-    [0.86, 1],
     [1, 0],
   ]);
   return canvas;
