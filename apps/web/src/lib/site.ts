@@ -11,6 +11,12 @@ const PATIENCE = 10_000;
  */
 export class Refused extends Error {}
 
+/** How many of the site's files the open page is waiting for. */
+let awaited = 0;
+
+/** Whether it's waiting for any. */
+export const waiting = () => awaited > 0;
+
 /**
  * The content of one of the site's JSON files. When it gets lost on the way it's asked for once
  * more, at once and quietly: a phone that changes from Wi-Fi to mobile data loses what's under way,
@@ -21,7 +27,10 @@ export async function siteFile<T>(url: string): Promise<T> {
     const response = await fetch(url);
     return { status: response.status, content: response.ok && ((await response.json()) as T) };
   };
-  const { status, content } = await ask().catch(ask);
+  awaited++;
+  const { status, content } = await ask()
+    .catch(ask)
+    .finally(() => awaited--);
   if (content) return content;
   const problem = `${url} didn't load (HTTP ${status}).`;
   throw status < 500 ? new Refused(problem) : new Error(problem);

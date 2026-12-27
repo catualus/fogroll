@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { MAIN_PAGES, NOTHING_AHEAD } from "../scripts/pages-ahead.ts";
 
 // What search engines get of each page. The sources are read, as tests run without a build.
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -92,6 +93,24 @@ const sources = readdirSync(new URL("../src", import.meta.url), {
   .map((file) => file.replaceAll("\\", "/"))
   .filter((file) => /\.(svelte|ts)$/.test(file) && !file.endsWith(".test.ts"))
   .map((file) => ({ file, source: read(`src/${file}`) }));
+
+describe("what the other pages need", () => {
+  it("is named for every page that search engines get, so for all but phone control", () => {
+    const addresses = pages.map(({ address }) => new URL(address).pathname);
+    expect([...MAIN_PAGES].sort()).toEqual(addresses.sort());
+  });
+
+  it("has its place in every page's HTML, for the build to fill in", () => {
+    expect(read("src/app.html").split(NOTHING_AHEAD)).toHaveLength(2);
+    expect(read("vite.config.ts")).toMatch(/files\.adapt\([^]*writePagesAhead\([^]*\.compress\(/);
+  });
+
+  it("is loaded once the first page is up, and what's missing later", () => {
+    const layout = read("src/routes/+layout.svelte");
+    expect(layout).toContain("afterNavigate(loadAhead)");
+    expect(layout).toContain("ononline={loadAhead}");
+  });
+});
 
 describe("what doesn't load", () => {
   it("has no page load itself again before the site answers", () => {

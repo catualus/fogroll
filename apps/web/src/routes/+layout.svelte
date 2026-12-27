@@ -1,8 +1,9 @@
 <script lang="ts">
   import "../app.css";
-  import { beforeNavigate } from "$app/navigation";
+  import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { PRELOAD_FONTS } from "@fogroll/theme/fonts.ts";
+  import { loadAhead } from "#lib/ahead.ts";
   import Atmosphere from "#lib/components/Atmosphere.svelte";
   import LanguageSelect from "#lib/components/LanguageSelect.svelte";
   import Logo from "#lib/components/Logo.svelte";
@@ -17,6 +18,8 @@
   let { children }: LayoutProps = $props();
 
   beforeNavigate(overtake);
+  // Also once the first page is up. What didn't come then is tried again with a connection.
+  afterNavigate(loadAhead);
 
   const iconSource = (meta.sources as { name: string; url: string }[]).find(
     (source) => source.name === "deadbydaylight.wiki.gg",
@@ -58,6 +61,7 @@
 
 <!-- A language picked in another tab, or everything cleared there (no key). -->
 <svelte:window
+  ononline={loadAhead}
   onstorage={({ key }) => {
     if (key === LANGUAGE_KEY || key === null) language.follow();
   }}

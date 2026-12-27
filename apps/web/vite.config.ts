@@ -4,10 +4,15 @@ import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { writePagesAhead } from "./scripts/pages-ahead.ts";
 
 const html = readFileSync(new URL("src/app.html", import.meta.url), "utf8");
 const [, script = ""] = /<script>([^]*?)<\/script>/.exec(html) ?? [];
 const scriptHash = `sha256-${createHash("sha256").update(script).digest("base64")}` as const;
+
+// 404.html: a page that draws routes/+error.svelte in the browser, which nginx serves for any
+// address the site doesn't have (error_page in deploy/nginx).
+const files = adapter({ fallback: "404.html" });
 
 // The phone relay (apps/relay): nginx passes /relay to it on the server. Locally, run it with
 // `pnpm --filter @fogroll/relay dev` and these pass /relay to it the same way.
@@ -24,9 +29,16 @@ export default defineConfig({
         runes: ({ filename }) =>
           filename.split(/[/\\]/).includes("node_modules") ? undefined : true,
       },
-      // 404.html: a page that draws routes/+error.svelte in the browser, which nginx serves for
-      // any address the site doesn't have (error_page in deploy/nginx).
-      adapter: adapter({ precompress: true, fallback: "404.html" }),
+      adapter: {
+        ...files,
+        async adapt(builder) {
+          await files.adapt(builder);
+          writePagesAhead("build");
+          // The .gz beside every text file, which nginx sends. The adapter's own `precompress`
+          // would make them before the pages are finished.
+          await builder.compress("build");
+        },
+      },
       // Prerendered, so SvelteKit writes this as a <meta> tag and adds the hash of its own inline
       // startup script, but not of the one in app.html. Everything is served from this site; inline
       // style attributes come from the prerendered markup. frame-ancestors can't go in a meta tag:
