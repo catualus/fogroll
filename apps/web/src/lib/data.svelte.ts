@@ -41,19 +41,26 @@ export class SiteData {
   }
 }
 
-let loaded: Promise<SiteData> | undefined;
+let loading: Promise<SiteData> | undefined;
+let loaded: SiteData | undefined;
 
 /**
  * The site's data, fetched once per visit: moving between the landing page and the roller
  * reuses it. A failed load isn't kept, so trying again fetches again.
  */
 export function siteData(): Promise<SiteData> {
-  loaded ??= loadData().catch((error: unknown) => {
-    loaded = undefined;
-    throw error;
-  });
-  return loaded;
+  loading ??= loadData().then(
+    (data) => (loaded = data),
+    (error: unknown) => {
+      loading = undefined;
+      throw error;
+    },
+  );
+  return loading;
 }
+
+/** The same without a wait, for a page opened once it has come. */
+export const loadedData = () => loaded;
 
 export async function loadData(): Promise<SiteData> {
   const [{ icons, ...snapshot }] = await Promise.all([

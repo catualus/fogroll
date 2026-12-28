@@ -36,19 +36,22 @@ describe("the game data", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("comes with the words of the visitor's language, and is asked for once a visit", async () => {
-    const { siteData, language } = await visit();
-    const site = await siteData();
+    const { siteData, loadedData, language } = await visit();
+    const coming = siteData();
+    expect(loadedData()).toBeUndefined();
+    const site = await coming;
     expect(site.english).toEqual({ gameVersion: "1.0" });
     expect([site.icons.perks, site.icons.items]).toEqual([{ Hex: "hex.webp" }, {}]);
     expect(language.shown).toBe("de");
-    expect(await siteData()).toBe(site);
+    expect([await siteData(), loadedData()]).toEqual([site, site]);
     expect(asked.sort()).toEqual(Object.keys(FILES));
   });
 
   it("comes with them, too, when nothing could be had at first", async () => {
-    const { siteData, language } = await visit();
+    const { siteData, loadedData, language } = await visit();
     connected = false;
     await expect(Promise.all([siteData(), siteData()])).rejects.toThrow("Failed to fetch");
+    expect(loadedData()).toBeUndefined();
     await vi.waitFor(() => expect(language.picked).toBe("en"));
     connected = true;
     expect((await siteData()).english).toEqual({ gameVersion: "1.0" });

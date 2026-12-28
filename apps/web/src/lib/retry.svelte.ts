@@ -1,4 +1,4 @@
-import { siteData, type SiteData } from "./data.svelte.ts";
+import { loadedData, siteData, type SiteData } from "./data.svelte.ts";
 import { Refused, wholePage } from "./site.ts";
 
 /** How long until it's tried again. */
@@ -61,10 +61,10 @@ export class Retry {
     let use: () => void;
     try {
       if (show) {
-        // Data that's there already is shown right away, without waiting for anything else: gone
-        // back to, a page is scrolled to where it was left as soon as it's drawn, and has to be as
-        // tall as it was by then.
-        const site = await siteData();
+        // Data that's there already is shown before `start` returns: gone back to, a page is
+        // scrolled to where it was left as soon as it's drawn, and has to be as tall as it was by
+        // then. In Safari before 16 a single `await` more would come after that.
+        const site = loadedData() ?? (await siteData());
         use = () => show(site);
       } else {
         use = await wholePage();

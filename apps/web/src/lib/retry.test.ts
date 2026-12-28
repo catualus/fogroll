@@ -10,6 +10,8 @@ let site: "answers" | "gone" | "refuses";
 /** How often the game data was asked for, and how often the whole page was loaded again. */
 let asked: number;
 let loads: number;
+/** What an earlier page got already. */
+let loaded: string | undefined;
 
 vi.mock("./data.svelte.ts", () => ({
   siteData: async () => {
@@ -18,12 +20,14 @@ vi.mock("./data.svelte.ts", () => ({
     if (site === "refuses") throw new Refused("HTTP 404");
     return "the game data";
   },
+  loadedData: () => loaded,
 }));
 
 beforeEach(() => {
   vi.useFakeTimers();
   site = "answers";
   asked = loads = 0;
+  loaded = undefined;
   vi.stubGlobal("location", { href: "https://fogroll.test/perks/", reload: () => loads++ });
   vi.stubGlobal("fetch", async () => {
     if (site === "gone") throw new TypeError("Failed to fetch");
@@ -62,10 +66,10 @@ describe("the game data, for a page that shows it", () => {
   });
 
   // Any later, and going back to a page would end up somewhere else than where it was left.
-  it("is shown before anything else happens when it's there already", async () => {
+  it("is shown before anything else happens when it's there already", () => {
+    loaded = "the game data";
     retry.start();
-    await Promise.resolve();
-    expect(shown).toHaveLength(1);
+    expect([asked, shown]).toEqual([0, ["the game data"]]);
   });
 
   it("is asked for again by itself until the site can be reached", async () => {
