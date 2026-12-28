@@ -18,9 +18,9 @@
     "@fogroll/theme": "workspace:*"
   },
   "peerDependencies": {
-    "svelte": "^5.61.1"
+    "svelte": "^5.63.0"
   },
   "devDependencies": {
-    "svelte": "5.61.1"
+    "svelte": "5.63.0"
   }
 }

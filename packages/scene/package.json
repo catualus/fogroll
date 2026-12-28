@@ -10,9 +10,9 @@
     "./FogScene.svelte": "./src/FogScene.svelte"
   },
   "peerDependencies": {
-    "svelte": "^5.61.1"
+    "svelte": "^5.63.0"
   },
   "devDependencies": {
-    "svelte": "5.61.1"
+    "svelte": "5.63.0"
   }
 }
