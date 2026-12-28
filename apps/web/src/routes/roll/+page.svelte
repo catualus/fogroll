@@ -211,6 +211,15 @@
   const spinPictures = new Map<Loadout["role"], HTMLImageElement[]>();
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
+  const portrait = $derived(iconUrl(character && icons?.characters[character.id]));
+  /** The last rolled portrait that has come. */
+  let came = $state<string | null>(null);
+  /**
+   * Whether the icons of what still spins wait. The portrait lands first, and on a slow connection
+   * they'd hold it up if they were asked for together with it.
+   */
+  const iconsWait = $derived(portrait !== null && came !== portrait);
+
   /**
    * A full roll spins (or, with motion off, turns up quietly); a single re-roll only clears
    * its slot out of the fog.
@@ -388,6 +397,13 @@
       return picture;
     });
     spinPictures.set(role, pictures);
+  }
+
+  /** Notes when the rolled portrait has come: its `load` passes here on the way to it. */
+  function noticePortrait({ target }: Event) {
+    if (target instanceof HTMLImageElement && target.getAttribute("src") === portrait) {
+      came = portrait;
+    }
   }
 
   /**
@@ -722,7 +738,7 @@
     const build = {
       role: loadout.role,
       character: character.name,
-      portrait: iconUrl(icons?.characters[character.id]),
+      portrait,
       challenge,
       perks: loadout.perkIds.map((id) => {
         const perk = id ? snapshot.perks[id] : undefined;
@@ -1129,11 +1145,12 @@
   {:else if loadout && character}
     <div
       class="mt-3 sm:mt-5 lg:grid lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:gap-x-7 xl:grid-cols-[22rem_minmax(0,1fr)] xl:gap-x-9"
+      onloadcapture={noticePortrait}
     >
       <CharacterStage
         {character}
         chapter={chapterName(index!.snapshot, character.dlcId)}
-        portrait={iconUrl(icons?.characters[character.id])}
+        {portrait}
         locked={pinned.has("character")}
         phase={reveal.phase("character")}
         face={reveal.face}
@@ -1190,6 +1207,7 @@
                 {perk}
                 {slot}
                 icon={iconUrl(icons?.perks[perk.id])}
+                iconWaits={iconsWait}
                 owner={perk.ownerId ? (index?.snapshot.characters[perk.ownerId] ?? null) : null}
                 locked={pinned.has(slot)}
                 fixed={fixedPerks}
@@ -1247,6 +1265,7 @@
               {const veiled = $derived(reveal.active && !locked)}
               <ExtraSlot
                 {extra}
+                iconWaits={iconsWait}
                 {locked}
                 {veiled}
                 {entrance}

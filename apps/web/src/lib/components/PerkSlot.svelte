@@ -11,6 +11,8 @@
     /** Its place in the loadout, from 0. */
     slot: number;
     icon: string | null;
+    /** While the slot spins, its icon isn't asked for yet. */
+    iconWaits: boolean;
     /** Whose perk it is; null for a general perk. */
     owner: Character | null;
     locked: boolean;
@@ -36,6 +38,7 @@
     perk,
     slot,
     icon,
+    iconWaits,
     owner,
     locked,
     fixed,
@@ -56,7 +59,9 @@
    * and so with their word, unless that's too long for a line or in a script without spaces.
    */
   const cut = $derived(perk.name.search(/[^ ]{1,2}$/u));
-  const art = "relative size-11 sm:size-15 @2xl:size-18";
+  const whirling = $derived(phase === "spinning" && face !== null);
+  /** An icon in the tile. All of them share its middle. */
+  const art = "relative size-11 [grid-area:1/1] sm:size-15 @2xl:size-18";
 </script>
 
 {#snippet arrow(look: string)}
@@ -104,12 +109,20 @@
         <span class={["relative grid size-full place-items-center", phase === "landed" && "slam"]}>
           <span class="tile-frame size-8 rotate-45 sm:size-11 @2xl:size-13" data-rarity="veryrare"
           ></span>
-          {#if phase === "spinning" && face}
+          {#if whirling}
             {#key face}
               <img src={face} alt="" width="128" height="128" class={["reel", art]} />
             {/key}
-          {:else if icon}
-            <img src={icon} alt="" width="128" height="128" class={art} />
+          {/if}
+          {#if icon && !(whirling && iconWaits)}
+            <!-- Behind the whirling ones already, so it has come by the time it lands. -->
+            <img
+              src={icon}
+              alt=""
+              width="128"
+              height="128"
+              class={[art, whirling && "invisible"]}
+            />
           {/if}
           <span class="flash"></span>
         </span>

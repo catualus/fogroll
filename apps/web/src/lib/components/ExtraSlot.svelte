@@ -36,6 +36,8 @@
 
   interface Props {
     extra: Extra;
+    /** While it's veiled, its icon isn't asked for yet. */
+    iconWaits: boolean;
     locked: boolean;
     /** Waiting in the fog while the perks spin. */
     veiled: boolean;
@@ -51,6 +53,7 @@
 
   let {
     extra,
+    iconWaits,
     locked,
     veiled,
     entrance,
@@ -137,7 +140,7 @@
       {:else}
         <span class="tile-frame size-9 rounded-[3px] sm:size-11" data-rarity={extra.rarity}></span>
       {/if}
-      {#if extra.icon}
+      {#if extra.icon && !(veiled && iconWaits)}
         <img src={extra.icon} alt="" width="128" height="128" class="relative size-full" />
       {/if}
     </span>
