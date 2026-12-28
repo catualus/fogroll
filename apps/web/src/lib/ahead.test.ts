@@ -187,7 +187,7 @@ describe("the other pages' files", () => {
     expect(patience.mock.calls).toEqual(ROLLER.map(() => [10_000]));
   });
 
-  it("come to phones from before 2022 as well, which can't set such a limit", async () => {
+  it("come to iPhones on iOS 15 as well, which can't set such a limit", async () => {
     vi.stubGlobal("AbortSignal", {});
     void loadAhead();
     await pass(2000);

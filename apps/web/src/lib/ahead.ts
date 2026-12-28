@@ -73,7 +73,7 @@ const quiet = () =>
 
 /** Loads a file to its end, without which it isn't kept, and after whatever else is wanted. */
 async function load(file: string) {
-  // Phones from before 2022 can't set such a limit: there it takes as long as it takes.
+  // Safari before 16 can't set such a limit: there it takes as long as it takes.
   const response = await fetch(file, { priority: "low", signal: AbortSignal.timeout?.(PATIENCE) });
   await response.arrayBuffer();
   if (!response.ok) throw new Error(`${file} didn't load (HTTP ${response.status}).`);

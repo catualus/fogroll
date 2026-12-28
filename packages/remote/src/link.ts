@@ -173,7 +173,7 @@ export class RelayLink {
           // text/plain keeps it a simple request: no CORS preflight from the helper's window.
           headers: { "Content-Type": "text/plain" },
           body,
-          // Missing on phones from before 2022.
+          // Missing in Safari before 16, as on iPhones that stay on iOS 15.
           signal: AbortSignal.timeout?.(SEND_MS),
         },
       );
