@@ -8,11 +8,20 @@
 let clicked: HTMLElement | null = null;
 /** The mouse or a finger was used last, not a key. */
 let pointed = false;
+/** The button whose ring is hidden until a key is pressed. */
+let ringless: HTMLElement | null = null;
 
 if (typeof document !== "undefined") {
   const first = { capture: true };
   document.addEventListener("pointerdown", () => (pointed = true), first);
-  document.addEventListener("keydown", () => (pointed = false), first);
+  document.addEventListener(
+    "keydown",
+    () => {
+      pointed = false;
+      showRing();
+    },
+    first,
+  );
   document.addEventListener(
     "click",
     (event) => {
@@ -24,7 +33,18 @@ if (typeof document !== "undefined") {
 
 /** Focuses an element, with a ring around it unless the mouse or a finger led here. */
 export function focusOn(element: HTMLElement | null | undefined, options?: FocusOptions) {
+  showRing();
   element?.focus({ ...options, focusVisible: !pointed });
+  // Safari doesn't know `focusVisible` before 18.4.
+  if (pointed && element?.matches("button:focus-visible")) {
+    element.style.outline = "none";
+    ringless = element;
+  }
+}
+
+function showRing() {
+  ringless?.style.removeProperty("outline");
+  ringless = null;
 }
 
 /** Before opening a panel or menu: focuses the button that was clicked for it, if nothing is. */
