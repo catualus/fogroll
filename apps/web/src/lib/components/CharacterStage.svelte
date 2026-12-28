@@ -95,7 +95,9 @@
     </div>
   {/key}
   <div class="@container relative min-w-0 flex-1 pb-2 sm:pb-5 lg:-mt-10 lg:pb-0">
-    <div class="flex items-center gap-1 max-sm:justify-between sm:gap-3">
+    <!-- Raised: the name's lines are closer than its letters' boxes are tall, so those reach up over
+         the buttons and would take the clicks. -->
+    <div class="relative z-1 flex items-center gap-1 max-sm:justify-between sm:gap-3">
       {#key character.role}
         <p
           class={["rise font-display text-lg", killer ? "text-stain-text" : "text-accent"]}

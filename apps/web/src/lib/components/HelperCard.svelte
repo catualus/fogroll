@@ -44,8 +44,9 @@
   roller lights each side: a campfire for survivors, the red stain for killers.
 -->
 <div class="@container lg:col-start-2 lg:row-span-2 lg:row-start-1">
+  <!-- Never in the way of a click: the screen's faded edge lies over the last hotkey. -->
   <div
-    class="drawn relative h-(--tall) [--tall:16rem] sm:[--tall:24rem] lg:h-full"
+    class="drawn pointer-events-none relative h-(--tall) [--tall:16rem] sm:[--tall:24rem] lg:h-full"
     aria-hidden="true"
   >
     <div class="screen absolute inset-0 overflow-hidden lg:-left-16">
