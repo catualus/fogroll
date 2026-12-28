@@ -227,9 +227,10 @@
    * character. This box is as tall as a name of one line with its owner, or as a longer name alone:
    * the owner then stands below it, out of sight but for screen readers. (The name's lines are as
    * high in every size, so two of a smaller one fill the box as well.) Narrower than any phone (or
-   * zoomed in), they take all the room they need.
+   * zoomed in), they take all the room they need. (Not `< 40rem`: beside the other limit that's
+   * built as a "not" within an "and", which Safari 15 can't read.)
    */
-  @media (22.4rem <= width < 40rem) {
+  @media (22.4rem <= width <= 39.99rem) {
     .lines {
       min-height: 2.6rem;
       margin-block: 0.25rem;
