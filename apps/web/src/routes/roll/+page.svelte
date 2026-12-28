@@ -1061,8 +1061,8 @@
       </p>
     {/each}
     {#if lastBan}
-      {@const { slot, id, how } = lastBan}
-      {@const perk = typeof slot === "number" ? index?.snapshot.perks[id] : undefined}
+      {const { slot, id, how } = $derived(lastBan)}
+      {const perk = $derived(typeof slot === "number" ? index?.snapshot.perks[id] : undefined)}
       <div
         class={[
           "flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-l-4 bg-raised px-4 py-2.5 text-quiet",

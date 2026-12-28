@@ -41,7 +41,7 @@
       >
         <legend class="sr-only">Play as</legend>
         {#each ROLES as role (role.value)}
-          {@const selected = helper.streak.role === role.value}
+          {const selected = $derived(helper.streak.role === role.value)}
           <label
             class={[
               "cursor-pointer rounded-md px-3 py-1 font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent max-[22rem]:px-1.5",

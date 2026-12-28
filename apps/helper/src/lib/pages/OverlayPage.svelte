@@ -108,7 +108,7 @@
           <legend class="font-display text-lg font-medium">Size</legend>
           <div class="mt-2 grid grid-cols-2 rounded-lg border border-rule bg-sunk/60 p-1 @3xs:flex">
             {#each SIZES as size (size.value)}
-              {@const selected = chosenSize === size.value}
+              {const selected = $derived(chosenSize === size.value)}
               <label
                 class={[
                   "flex-1 cursor-pointer rounded-md py-1 text-center font-display text-base font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
@@ -182,7 +182,7 @@
             aria-hidden="true"
           ></div>
           {#each CORNERS as corner (corner.value)}
-            {@const selected = overlay.settings.corner === corner.value}
+            {const selected = $derived(overlay.settings.corner === corner.value)}
             <label
               class={[
                 "group absolute flex h-1/2 w-1/2 cursor-pointer p-[1.5%] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent",

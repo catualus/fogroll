@@ -46,7 +46,7 @@
   {:else}
     <ol class="mt-2 flex flex-wrap gap-1.5">
       {#each helper.recent as match, i (match.at)}
-        {@const detail = match.result === "void" ? "" : detailLabel(match)}
+        {const detail = $derived(match.result === "void" ? "" : detailLabel(match))}
         <li
           class={[
             "grid h-12 min-w-12 place-items-center rounded-md border px-2 font-display leading-none",

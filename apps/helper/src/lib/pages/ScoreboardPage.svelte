@@ -156,7 +156,7 @@
         </p>
         <ol class="overflow-hidden rounded-xl border border-rule bg-raised/60">
           {#each board.rows as row (row.row)}
-            {@const asking = row.marked && (!row.read || correcting.includes(row.row))}
+            {const asking = $derived(row.marked && (!row.read || correcting.includes(row.row)))}
             <li class="flex flex-wrap gap-x-4 gap-y-2 border-t border-rule/60 p-4 first:border-t-0">
               <img
                 src={row.crop}
@@ -221,7 +221,7 @@
             </p>
           {/if}
           {#if scoreboard.watching}
-            {@const now = WATCH_SAYS[scoreboard.status.state]}
+            {const now = $derived(WATCH_SAYS[scoreboard.status.state])}
             <p class="flex items-baseline gap-2.5">
               <span
                 aria-hidden="true"

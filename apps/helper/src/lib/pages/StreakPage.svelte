@@ -68,7 +68,7 @@
       <legend class="font-display text-2xl font-semibold">Mode</legend>
       <div class="mt-3 grid gap-2.5 @xl:grid-cols-3 @4xl:grid-cols-1">
         {#each MODES as mode (mode.value)}
-          {@const selected = shown === mode.value}
+          {const selected = $derived(shown === mode.value)}
           <label
             class={[
               "relative cursor-pointer overflow-hidden rounded-lg border px-4 py-3 transition-[background-color,border-color] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",

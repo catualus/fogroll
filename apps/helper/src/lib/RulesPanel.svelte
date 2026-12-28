@@ -93,7 +93,7 @@
   <fieldset class="mt-3 grid gap-2">
     <legend class="sr-only">Presets</legend>
     {#each PRESETS as p (p.id)}
-      {@const selected = (pending ? presetOf(pending) : preset)?.id === p.id}
+      {const selected = $derived((pending ? presetOf(pending) : preset)?.id === p.id)}
       <label
         class={[
           "relative cursor-pointer overflow-hidden rounded-lg border px-4 py-2.5 transition-[background-color,border-color] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",

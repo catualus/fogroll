@@ -57,10 +57,10 @@
 
     <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {#each shrine.perks as slot, i (slot.id)}
-        {@const entry = entries?.find((e) => e.perk.id === slot.id)}
+        {const entry = $derived(entries?.find((e) => e.perk.id === slot.id))}
         <li class="@container min-h-[5.5rem]">
           {#if entry}
-            {@const icon = iconUrl(data?.icons.perks[entry.perk.id])}
+            {const icon = $derived(iconUrl(data?.icons.perks[entry.perk.id]))}
             <!-- With large text or a zoomed page there's no room beside the picture: the words go
                  under it. -->
             <a

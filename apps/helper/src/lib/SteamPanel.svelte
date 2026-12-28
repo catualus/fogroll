@@ -83,7 +83,7 @@
       nothing is sent to Fogroll.
     </p>
   {:else}
-    {@const a = saved.achievements}
+    {const a = $derived(saved.achievements)}
     <dl class="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2.5 font-display">
       <div class="rounded-lg border border-rule bg-raised/60 px-4 py-3">
         <dt class="text-sm text-quiet">Achievements</dt>

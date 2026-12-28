@@ -100,7 +100,7 @@
   <nav aria-label="Helper" class="mt-5 w-full short:mt-3">
     <ul class="flex flex-col gap-1 short:gap-0.5">
       {#each PAGES as item (item.id)}
-        {@const current = page === item.id}
+        {const current = $derived(page === item.id)}
         <li class="relative px-2">
           {#if current}
             <span class="absolute inset-y-2 left-0 w-[3px] rounded-r bg-accent" aria-hidden="true"

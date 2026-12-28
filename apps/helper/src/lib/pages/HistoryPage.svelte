@@ -134,9 +134,9 @@
             </h3>
             <ol class="mt-2 overflow-hidden rounded-xl border border-rule bg-raised/60">
               {#each group.items as match (match.at)}
-                {@const src = portrait(match.loadout)}
-                {@const name = helper.characterName(match.loadout)}
-                {@const detail = match.result === "void" ? "" : detailLabel(match)}
+                {const src = $derived(portrait(match.loadout))}
+                {const name = $derived(helper.characterName(match.loadout))}
+                {const detail = $derived(match.result === "void" ? "" : detailLabel(match))}
                 <li
                   class="relative flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule/60 py-2 pr-2 pl-5 [contain-intrinsic-size:auto_57px] [content-visibility:auto] first:border-t-0"
                   oncontextmenu={(event) => {

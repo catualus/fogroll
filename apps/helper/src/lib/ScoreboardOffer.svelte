@@ -86,7 +86,7 @@
       </p>
       <ul class="mt-3 grid grid-cols-2 gap-2 @md:grid-cols-4">
         {#each rows as row (row.row)}
-          {@const on = escaped.includes(row.row)}
+          {const on = $derived(escaped.includes(row.row))}
           <li>
             <label
               class={[

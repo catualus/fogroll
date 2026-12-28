@@ -97,7 +97,7 @@
   </div>
 
   {#if pad.hooks}
-    {@const { count, need } = pad.hooks}
+    {const { count, need } = $derived(pad.hooks)}
     <!-- Counted while the match goes on, without a look at the phone: + is the big one. -->
     <div
       class="mb-2 grid grid-cols-[4rem_auto_minmax(0,1fr)] items-center @max-[15rem]:grid-cols-[4rem_minmax(0,1fr)] @max-[15rem]:gap-x-2"
@@ -123,7 +123,7 @@
   {/if}
 
   {#if pad.ask === "kills" || pad.ask === "escapes"}
-    {@const killer = pad.ask === "kills"}
+    {const killer = $derived(pad.ask === "kills")}
     <div
       class="grid grid-cols-5 gap-2"
       role="group"
@@ -139,7 +139,7 @@
       {/each}
     </div>
   {:else}
-    {@const call = pad.ask === "call"}
+    {const call = $derived(pad.ask === "call")}
     <div class="grid grid-cols-2 gap-2">
       {@render key("win", `${BIG} font-bold ${LOOK.win}`, call ? "Win" : "I escaped")}
       {@render key("loss", `${BIG} font-bold ${LOOK.loss}`, call ? "Loss" : "I died")}

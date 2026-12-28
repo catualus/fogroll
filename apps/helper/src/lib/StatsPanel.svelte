@@ -140,7 +140,7 @@
           </thead>
           <tbody>
             {#each listed as c (c.id)}
-              {@const src = portrait(c.id)}
+              {const src = $derived(portrait(c.id))}
               <tr
                 class="[&>td]:border-t [&>td]:border-rule/60 [&>td]:whitespace-nowrap [&>th]:border-t [&>th]:border-rule/60"
               >

@@ -630,7 +630,7 @@
                     the Steam store in this browser, then open the link again.
                   </p>
                 {:else if steamResult}
-                  {@const r = steamResult}
+                  {const r = $derived(steamResult)}
                   <div class="mt-3 rounded-md bg-raised px-3 py-2.5 text-sm" role="status">
                     <p class="font-display text-lg text-ink">
                       Steam lists {r.owned.length} of {r.owned.length + r.missing.length} chapters as

@@ -55,7 +55,7 @@
   </div>
 
   {#if helper.hooksNeeded}
-    {@const need = helper.hooksNeeded}
+    {const need = $derived(helper.hooksNeeded)}
     <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
       <span id="hooks-l" class="text-sm text-quiet">Hooks this match</span>
       <div class="flex items-center gap-1.5" role="group" aria-labelledby="hooks-l">
@@ -95,7 +95,7 @@
   <ScoreboardOffer {helper} {ongo} />
 
   {#if helper.ask === "kills" || helper.ask === "escapes"}
-    {@const killer = helper.ask === "kills"}
+    {const killer = $derived(helper.ask === "kills")}
     <div
       class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(2.5rem,1fr))] gap-2"
       role="group"

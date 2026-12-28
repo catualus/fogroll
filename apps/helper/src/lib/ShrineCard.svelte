@@ -39,7 +39,7 @@
     </div>
     <ul class="mt-2 space-y-1.5">
       {#each entries as entry (entry.perk.id)}
-        {@const icon = iconUrl(helper.data?.icons.perks[entry.perk.id])}
+        {const icon = $derived(iconUrl(helper.data?.icons.perks[entry.perk.id]))}
         <li class="flex items-center gap-2.5">
           <span class="relative grid size-10 shrink-0 place-items-center" aria-hidden="true">
             <span class="tile-frame size-7 rotate-45" data-rarity="veryrare"></span>
