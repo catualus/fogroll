@@ -113,6 +113,7 @@
     mask-image:
       linear-gradient(to right, transparent, #000 38%),
       linear-gradient(to bottom, #000 70%, transparent);
-    mask-composite: intersect;
+    /* `add` is for the lower mask, with none under it to intersect: Safari 15 would show nothing. */
+    mask-composite: intersect, add;
   }
 </style>

@@ -21,6 +21,13 @@ const relay = { "/relay": { target: "http://127.0.0.1:8790" } };
 export default defineConfig({
   server: { proxy: relay },
   preview: { proxy: relay },
+  build: {
+    // The oldest browsers the site is for: the first that know cascade layers (March 2022), which
+    // Tailwind puts nearly all styles in. iPhones that stay on iOS 15, such as the 7, have Safari
+    // 15.6. It skips every rule for `(width >= 40rem)`, so this writes `(min-width: 40rem)`.
+    // Only for the styles: those browsers run the scripts as they are, and `target` would add 4 KB.
+    cssTarget: ["chrome99", "edge99", "firefox97", "safari15.4", "ios15.4"],
+  },
   plugins: [
     tailwindcss(),
     sveltekit({

@@ -15,6 +15,16 @@
     touch-action: manipulation;
   }
 
+  /* Safari before 16, where a button's parts keep to one side of it and a search field is white. */
+  @supports not (width: 1cqi) {
+    button {
+      align-items: normal;
+    }
+    [type="search"] {
+      appearance: none;
+    }
+  }
+
   /* An open panel (a modal dialog) holds the scroll: the page behind it stays put. */
   html:has(dialog[open]) {
     overflow: hidden;

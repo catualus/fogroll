@@ -1164,7 +1164,7 @@
       <!-- What they carry, on one sheet. -->
       <div
         class={[
-          "sheet @container/build relative flex flex-col rounded-xl border border-rule",
+          "sheet @container/build relative flex flex-col rounded-xl border border-rule bg-raised/88",
           character.role === "killer" ? "light-killer" : "light-survivor",
         ]}
       >
@@ -1332,13 +1332,7 @@
    */
   .sheet {
     --spill: 15rem 8rem at 4rem 0%;
-    background:
-      radial-gradient(
-        ellipse var(--spill),
-        color-mix(in oklab, var(--light) 14%, transparent),
-        transparent
-      ),
-      color-mix(in oklab, var(--raised) 88%, transparent);
+    background-image: radial-gradient(ellipse var(--spill), var(--light-14), transparent);
   }
   @media (width >= 64rem) {
     .sheet {

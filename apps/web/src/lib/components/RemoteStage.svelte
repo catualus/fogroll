@@ -117,7 +117,7 @@
     </div>
     {#if view.perks.length}
       <ul
-        class="names @container grid grid-cols-1 gap-x-3 gap-y-1 [--all:var(--one)] [--beside:3.25rem] [--least:0.8125rem] [--other:3.25rem] @min-[16rem]:grid-cols-[repeat(2,minmax(min-content,1fr))] @min-[16rem]:[--all:var(--two)] @min-[16rem]:[--other:7.25rem]"
+        class="names @container grid grid-cols-1 gap-x-3 gap-y-1 [--all:var(--one)] [--beside:3.25rem] [--least:0.8125rem] [--other:3.25rem] not-supports-[width:1cqw]:min-[20rem]:grid-cols-2 @min-[16rem]:grid-cols-[repeat(2,minmax(min-content,1fr))] @min-[16rem]:[--all:var(--two)] @min-[16rem]:[--other:7.25rem]"
         style:--one={widestRow(perkNames, 1)}
         style:--two={widestRow(perkNames, 2)}
         lang={view.lang}
@@ -162,6 +162,18 @@
   @container (width < 11rem) {
     .bust {
       display: none;
+    }
+  }
+  /* Safari before 16 knows no containers: the number at its smallest, which always fits, and the
+     portrait by the hero's own height and width. */
+  @supports not (width: 1cqh) {
+    .number {
+      font-size: 4.5rem;
+    }
+    .bust {
+      width: auto;
+      height: calc(100% + 1.25rem);
+      max-width: calc(94% - 13% * var(--digits));
     }
   }
 </style>

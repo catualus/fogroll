@@ -31,8 +31,12 @@
     void: "border border-rule text-ink",
   };
   const PLAIN = "border border-rule bg-lifted/60 text-ink";
-  /** For what's pressed after every match; large already, so it grows only as far as it fits. */
-  const BIG = "min-h-17 text-[length:min(1.875rem,10cqw)]";
+  /**
+   * For what's pressed after every match; large already, so it grows only as far as it fits (where
+   * the browser knows its container's width: Safari from 16 on).
+   */
+  const BIG =
+    "min-h-17 text-[length:1.875rem] supports-[width:1cqw]:text-[length:min(1.875rem,10cqw)]";
   /** Four survivors, three hooks each. */
   const MOST_HOOKS = 12;
 

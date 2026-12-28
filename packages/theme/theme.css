@@ -32,6 +32,15 @@
 
 :root {
   color-scheme: dark;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/*
+ * The colours. In the theme, so Tailwind knows what they are: for browsers without color-mix()
+ * (Safari before 16.2, OBS before 31) it can then work out the see-through ones, as in `bg-win/25`.
+ * They'd get the full colour otherwise.
+ */
+@theme static {
   --paper: #0e1316;
   --sunk: #0a0e10;
   --raised: #151c20;
@@ -51,7 +60,6 @@
   /* The diamond tile behind perk icons (pale line art), and its rim. */
   --tile: #1b2428;
   --tile-rim: #3d4b52;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @theme inline {
@@ -141,10 +149,15 @@
 
 /*
  * A name's size, as `text-*`, but no bigger than lets its longest word stand in its box (which has
- * to be an @container). names.ts says how wide that word is, for --widest.
+ * to be an @container). names.ts says how wide that word is, for --widest. Where the browser knows no
+ * containers (Safari before 16, OBS before 31) it's just as `text-*`, and too long a word breaks.
  */
 @utility fit-* {
   font-size: clamp(0.8125rem, 100cqi / var(--widest, 1), --value(--text-*, [length]));
+  @supports not (width: 1cqi) {
+    /* prettier-ignore */
+    font-size: --value(--text-*, [length]);
+  }
 }
 
 /*
@@ -179,6 +192,13 @@
   .name {
     font-size: max(var(--least, 0.72rem), var(--fits));
     overflow-wrap: break-word;
+  }
+  /* Where the browser knows no containers: at their full size, and any word too long breaks. */
+  @supports not (width: 1cqi) {
+    --fits: var(--size, 1rem);
+    > :not(.sr-only) {
+      min-width: 0;
+    }
   }
 }
 
@@ -249,23 +269,50 @@
     0 0 0 2px color-mix(in oklab, var(--tint) 55%, #9aa9af);
 }
 
+/* OBS before 31 (its Chromium is 103) knows `rotate` only as a transform: the diamonds would be
+   squares. */
+@supports not (rotate: 45deg) {
+  .rotate-45 {
+    transform: rotate(45deg);
+  }
+}
+
+/* Without color-mix(): nearly the same, as a see-through dark over the colour. */
+@supports not (color: color-mix(in lab, red, red)) {
+  .tile-frame,
+  .perk-tile {
+    background:
+      radial-gradient(circle at 50% 42%, rgb(11 14 16 / 0.22), rgb(7 9 10 / 0.7) 78%), var(--tint);
+    background-blend-mode: normal;
+    box-shadow:
+      inset 1px 1px 0 rgb(255 255 255 / 0.2),
+      inset -1px -1px 0 rgb(0 0 0 / 0.55),
+      0 0 0 1px rgb(0 0 0 / 0.75),
+      0 0 0 2px rgb(154 169 175 / 0.45),
+      0 0 0 2px var(--tint);
+  }
+}
+
 /*
  * The light behind a character: the lantern for survivors, the red stain for killers. A soft
- * radial glow that the portrait (a bust on transparency) stands in front of.
+ * radial glow that the portrait (a bust on transparency) stands in front of. The see-through ones
+ * are mixed here from each side's own colour: from `--light`, Tailwind couldn't work out what
+ * browsers without color-mix() get.
  */
 .light-survivor {
   --light: var(--accent);
+  --light-30: color-mix(in oklab, var(--accent) 30%, transparent);
+  --light-14: color-mix(in oklab, var(--accent) 14%, transparent);
+  --light-8: color-mix(in oklab, var(--accent) 8%, transparent);
 }
 .light-killer {
   --light: var(--stain);
+  --light-30: color-mix(in oklab, var(--stain) 30%, transparent);
+  --light-14: color-mix(in oklab, var(--stain) 14%, transparent);
+  --light-8: color-mix(in oklab, var(--stain) 8%, transparent);
 }
 .glow {
-  background: radial-gradient(
-    closest-side,
-    color-mix(in oklab, var(--light, var(--accent)) 30%, transparent),
-    color-mix(in oklab, var(--light, var(--accent)) 8%, transparent) 60%,
-    transparent
-  );
+  background: radial-gradient(closest-side, var(--light-30), var(--light-8) 60%, transparent);
 }
 
 /*

@@ -102,14 +102,8 @@
             <!-- The bloodweb look in SVG: rarity glow, dark rim, lit inner edge. -->
             <defs>
               <radialGradient id="offering-tile" cx="50%" cy="42%" r="60%">
-                <stop
-                  offset="0%"
-                  style="stop-color: color-mix(in oklab, var(--rarity) 78%, #0b0e10)"
-                />
-                <stop
-                  offset="100%"
-                  style="stop-color: color-mix(in oklab, var(--rarity) 30%, #07090a)"
-                />
+                <stop offset="0%" class="middle" />
+                <stop offset="100%" class="edge" />
               </radialGradient>
             </defs>
             <polygon
@@ -119,12 +113,7 @@
               stroke-opacity="0.75"
               stroke-width="3"
             />
-            <polygon
-              points={hexagon(21)}
-              fill="none"
-              stroke-width="1"
-              style="stroke: color-mix(in oklab, var(--rarity) 55%, #9aa9af)"
-            />
+            <polygon points={hexagon(21)} fill="none" stroke-width="1" class="rim" />
             <polygon
               points={hexagon(19.2)}
               fill="none"
@@ -198,3 +187,30 @@
     </button>
   {/if}
 </li>
+
+<style>
+  /* The offering's tile, in the same colours as the theme's .tile-frame. */
+  .middle {
+    stop-color: color-mix(in oklab, var(--rarity) 78%, #0b0e10);
+  }
+  .edge {
+    stop-color: color-mix(in oklab, var(--rarity) 30%, #07090a);
+  }
+  .rim {
+    stroke: color-mix(in oklab, var(--rarity) 55%, #9aa9af);
+  }
+  /* Without color-mix(): nearly the same, as the dark sheet behind it shows through. */
+  @supports not (color: color-mix(in lab, red, red)) {
+    .middle {
+      stop-color: var(--rarity);
+      stop-opacity: 0.78;
+    }
+    .edge {
+      stop-color: var(--rarity);
+      stop-opacity: 0.3;
+    }
+    .rim {
+      stroke: var(--rarity);
+    }
+  }
+</style>

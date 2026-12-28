@@ -271,8 +271,11 @@
   </button>
 {/snippet}
 
-<!-- Clipped sideways: the light behind the character reaches past the edge. -->
-<div class="mx-auto w-full max-w-md overflow-x-clip px-5 pt-1 pb-10 sm:max-w-4xl sm:px-8">
+<!-- Clipped sideways: the light behind the character reaches past the edge. (Safari before 16 only
+     knows `hidden`, which does it by a box that could scroll.) -->
+<div
+  class="mx-auto w-full max-w-md overflow-x-hidden px-5 pt-1 pb-10 supports-[overflow:clip]:overflow-x-clip sm:max-w-4xl sm:px-8"
+>
   {#if !paired}
     <div class="flex min-h-11 items-center"><Logo size="size-7" word={paired === false} /></div>
   {/if}
