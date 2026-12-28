@@ -187,6 +187,17 @@ describe("the other pages' files", () => {
     expect(patience.mock.calls).toEqual(ROLLER.map(() => [10_000]));
   });
 
+  it("come to phones from before 2022 as well, which can't set such a limit", async () => {
+    vi.stubGlobal("AbortSignal", {});
+    void loadAhead();
+    await pass(2000);
+    await answer();
+    await answer();
+    await pass(2000);
+    await answer();
+    expect(requests).toEqual([...ROLLER, ...PERKS]);
+  });
+
   it.each([{ saveData: true }, { effectiveType: "2g" }, { effectiveType: "slow-2g" }])(
     "are left alone for a visitor with this connection: %j",
     async (connection) => {
