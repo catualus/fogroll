@@ -135,8 +135,8 @@
     if (query.trim()) params.set("q", query.trim());
     if (show !== "all") params.set("show", show);
     if (category) params.set("category", category);
-    const search = params.size ? `?${params}` : "";
-    keepAddress(`${location.pathname}${search}${location.hash}`);
+    const search = params.toString();
+    keepAddress(`${location.pathname}${search && `?${search}`}${location.hash}`);
   });
 
   /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */
