@@ -77,6 +77,18 @@ describe("sealed copies", () => {
     expect(await openDoc(key, sealed)).toEqual(doc);
   });
 
+  it("go back and forth with a browser that has no gzip of its own", async () => {
+    const { key } = await deriveSyncKeys(newSyncCode());
+    const sealed = await sealDoc(key, doc);
+    vi.stubGlobal("CompressionStream", undefined);
+    vi.stubGlobal("DecompressionStream", undefined);
+    const there = await openDoc(key, sealed);
+    const back = await sealDoc(key, doc);
+    vi.unstubAllGlobals();
+    expect(there).toEqual(doc);
+    expect(await openDoc(key, back)).toEqual(doc);
+  });
+
   it("don't open when changed or cut short", async () => {
     const { key } = await deriveSyncKeys(newSyncCode());
     const sealed = await sealDoc(key, doc);
@@ -107,7 +119,7 @@ describe("a copy on a relay", () => {
     );
   });
 
-  it("is had without a limit by phones from before 2022, which can't set one", async () => {
+  it("is had without a limit by iPhones on iOS 15, which can't set one", async () => {
     const slot = new SyncSlot("https://example.test/relay", await deriveSyncKeys(newSyncCode()));
     const relay = vi.fn(async () => Response.json({ rev: 0 }, { status: 404 }));
     vi.stubGlobal("fetch", relay);

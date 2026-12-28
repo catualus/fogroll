@@ -108,7 +108,8 @@ export interface SyncDoc {
 
 /** Compressed, then sealed with a fresh random nonce, as base64url. */
 export async function sealDoc(key: CryptoKey, doc: SyncDoc): Promise<string> {
-  const packed = await squeeze(text.encode(JSON.stringify(doc)), new CompressionStream("gzip"));
+  const { gzip } = await gzipper();
+  const packed = await gzip(text.encode(JSON.stringify(doc)));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv, additionalData: SEALED_AS },
@@ -123,6 +124,8 @@ export async function sealDoc(key: CryptoKey, doc: SyncDoc): Promise<string> {
 
 /** The copy, or undefined if it wasn't sealed with this key or isn't one. */
 export async function openDoc(key: CryptoKey, sealed: string): Promise<SyncDoc | undefined> {
+  // Not with the rest: when this can't be loaded, there's nothing wrong with the copy.
+  const { gunzip } = await gzipper();
   try {
     const bytes = fromBase64Url(sealed);
     if (bytes.length < 12 + 16) return undefined;
@@ -131,7 +134,7 @@ export async function openDoc(key: CryptoKey, sealed: string): Promise<SyncDoc |
       key,
       bytes.subarray(12),
     );
-    const plain = await squeeze(new Uint8Array(packed), new DecompressionStream("gzip"));
+    const plain = await gunzip(new Uint8Array(packed));
     return parseDoc(JSON.parse(new TextDecoder().decode(plain)));
   } catch {
     return undefined;
@@ -148,6 +151,15 @@ function parseDoc(value: unknown): SyncDoc | undefined {
     }
   }
   return { version: 1, sections };
+}
+
+/** The browser's own gzip, or ours in the ones that have none. */
+async function gzipper() {
+  if (typeof CompressionStream === "undefined") return import("./gzip.ts");
+  return {
+    gzip: (bytes: Uint8Array<ArrayBuffer>) => squeeze(bytes, new CompressionStream("gzip")),
+    gunzip: (bytes: Uint8Array<ArrayBuffer>) => squeeze(bytes, new DecompressionStream("gzip")),
+  };
 }
 
 async function squeeze(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream) {
@@ -233,8 +245,8 @@ export class SyncSlot implements SlotStore {
   async #fetch(url: string, init: RequestInit = {}) {
     let response: Response;
     try {
-      // One that never ended would hold up every sync after it, and a deletion. Phones from before
-      // 2022 can't set such a limit: they sync without it.
+      // One that never ended would hold up every sync after it, and a deletion. Safari before 16
+      // can't set such a limit: it syncs without one.
       const signal = AbortSignal.timeout?.(30_000);
       response = await fetch(url, { ...init, signal, cache: "no-store" });
     } catch {
