@@ -6,8 +6,9 @@
  *               dry run that lists what would be missing
  *
  * Writes generated/icons/<hash>.webp, generated/icons/index.json (id → file, per kind) and
- * generated/icons-report.md. Licensed characters' portraits are fetched too; the site build
- * decides whether to show them (SHOW_LICENSED_PORTRAITS in apps/web/scripts/prepare-data.ts).
+ * generated/icons-report.md. A portrait gets a larger file too, <hash>-large.webp. Licensed
+ * characters' portraits are fetched as well; the site build decides whether to show them
+ * (SHOW_LICENSED_PORTRAITS in apps/web/scripts/prepare-data.ts).
  *
  * Polite to the wiki: its article pages that list icons, to learn the file names (its robots.txt
  * disallows the API), then a few images at a time with a pause on each connection, only for files
@@ -28,6 +29,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Snapshot, type IconIndex } from "@fogroll/schema";
+import { LARGE_PORTRAIT_SIZE, largePortrait, PORTRAIT_SIZE } from "@fogroll/schema/portraits";
 import sharp, { type Sharp } from "sharp";
 import { z } from "zod";
 import { fetchBytes, fetchText, type FetchOptions } from "./fetch.ts";
@@ -83,14 +85,17 @@ const DOWNLOAD_CONNECTIONS = 4;
  */
 const MOST_MISSING = 0.1;
 const A_FEW = 10;
-/** Output sizes, at 2x the largest CSS size each is shown at. */
-const SIZE: Record<IconKind, number> = {
-  perks: 128,
-  characters: 320,
-  items: 128,
-  addons: 128,
-  offerings: 128,
-  powers: 128,
+/**
+ * Output sizes, at 2x the largest CSS size each is shown at. Portraits are shown small in most
+ * places and very large in a few, so they get two.
+ */
+const SIZES: Record<IconKind, readonly [number, ...number[]]> = {
+  perks: [128],
+  characters: [PORTRAIT_SIZE, LARGE_PORTRAIT_SIZE],
+  items: [128],
+  addons: [128],
+  offerings: [128],
+  powers: [128],
 };
 const KIND_LABEL: Record<IconKind, string> = {
   perks: "Perks",
@@ -137,11 +142,15 @@ function originalPath(name: string): string {
 /** The settings below, as a name part: change it whenever they change, to redo every icon. */
 const WEBP_SETTINGS = "v1-q82-a90-e6";
 
-/** The icon as WebP at its kind's size. A portrait's straight cuts are softened. */
-export async function convert(original: Uint8Array, kind: IconKind): Promise<Buffer> {
+/** The icon as WebP, in a size of its kind's. A portrait's straight cuts are softened. */
+export async function convert(
+  original: Uint8Array,
+  kind: IconKind,
+  size = SIZES[kind][0],
+): Promise<Buffer> {
   const image = kind === "characters" ? await softened(original) : sharp(original);
   return image
-    .resize(SIZE[kind], SIZE[kind], { fit: "inside", withoutEnlargement: true })
+    .resize(size, size, { fit: "inside", withoutEnlargement: true })
     .webp({ quality: 82, alphaQuality: 90, effort: 6 })
     .toBuffer();
 }
@@ -163,18 +172,30 @@ async function softened(portrait: Uint8Array): Promise<Sharp> {
 async function toWebp(
   original: Uint8Array,
   kind: IconKind,
+  size: number,
 ): Promise<{ webp: Buffer; cacheName: string }> {
   const source = createHash("sha256").update(original).digest("hex").slice(0, 24);
   const recipe = kind === "characters" ? `${WEBP_SETTINGS}-${SOFTENING}` : WEBP_SETTINGS;
-  const cacheName = `${source}-${SIZE[kind]}-${recipe}.webp`;
+  const cacheName = `${source}-${size}-${recipe}.webp`;
   const path = join(CACHE_DIR, "webp", cacheName);
   try {
     return { webp: await readFile(path), cacheName };
   } catch {
-    const webp = await convert(original, kind);
+    const webp = await convert(original, kind, size);
     await writeFileAtomic(path, webp);
     return { webp, cacheName };
   }
+}
+
+/**
+ * An icon's file name, which comes from what's in it, so browsers can keep it forever. A portrait's
+ * larger file is named after the smaller one, so the name comes from both: with either of them
+ * changed, both are new.
+ */
+export function iconName(...files: readonly Uint8Array[]): string {
+  const hash = createHash("sha256");
+  for (const file of files) hash.update(file);
+  return `${hash.digest("hex").slice(0, 12)}.webp`;
 }
 
 async function main(): Promise<number> {
@@ -259,7 +280,7 @@ async function main(): Promise<number> {
   });
 
   const result: IconIndex = {
-    version: 2,
+    version: 3,
     perks: {},
     characters: {},
     items: {},
@@ -328,13 +349,14 @@ async function main(): Promise<number> {
   // One image per core beats libvips splitting each small icon across threads.
   sharp.concurrency(1);
   const outcomes = await mapConcurrent(toConvert, availableParallelism(), async (resolution) => {
-    const { request } = resolution;
+    const { kind } = resolution.request;
     try {
       const bytes = await original(resolution.file);
-      const { webp, cacheName } = await toWebp(bytes, request.kind);
-      webpCacheUsed.add(cacheName);
-      const name = `${createHash("sha256").update(webp).digest("hex").slice(0, 12)}.webp`;
-      await writeFile(join(OUT_DIR, name), webp);
+      const files = await Promise.all(SIZES[kind].map((size) => toWebp(bytes, kind, size)));
+      for (const { cacheName } of files) webpCacheUsed.add(cacheName);
+      const name = iconName(...files.map(({ webp }) => webp));
+      const names = [name, largePortrait(name)];
+      for (const [i, { webp }] of files.entries()) await writeFile(join(OUT_DIR, names[i]!), webp);
       return { resolution, name };
     } catch (error) {
       return { resolution, reason: error instanceof Error ? error.message : String(error) };
@@ -358,6 +380,7 @@ async function main(): Promise<number> {
 
   // Remove converted files no longer referenced, so the site never ships stale icons.
   const used = new Set(ICON_KINDS.flatMap((kind) => Object.values(result[kind])));
+  for (const portrait of Object.values(result.characters)) used.add(largePortrait(portrait));
   for (const entry of await readdir(OUT_DIR)) {
     if (entry.endsWith(".webp") && !used.has(entry)) await rm(join(OUT_DIR, entry));
   }

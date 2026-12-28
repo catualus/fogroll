@@ -1,6 +1,7 @@
+import { LARGE_PORTRAIT_SIZE, PORTRAIT_SIZE } from "@fogroll/schema/portraits";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { convert } from "../src/icons-cli.ts";
+import { convert, iconName } from "../src/icons-cli.ts";
 import { softenCuts, type Pixels } from "../src/portraits.ts";
 
 const SIZE = 512;
@@ -150,12 +151,20 @@ describe("convert", () => {
     return { data, width: info.width, height: info.height };
   };
 
-  it("softens a portrait's cuts", async () => {
-    const portrait = await read(await convert(await png, "characters"));
-    expect(portrait.width).toBe(320);
-    // The frame's line and the middle of the box, at the converted size.
-    expect(alphaAt(portrait, 41, 156)).toBeLessThan(10);
-    expect(alphaAt(portrait, 120, 156)).toBe(255);
+  it.each([PORTRAIT_SIZE, LARGE_PORTRAIT_SIZE])(
+    "softens a portrait's cuts at %i pixels",
+    async (size) => {
+      const portrait = await read(await convert(await png, "characters", size));
+      expect(portrait.width).toBe(size);
+      const at = (x: number, y: number) =>
+        alphaAt(portrait, Math.round((x * size) / SIZE), Math.round((y * size) / SIZE));
+      expect(at(FRAME.left + 1, 250)).toBeLessThan(10);
+      expect(at(192, 250)).toBe(255);
+    },
+  );
+
+  it("makes the smaller portrait when no size is asked for", async () => {
+    expect((await read(await convert(await png, "characters"))).width).toBe(PORTRAIT_SIZE);
   });
 
   it("leaves every other icon as it is", async () => {
@@ -188,5 +197,17 @@ describe("convert", () => {
       expect(Math.abs(channels[i]!.min - colour)).toBeLessThan(4);
       expect(Math.abs(channels[i]!.max - colour)).toBeLessThan(4);
     }
+  });
+});
+
+describe("iconName", () => {
+  const [small, large, another] = ["small", "large", "another"].map((words) => Buffer.from(words));
+
+  it("is a new one when either of a portrait's files changes", () => {
+    const name = iconName(small!, large!);
+    expect(name).toMatch(/^[0-9a-f]{12}\.webp$/);
+    expect(iconName(small!, large!)).toBe(name);
+    expect(iconName(another!, large!)).not.toBe(name);
+    expect(iconName(small!, another!)).not.toBe(name);
   });
 });

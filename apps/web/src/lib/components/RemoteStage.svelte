@@ -41,7 +41,8 @@
   >
     <div class="bust absolute right-0 -bottom-5">
       <span class="glow absolute inset-x-[-25%] top-[10%] bottom-[-20%]"></span>
-      <Portrait src={view.character?.portrait ?? null} class="relative size-full" />
+      <!-- Its width depends on the room there is: on most phones it's about this. -->
+      <Portrait src={view.character?.portrait ?? null} sizes="15rem" class="relative size-full" />
     </div>
     <div class="relative flex h-full flex-col items-start justify-end font-display">
       <span class="text-lg leading-tight text-quiet">{MODE_LABEL[view.mode]}</span>

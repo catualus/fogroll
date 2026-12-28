@@ -4,6 +4,7 @@
  * the browser, from what the page has already, so nothing is sent anywhere.
  */
 import type { Rarity, Role } from "@fogroll/schema";
+import { largePortrait } from "@fogroll/schema/portraits";
 import { breakName, type Place } from "./lines.ts";
 
 type Shape = "diamond" | "square" | "hexagon";
@@ -246,6 +247,19 @@ async function load(url: string | null): Promise<Loaded> {
   );
 }
 
+/**
+ * How long the portrait's larger file may take. A phone's page rarely has it yet, and can only open
+ * the share menu within a few seconds of the tap.
+ */
+const PATIENCE = 2500;
+
+/** The portrait from its larger file, or else from the usual one, which the page has already. */
+async function loadPortrait(url: string | null): Promise<Loaded> {
+  if (!url) return null;
+  const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), PATIENCE));
+  return (await Promise.race([load(largePortrait(url)), late])) ?? load(url);
+}
+
 /** The night with its light and fog, and the character standing in it. */
 function paintScene(ctx: Context, light: string, portrait: Loaded, fog: Loaded) {
   ctx.fillStyle = COLORS.paper;
@@ -350,7 +364,7 @@ export async function drawBuild(build: PictureOf, type: PictureType): Promise<Bl
     ...[...perks, ...extras].map((one) => one?.name),
   ].join(" ");
   const [portrait, fog, perkIcons, extraIcons] = await Promise.all([
-    load(build.portrait),
+    loadPortrait(build.portrait),
     load(FOG),
     Promise.all(perks.map((perk) => load(perk?.icon ?? null))),
     Promise.all(extras.map((extra) => load(extra.icon))),

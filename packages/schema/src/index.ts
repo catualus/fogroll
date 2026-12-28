@@ -222,9 +222,12 @@ export type Translation = z.infer<typeof Translation>;
  */
 const IconFiles = z.record(z.string(), z.string());
 
-/** generated/icons/index.json: entity id → converted icon file, per kind. */
+/**
+ * generated/icons/index.json: entity id → converted icon file, per kind. Beside each portrait's is
+ * a larger file, which isn't in here as its name follows from the other's (portraits.ts).
+ */
 export const IconIndex = z.object({
-  version: z.literal(2),
+  version: z.literal(3),
   perks: IconFiles,
   characters: IconFiles,
   items: IconFiles,

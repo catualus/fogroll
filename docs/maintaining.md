@@ -84,6 +84,13 @@ that isn't in this frame is left as it is; if new ones show straight edges, the 
 and its measures are at the top of that file. Change `SOFTENING` there with anything that changes how
 portraits look, or the copies converted before stay in use.
 
+Each portrait has a second, larger file, `<hash>-large.webp`, with all of the game's 512 pixels.
+Only the places that show one large ask for it: the roller, the phone page, shared pictures and the
+helper's window. Everywhere else the usual file's 320 pixels are plenty, at half the download. The
+data names only the usual one;
+[`packages/schema/src/portraits.ts`](../packages/schema/src/portraits.ts) has both sizes and gets
+the larger file's name from it. The hash covers both files, so when either changes, both names do.
+
 Licensed characters (Michael Myers, Ghost Face, Leon, ...) get their portraits too, with a credit
 to their owners in the footer. They belong to other companies, so Behaviour's fan-content
 guidelines don't cover them. If a rights holder ever asks, set `SHOW_LICENSED_PORTRAITS` to

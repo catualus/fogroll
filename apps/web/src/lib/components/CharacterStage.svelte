@@ -41,7 +41,13 @@
     onMenu,
   }: Props = $props();
 
+  /** How wide the portrait is, as its box's classes below have it. */
+  const SIZES =
+    "(min-width: 80rem) clamp(12rem, 100svh - 20rem, 21rem), " +
+    "(min-width: 64rem) clamp(12rem, 100svh - 20rem, 18rem), (min-width: 40rem) 11rem, 6.5rem";
+
   const killer = $derived(character.role === "killer");
+  const whirling = $derived(phase === "spinning" && face !== null);
   /** An Asian name's parts, each with the dot behind it: a line may end after one, not within. */
   const parts = $derived(character.name.match(/[^・･·‧•]+[・･·‧•]*/gu) ?? []);
 </script>
@@ -77,13 +83,13 @@
       ></span>
       <Embers />
       <span class={["relative block size-full", phase === "landed" && "slam"]}>
-        {#if phase === "spinning" && face}
+        {#if whirling}
           {#key face}
-            <Portrait src={face} class="reel size-full" />
+            <Portrait src={face} class="reel absolute inset-0" />
           {/key}
-        {:else}
-          <Portrait src={portrait} class="size-full" />
         {/if}
+        <!-- Behind the whirling faces already, so it has come by the time it lands. -->
+        <Portrait src={portrait} sizes={SIZES} class={["size-full", whirling && "invisible"]} />
         <span class="flash"></span>
       </span>
     </div>

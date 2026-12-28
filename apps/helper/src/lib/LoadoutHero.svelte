@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { decodeLoadout, type Slot } from "@fogroll/engine";
+  import { largePortrait } from "@fogroll/schema/portraits";
   import { widestRow, widestWord } from "@fogroll/theme/names.ts";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import { iconUrl } from "./data.ts";
@@ -12,6 +13,8 @@
   const icons = $derived(helper.data?.icons);
   const killer = $derived(shown?.character.role === "killer");
   const portrait = $derived(shown ? iconUrl(icons?.characters[shown.character.id]) : null);
+  /** The portrait whose larger file didn't come, so it's shown from the usual one. */
+  let failed = $state<string | null>(null);
   /** The language of the names. */
   const lang = $derived(helper.language.shown);
   const perkNames = $derived(shown?.perks.map(({ name }) => name) ?? []);
@@ -174,9 +177,10 @@
               class="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,black_75%,transparent)]"
             >
               <img
-                src={portrait}
+                src={portrait === failed ? portrait : largePortrait(portrait)}
                 alt=""
                 class="rise fade-feet absolute [--feet:62%] bottom-0 left-1/2 h-[104%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom"
+                onerror={() => (failed = portrait)}
               />
             </div>
           {:else}

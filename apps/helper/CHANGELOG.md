@@ -5,6 +5,10 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- The big portrait beside your loadout is sharper, most of all on high-resolution screens.
+
 ## 0.2.11
 
 - The helper says what's new when it offers an update, and once more after it.

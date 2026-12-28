@@ -6,8 +6,8 @@
  *   It also carries `icons`: per kind (perks, characters, items, ...), id → file in static/icons/.
  * - static/data/words.<language>.<hash>.json: the names and perk texts of one other language, for
  *   whoever reads those.
- * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run, and small
- *   copies of a few for the roller's spin.
+ * - static/icons/<hash>.webp: the icons converted by `pnpm icons`, if it has been run, with the
+ *   portraits' larger files (<hash>-large.webp), and small copies of a few for the roller's spin.
  * - src/lib/generated/spin.json: where those copies are, per side.
  * - src/lib/generated/data.json: the file names plus game version and date, bundled into the app.
  * - static/helper/latest.json: the same, for the desktop helper to find the current snapshot,
@@ -27,6 +27,7 @@ import { join, resolve } from "node:path";
 import { createIndex, DEFAULT_PREFS, roll, rollSettingsFrom } from "@fogroll/engine";
 import { IconIndex, Manifest, Shrine, Snapshot, Translation, type Role } from "@fogroll/schema";
 import { LANGUAGES } from "@fogroll/schema/languages";
+import { largePortrait } from "@fogroll/schema/portraits";
 import sharp from "sharp";
 
 const APP = resolve(import.meta.dirname, "..");
@@ -165,6 +166,9 @@ const spin = { survivor: await spinOf("survivor"), killer: await spinOf("killer"
 
 await mkdir(ICON_DIR, { recursive: true });
 const iconFiles = new Set(Object.values(icons).flatMap((files) => Object.values(files)));
+for (const portrait of Object.values(icons.characters ?? {})) {
+  iconFiles.add(largePortrait(portrait));
+}
 for (const old of await readdir(ICON_DIR)) {
   if (!iconFiles.has(old) && !spinCopies.has(old)) await rm(join(ICON_DIR, old));
 }
