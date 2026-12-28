@@ -104,6 +104,12 @@ describe("loading the open page again", () => {
     expect(loads).toBe(1);
   });
 
+  it("works on phones from before 2022, which can't set a limit for the answer", async () => {
+    vi.stubGlobal("AbortSignal", {});
+    (await wholePage())();
+    expect([asked, loads]).toEqual([[`HEAD ${ADDRESS} no-store`], 1]);
+  });
+
   it.each([502, 522])("isn't done when the site says %i", async (status) => {
     answer = status;
     await expect(wholePage()).rejects.toThrow(String(status));

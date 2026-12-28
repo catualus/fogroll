@@ -107,6 +107,15 @@ describe("a copy on a relay", () => {
     );
   });
 
+  it("is had without a limit by phones from before 2022, which can't set one", async () => {
+    const slot = new SyncSlot("https://example.test/relay", await deriveSyncKeys(newSyncCode()));
+    const relay = vi.fn(async () => Response.json({ rev: 0 }, { status: 404 }));
+    vi.stubGlobal("fetch", relay);
+    vi.stubGlobal("AbortSignal", {});
+    expect(await slot.get()).toBeNull();
+    expect(relay).toHaveBeenCalledOnce();
+  });
+
   // The relay before it could say "you have it": a page or helper may be newer than the relay.
   it("is taken as sent by one that always sends it", async () => {
     const keys = await deriveSyncKeys(newSyncCode());

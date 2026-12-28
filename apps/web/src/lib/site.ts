@@ -50,7 +50,8 @@ export async function wholePage(): Promise<() => void> {
   const { status } = await fetch(location.href, {
     method: "HEAD",
     cache: "no-store",
-    signal: AbortSignal.timeout(PATIENCE),
+    // Missing on phones from before 2022.
+    signal: AbortSignal.timeout?.(PATIENCE),
   });
   // Any other answer is for the visitor to see, as Cloudflare's check is.
   if (status >= 500) throw new Error(`The site is in trouble (HTTP ${status}).`);

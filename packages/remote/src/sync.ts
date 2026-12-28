@@ -233,8 +233,9 @@ export class SyncSlot implements SlotStore {
   async #fetch(url: string, init: RequestInit = {}) {
     let response: Response;
     try {
-      // One that never ended would hold up every sync after it, and a deletion.
-      const signal = AbortSignal.timeout(30_000);
+      // One that never ended would hold up every sync after it, and a deletion. Phones from before
+      // 2022 can't set such a limit: they sync without it.
+      const signal = AbortSignal.timeout?.(30_000);
       response = await fetch(url, { ...init, signal, cache: "no-store" });
     } catch {
       throw new SyncError("offline", "Can't reach Fogroll's server.");
