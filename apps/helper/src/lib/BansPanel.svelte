@@ -84,7 +84,7 @@
     <label class="mt-3 flex cursor-pointer items-baseline gap-2.5">
       <input
         type="checkbox"
-        class="size-4 translate-y-0.5 accent-[var(--accent)]"
+        class="size-4 shrink-0 translate-y-0.5 accent-[var(--accent)]"
         checked={helper.prefs.noRepeats}
         aria-describedby="no-repeats-hint"
         onchange={(event) => helper.setNoRepeats(event.currentTarget.checked)}

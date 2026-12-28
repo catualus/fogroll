@@ -121,7 +121,7 @@
     <label class="flex cursor-pointer items-baseline gap-2.5 py-1">
       <input
         type="checkbox"
-        class="size-4 translate-y-0.5 accent-[var(--accent)]"
+        class="size-4 shrink-0 translate-y-0.5 accent-[var(--accent)]"
         checked={saved.skipAdepts}
         aria-describedby="skip-adepts-hint"
         onchange={(event) => steam.setSkipAdepts(event.currentTarget.checked)}

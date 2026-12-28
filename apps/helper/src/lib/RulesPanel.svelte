@@ -170,7 +170,7 @@
       <label class="mt-3 flex cursor-pointer items-center gap-2.5">
         <input
           type="checkbox"
-          class="size-4 accent-[var(--accent)]"
+          class="size-4 shrink-0 accent-[var(--accent)]"
           checked={draft.killer.noGates === true}
           onchange={(e) => {
             const on = e.currentTarget.checked;
@@ -207,7 +207,7 @@
       <label class="mt-3 flex cursor-pointer items-center gap-2.5">
         <input
           type="checkbox"
-          class="size-4 accent-[var(--accent)]"
+          class="size-4 shrink-0 accent-[var(--accent)]"
           checked={draft.survivor.hatchCounts}
           onchange={(e) => {
             const hatchCounts = e.currentTarget.checked;

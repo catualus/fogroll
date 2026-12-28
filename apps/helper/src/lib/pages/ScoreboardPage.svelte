@@ -241,7 +241,7 @@
             <label class="flex cursor-pointer items-baseline gap-2.5">
               <input
                 type="checkbox"
-                class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                class="size-4 shrink-0 translate-y-0.5 accent-[var(--accent)]"
                 checked={scoreboard.watch.on}
                 disabled={can === false}
                 aria-describedby="watch-hint"
@@ -259,7 +259,7 @@
             <label class="flex cursor-pointer items-baseline gap-2.5">
               <input
                 type="checkbox"
-                class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                class="size-4 shrink-0 translate-y-0.5 accent-[var(--accent)]"
                 checked={scoreboard.watch.keep}
                 disabled={can === false || !scoreboard.watch.on}
                 aria-describedby="keep-hint"

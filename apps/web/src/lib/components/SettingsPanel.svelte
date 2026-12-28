@@ -352,7 +352,7 @@
           <label class="flex cursor-pointer items-baseline gap-2.5">
             <input
               type="checkbox"
-              class="size-4 translate-y-0.5 accent-[var(--accent)]"
+              class="size-4 shrink-0 translate-y-0.5 accent-[var(--accent)]"
               checked={settings.noRepeats}
               aria-labelledby="no-repeats"
               aria-describedby="no-repeats-hint"
@@ -412,7 +412,7 @@
                 <label class="flex cursor-pointer items-baseline gap-2.5 py-1">
                   <input
                     type="checkbox"
-                    class="size-4 translate-y-0.5 accent-[var(--accent)]"
+                    class="size-4 shrink-0 translate-y-0.5 accent-[var(--accent)]"
                     checked={settings.filters[option.key]}
                     aria-labelledby="filter-{option.key}"
                     aria-describedby="filter-{option.key}-hint"
@@ -654,7 +654,7 @@
                     </p>
                     {#if r.missing.length}
                       <label class="mt-2 flex cursor-pointer items-center gap-2 text-ink">
-                        <input type="checkbox" bind:checked={steamUntick} class="size-4" />
+                        <input type="checkbox" bind:checked={steamUntick} class="size-4 shrink-0" />
                         Also untick the {chaptersWord(r.missing.length)} Steam doesn't list
                       </label>
                     {/if}
