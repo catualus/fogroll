@@ -312,8 +312,11 @@
     <div
       class={[
         "grid grid-cols-1 grid-rows-[auto_1fr_auto] gap-x-10 sm:grid-cols-2 sm:grid-rows-[auto_1fr]",
-        (latest || !connection.help) &&
+        // Chrome before 108 has no svh.
+        (latest || !connection.help) && [
           "min-h-[calc(100svh-3.75rem)] sm:min-h-[min(100svh-3.75rem,28rem)]",
+          "not-supports-[height:1svh]:min-h-[calc(100vh-3.75rem)] not-supports-[height:1svh]:sm:min-h-[min(100vh-3.75rem,28rem)]",
+        ],
       ]}
     >
       <header class="font-display text-base text-quiet sm:col-span-2">

@@ -53,6 +53,22 @@
 }
 
 /*
+ * The screen's height for Chrome before 108, which has no `dvh` (phones with Android 6 stay on
+ * 106). The side panels are fixed, so 100% is the screen without the browser's bars.
+ */
+@supports not (height: 1dvh) {
+  .h-dvh {
+    height: 100%;
+  }
+  .max-h-dvh {
+    max-height: 100%;
+  }
+  .min-h-dvh {
+    min-height: 100vh;
+  }
+}
+
+/*
  * A picture made of page elements, laid out for a phone's width or more. Where a zoomed page or
  * large text leaves less, it shrinks whole, as a photo would. Goes inside an @container, and has
  * its height in --tall. Not by `zoom`: Safari (26.0 for one) leaves what's sized in rem as it is.

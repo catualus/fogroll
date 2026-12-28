@@ -41,10 +41,10 @@
     onMenu,
   }: Props = $props();
 
-  /** How wide the portrait is, as its box's classes below have it. */
+  /** How wide the portrait is, as its box's classes below have it (vh, as every browser knows it). */
   const SIZES =
-    "(min-width: 80rem) clamp(12rem, 100svh - 20rem, 21rem), " +
-    "(min-width: 64rem) clamp(12rem, 100svh - 20rem, 18rem), (min-width: 40rem) 11rem, 6.5rem";
+    "(min-width: 80rem) clamp(12rem, 100vh - 20rem, 21rem), " +
+    "(min-width: 64rem) clamp(12rem, 100vh - 20rem, 18rem), (min-width: 40rem) 11rem, 6.5rem";
 
   const killer = $derived(character.role === "killer");
   const whirling = $derived(phase === "spinning" && face !== null);
@@ -71,7 +71,11 @@
   </div>
   {#key character.id}
     <div
-      class="rise relative size-26 shrink-0 [--rise:-7rem] max-[22rem]:size-21 max-[18rem]:size-18 sm:size-44 sm:[--rise:-12rem] lg:mx-auto lg:size-[clamp(12rem,100svh-20rem,18rem)] lg:[--rise:-17rem] xl:size-[clamp(12rem,100svh-20rem,21rem)]"
+      class={[
+        "rise relative size-26 shrink-0 [--rise:-7rem] max-[22rem]:size-21 max-[18rem]:size-18 sm:size-44 sm:[--rise:-12rem] lg:mx-auto lg:size-[clamp(12rem,100svh-20rem,18rem)] lg:[--rise:-17rem] xl:size-[clamp(12rem,100svh-20rem,21rem)]",
+        // Chrome before 108 has no svh.
+        "not-supports-[height:1svh]:lg:size-[clamp(12rem,100vh-20rem,18rem)] not-supports-[height:1svh]:xl:size-[clamp(12rem,100vh-20rem,21rem)]",
+      ]}
     >
       <!-- The side's light: a killer's beats (racing while the roll lands), a survivor's flickers. -->
       <span

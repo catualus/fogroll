@@ -104,7 +104,7 @@
     role="menu"
     tabindex="-1"
     aria-label={label}
-    class="fixed z-50 max-h-[calc(100dvh-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
+    class="fixed z-50 max-h-[calc(100dvh-1rem)] not-supports-[height:1dvh]:max-h-[calc(100%-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-rule bg-raised p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)]"
     style:left="{at.x}px"
     style:top="{at.y}px"
     onkeydown={onKeydown}
