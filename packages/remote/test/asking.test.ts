@@ -4,6 +4,7 @@ import {
   NO_ANSWER,
   NO_HELPER,
   NO_RELAY,
+  QUICK_MS,
   ReplayGuard,
   type ActionMessage,
   type SendResult,
@@ -54,7 +55,7 @@ describe("asking the helper", () => {
   it("waits for the answer to what was asked, and asks once when it comes", async () => {
     asking.ask("win");
     expect(waiting).toBe("win");
-    // Another button waits its turn.
+    // Another button isn't taken meanwhile.
     asking.ask("loss");
     expect(sent).toHaveLength(1);
     expect(last()).toMatchObject({ type: "action", action: "win", at: Date.now() + SKEW });
@@ -123,6 +124,57 @@ describe("asking the helper", () => {
     const id = last().id;
     asking.ask("undo");
     expect(last().id).not.toBe(id);
+  });
+
+  it("counts each quick press of + and −, one after another", async () => {
+    asking.ask("hook");
+    await vi.advanceTimersByTimeAsync(120);
+    asking.ask("hook");
+    asking.ask("hook-minus");
+    expect(sent).toHaveLength(1);
+    asking.heard(state(last().id));
+    expect(sent.map((m) => m.action)).toEqual(["hook", "hook"]);
+    expect(waiting).toBe("hook");
+    // More while the second is on its way comes after what waits already.
+    asking.ask("hook");
+    asking.heard(state(last().id));
+    asking.heard(state(last().id));
+    expect(sent.map((m) => m.action)).toEqual(["hook", "hook", "hook-minus", "hook"]);
+    expect(new Set(sent.map((m) => m.id)).size).toBe(4);
+    asking.heard(state(last().id));
+    expect(waiting).toBeNull();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(sent).toHaveLength(4);
+  });
+
+  it("takes nothing more once it says it's still sending, and drops the rest after no answer", async () => {
+    asking.ask("hook");
+    asking.ask("hook");
+    await vi.advanceTimersByTimeAsync(QUICK_MS);
+    asking.ask("hook");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(said).toBe(NO_ANSWER);
+    const tries = sent.length;
+    // The late answer is for the one press the helper may have heard.
+    asking.heard(state(last().id));
+    expect(sent).toHaveLength(tries);
+    // A result is never taken twice.
+    asking.ask("win");
+    asking.ask("win");
+    asking.heard(state(last().id));
+    expect(waiting).toBeNull();
+    expect(sent.filter((m) => m.action === "win")).toHaveLength(1);
+  });
+
+  it("goes by what the relay kept only when the answer is in it", async () => {
+    asking.ask("win");
+    await vi.advanceTimersByTimeAsync(20_000);
+    // From before the press, for all the phone knows: pressing again is the same request.
+    expect(asking.heard(state(null), true)).toBe(false);
+    asking.ask("win");
+    expect(last().id).toBe(sent[0]!.id);
+    expect(asking.heard(state(last().id), true)).toBe(true);
+    expect(said).toBe("Win recorded. Streak 1.");
   });
 
   it("says whether a vote is to start or to end, which are two requests", async () => {

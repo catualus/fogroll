@@ -21,7 +21,11 @@ export interface LinkOptions {
   relay: string;
   secret: string;
   role: Role;
-  onMessage: (message: unknown) => void;
+  /**
+   * `kept`: it's the helper's last state, which the relay keeps and gives a phone that joins. It
+   * can be hours old.
+   */
+  onMessage: (message: unknown, kept: boolean) => void;
   onChange?: (status: LinkStatus, peers: Peers) => void;
   /** For tests and other runtimes; the browser's own by default. */
   EventSource?: typeof EventSource;
@@ -33,6 +37,12 @@ export interface LinkOptions {
  * hears nothing about it. The relay sends a ping every 25 seconds, so two in a row were missed.
  */
 export const SILENCE_MS = 60_000;
+
+/**
+ * How long connecting may take. On a network that swallows everything a browser waits for minutes,
+ * and one that changed meanwhile isn't noticed.
+ */
+export const CONNECT_MS = 30_000;
 
 /**
  * How long sending may take. A request stuck on a bad network is dropped then, so it can't still
@@ -49,9 +59,14 @@ export class RelayLink {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #delay = 2000;
   #closed = false;
-  /** Whether this connection has had a ping: a relay from before them is silent for hours. */
-  #pinged = false;
-  /** When anything last came in, by the clock: timers stand still while a phone sleeps. */
+  /** Whether this connection was told who's there: what comes before that is what the relay kept. */
+  #met = false;
+  /** The messages being opened, one after another: they're passed on in the order they came. */
+  #opening: Promise<void> = Promise.resolve();
+  /**
+   * When anything last came in, or connecting began, by the clock: timers stand still while a
+   * phone sleeps.
+   */
   #heard = 0;
   #watch: ReturnType<typeof setTimeout> | undefined;
 
@@ -78,19 +93,20 @@ export class RelayLink {
     if (document.visibilityState === "visible") this.check();
   };
 
-  /** Connects again if the relay gave up on this, or has gone quiet. */
+  /** Connects again if the relay gave up on this, has gone quiet, or can't be got through to. */
   check() {
-    if (this.status === "closed" || this.#silent()) this.#reopen();
+    const silent = Date.now() - this.#heard >= this.#patience;
+    if (this.status === "closed" || silent) this.#reopen();
   }
 
-  #silent(): boolean {
-    return this.#pinged && Date.now() - this.#heard >= SILENCE_MS;
+  get #patience(): number {
+    return this.status === "open" ? SILENCE_MS : CONNECT_MS;
   }
 
   #hear() {
     this.#heard = Date.now();
     clearTimeout(this.#watch);
-    if (this.#pinged) this.#watch = setTimeout(() => this.check(), SILENCE_MS);
+    this.#watch = setTimeout(() => this.#reopen(), this.#patience);
   }
 
   #reopen() {
@@ -109,26 +125,27 @@ export class RelayLink {
     const Source = this.#options.EventSource ?? EventSource;
     const source = new Source(`${relay}/${this.#keys.room}/events?as=${role}`);
     this.#source = source;
-    clearTimeout(this.#watch);
-    this.#pinged = false;
+    this.#met = false;
     this.#set("connecting");
+    this.#hear();
     source.onopen = () => {
       this.#delay = 2000;
-      this.#hear();
       this.#set("open");
-    };
-    source.addEventListener("ping", () => {
-      this.#pinged = true;
       this.#hear();
-    });
+    };
+    source.addEventListener("ping", () => this.#hear());
     source.onmessage = (event) => {
       this.#hear();
-      void open(this.#keys.key, this.#incoming, String(event.data)).then((message) => {
-        if (message !== undefined && !this.#closed) this.#options.onMessage(message);
-      });
+      const kept = !this.#met;
+      const pass = async () => {
+        const message = await open(this.#keys.key, this.#incoming, String(event.data));
+        if (message !== undefined && !this.#closed) this.#options.onMessage(message, kept);
+      };
+      this.#opening = this.#opening.then(pass, pass);
     };
     source.addEventListener("peers", (event) => {
       this.#hear();
+      this.#met = true;
       try {
         const peers = JSON.parse(String((event as MessageEvent).data)) as Partial<Peers>;
         this.peers = { helper: peers.helper === true, phones: Number(peers.phones) || 0 };
@@ -138,18 +155,18 @@ export class RelayLink {
       }
     });
     source.onerror = () => {
-      // It knows it's down, and is being retried: no silence to watch for.
-      clearTimeout(this.#watch);
-      this.#pinged = false;
+      this.#met = false;
       // The browser tries again by itself after a dropped connection; after a refusal (the relay
       // full, or down for an update) it gives up, so try again later, waiting longer each time.
       if (source.readyState === 2 && !this.#closed) {
+        clearTimeout(this.#watch);
         this.peers = { helper: false, phones: 0 };
         this.#set("closed");
         this.#retry = setTimeout(() => this.#open(), this.#delay);
         this.#delay = Math.min(this.#delay * 2, 60_000);
       } else if (source.readyState === 0) {
         this.#set("connecting");
+        this.#hear();
       }
     };
   }

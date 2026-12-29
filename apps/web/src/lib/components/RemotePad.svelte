@@ -78,7 +78,8 @@
     class={[
       "rounded-lg font-display transition-[transform,opacity] duration-200 ease-out active:scale-[0.97] active:duration-75 disabled:opacity-45",
       look,
-      pending && pending !== action && (slow ? "opacity-45" : "opacity-75"),
+      // While it takes long nothing more is taken, from the button pressed either.
+      pending && (slow ? "opacity-45" : pending !== action && "opacity-75"),
     ]}
     disabled={!ready || off}
     onclick={() => act(action)}

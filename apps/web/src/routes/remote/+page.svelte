@@ -7,6 +7,7 @@
     NO_HELPER,
     NO_RELAY,
     parseState,
+    QUICK_MS,
     RelayLink,
     type LinkStatus,
     type Peers,
@@ -23,6 +24,7 @@
   import RemoteStage from "#lib/components/RemoteStage.svelte";
   import RemoteStats from "#lib/components/RemoteStats.svelte";
   import { motion } from "#lib/motion.svelte.ts";
+  import { wholePage } from "#lib/site.ts";
 
   /**
    * Phone control for the desktop helper. The helper's Phone page shows a QR code for
@@ -57,7 +59,11 @@
   let status = $state<LinkStatus>("connecting");
   let peers = $state.raw<Peers>({ helper: false, phones: 0 });
   let latest = $state.raw<StateMessage | null>(null);
+  /** What the relay had kept of the helper's, which can be hours old, until something newer comes. */
+  let kept = $state.raw<StateMessage | null>(null);
   let link: RelayLink | null = null;
+  /** The code this tab goes by. */
+  let secret: string | null = null;
   /** Opened from an iPhone's home screen, where a page can't see what Safari keeps. */
   let homeScreen = $state(false);
 
@@ -67,7 +73,6 @@
   /** The last one asked for, and what came of it, for a while. */
   let asked = $state<RemoteAction | null>(null);
   let said = $state("");
-  const SLOW_MS = 400;
   const SAID_MS = 60_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -93,7 +98,7 @@
       if (waiting) {
         if (atOverlay(waiting) !== atOverlay(asked)) said = "";
         asked = waiting;
-        timer = setTimeout(() => (slow = true), SLOW_MS);
+        timer = setTimeout(() => (slow = true), QUICK_MS);
         return;
       }
       said = brief(text);
@@ -121,6 +126,25 @@
     alone = false;
     if (status !== "open" || peers.helper) return;
     const wait = setTimeout(() => (alone = true), ALONE_MS);
+    return () => clearTimeout(wait);
+  });
+
+  /**
+   * What the relay had kept shows only when there's nothing better: with the helper there, it says
+   * itself how things stand, a moment later. Without it, that's the last there is to know. Who's
+   * there comes just after what was kept, hence a short wait then too.
+   */
+  const KEPT_MS = { helper: 1_500, alone: 100 };
+  $effect(() => {
+    if (!kept) return;
+    const state = kept;
+    const wait = setTimeout(
+      () => {
+        kept = null;
+        if (!latest || (state.clock ?? 0) > (latest.clock ?? 0)) latest = state;
+      },
+      peers.helper ? KEPT_MS.helper : KEPT_MS.alone,
+    );
     return () => clearTimeout(wait);
   });
 
@@ -174,18 +198,27 @@
       history.replaceState(history.state, "", location.pathname);
     }
     // With storage blocked (some private modes), the link's code still works until the tab closes.
-    const secret = isSecret(fromLink) ? fromLink : stored(STORE);
-    paired = isSecret(secret);
-    if (!isSecret(secret)) return;
+    const code = isSecret(fromLink) ? fromLink : stored(STORE);
+    paired = isSecret(code);
+    if (!isSecret(code)) return;
+    secret = code;
     let closed = false;
     void RelayLink.connect({
       relay: `${location.origin}/relay`,
-      secret,
+      secret: code,
       role: "phone",
-      onMessage: (message) => {
+      onMessage: (message, old) => {
         const next = parseState(message);
         if (!next) return;
+        // Its clock is as old as it is, so it says nothing of the PC's. With the answer to the last
+        // press in it, it's new enough to show.
+        if (old && !asking.heard(next, old)) {
+          kept = next;
+          return;
+        }
+        kept = null;
         latest = next;
+        if (old) return;
         if (typeof next.clock === "number") skew = next.clock - Date.now();
         asking.heard(next);
         stir();
@@ -207,13 +240,27 @@
     };
   });
 
+  /** A pairing link opened in this tab changes only the end of the address: begin again with it. */
+  async function followLink() {
+    const code = location.hash.slice(1);
+    if (!isSecret(code)) return;
+    store(STORE, code);
+    try {
+      const load = await wholePage();
+      load();
+    } catch {
+      // No connection, so nobody to reach either. The next visit goes by the new code.
+    }
+  }
+
   function unpair() {
     asking.close();
     link?.close();
     link = null;
-    store(STORE, null);
+    // Another tab may have been paired anew since.
+    if (stored(STORE) === secret) store(STORE, null);
     paired = false;
-    latest = null;
+    latest = kept = null;
   }
 
   const connection = $derived(
@@ -242,7 +289,7 @@
 </script>
 
 <!-- Browsers only allow some things right after a touch: keeping the screen on is one. -->
-<svelte:window ontouchend={stir} onclick={stir} />
+<svelte:window ontouchend={stir} onclick={stir} onhashchange={followLink} />
 <svelte:document onvisibilitychange={stir} />
 
 <svelte:head>

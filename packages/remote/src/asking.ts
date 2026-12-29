@@ -21,6 +21,13 @@ const TRIES = 3;
  * Well inside the time the helper remembers what it did (ReplayGuard).
  */
 const SAME_MS = 2 * 60 * 1000;
+/**
+ * An answer usually comes sooner than this. When it doesn't, the page says it's still sending, and
+ * nothing more is taken: the same button pressed again then may only mean "did that work?".
+ */
+export const QUICK_MS = 400;
+/** Buttons that count one up or down each time: two quick presses are two. */
+const COUNTERS: readonly RemoteAction[] = ["hook", "hook-minus"];
 
 export const NO_ANSWER =
   "No answer from the helper. Check it's running, then try again if nothing changed above.";
@@ -50,6 +57,10 @@ export class Asking {
   /** The last request, until it's answered or can't matter any more. */
   #asked: Asked | null = null;
   #waiting = false;
+  /** When the wait began. */
+  #began = 0;
+  /** Counted while waiting: asked for one after another, as each answer comes. */
+  #next: RemoteAction[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: AskingOptions) {
@@ -57,7 +68,12 @@ export class Asking {
   }
 
   ask(action: RemoteAction, vote?: VoteWish) {
-    if (this.#waiting) return;
+    if (this.#waiting) {
+      const quick = Date.now() - this.#began < QUICK_MS;
+      if (quick && COUNTERS.includes(action)) this.#next.push(action);
+      return;
+    }
+    this.#began = Date.now();
     const last = this.#asked;
     const same = last?.action === action && last.vote === vote && Date.now() - last.since < SAME_MS;
     this.#asked = same ? last : { id: newActionId(), action, vote, since: Date.now() };
@@ -84,21 +100,32 @@ export class Asking {
       });
   }
 
-  /** Looks for the answer in what the helper sent. */
-  heard({ reply }: StateMessage) {
-    if (!this.#asked) return;
+  /**
+   * Looks for the answer in what the helper sent; true when it's there. `kept`: it's what the relay
+   * had kept, and may be from before the request.
+   */
+  heard({ reply }: StateMessage, kept = false): boolean {
+    if (!this.#asked) return false;
     if (reply?.id === this.#asked.id) {
       this.#asked = null;
+      const next = this.#next;
       this.#stop(reply.text);
-    } else if (!this.#waiting) {
-      // Given up on, but the phone shows how things stand again: another press is a new request.
-      this.#asked = null;
+      const action = next.shift();
+      if (action) {
+        this.ask(action);
+        this.#next = next;
+      }
+      return true;
     }
+    // Given up on, but the phone shows how things stand again: another press is a new request.
+    if (!this.#waiting && !kept) this.#asked = null;
+    return false;
   }
 
   #stop(said: string) {
     clearTimeout(this.#timer);
     this.#waiting = false;
+    this.#next = [];
     this.#options.onChange(null, said);
   }
 
@@ -106,6 +133,7 @@ export class Asking {
   close() {
     clearTimeout(this.#timer);
     this.#waiting = false;
+    this.#next = [];
     this.#asked = null;
   }
 }

@@ -5,6 +5,12 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- Phone control no longer gets stuck on "No answer from the helper" after a moment without internet,
+  and connects again by itself in more cases.
+- Unpairing all phones hides the pairing code, so whoever saw the old one doesn't see the new one too.
+
 ## 0.2.13
 
 - A chat vote changes only the perk your chat chose. After you'd picked another challenge on the

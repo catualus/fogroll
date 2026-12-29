@@ -73,8 +73,10 @@
 
   async function unpair() {
     confirming = false;
+    // Whoever saw the old code may be watching still, as on a stream.
+    shown = false;
     await phone.unpairAll();
-    helper.announcement = "All phones unpaired. Scan the new code to pair one again.";
+    helper.announcement = "All phones unpaired. Show the new code to pair one again.";
   }
 
   const button =

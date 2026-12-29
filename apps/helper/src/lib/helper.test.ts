@@ -1036,30 +1036,91 @@ describe("a paired phone", () => {
         close() {}
       },
     );
+    /** The network: while it's down nothing arrives; `held` keeps what's sent on its way. */
+    const net = { down: false, tried: 0, held: null as Promise<void> | null };
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       if (url.endsWith(".json")) return Response.json(GERMAN);
+      net.tried++;
+      if (net.down) throw new TypeError("Failed to fetch");
       sent.push(String(init.body));
+      await net.held;
       return new Response(null, { status: 202 });
     });
     const helper = await started();
     await helper.phone.turnOn();
     const { key } = await deriveKeys(helper.phoneSettings.secret!);
     stream.onopen();
-    heard.get("peers")!({ data: '{"helper":true,"phones":1}' });
+    setInterval(() => heard.get("ping")!({ data: "1" }), 25_000);
+    const phones = (count: number) =>
+      heard.get("peers")!({ data: JSON.stringify({ helper: true, phones: count }) });
+    phones(1);
     /** What the phone is sent next. Sealing it is real work: a busy PC can need more than 1 s. */
     const next = async (count = sent.length) => {
       await vi.waitFor(() => expect(sent.length).toBeGreaterThan(count), { timeout: 30_000 });
       return (await open(key, "to-phones", sent.at(-1)!)) as StateMessage;
     };
     await next(0);
-    const ask = async (id: string, action: RemoteAction) => {
+    const ask = async (id: string, action: RemoteAction, at = Date.now()) => {
       const before = sent.length;
-      const message = { type: "action", id, action, at: Date.now() } satisfies ActionMessage;
+      const message = { type: "action", id, action, at } satisfies ActionMessage;
       stream.onmessage({ data: await seal(key, "to-helper", message) });
       return next(before);
     };
-    return { helper, ask };
+    return { helper, ask, net, next, phones, sent };
   }
+
+  it("is sent what got lost on its way, until it's there", async () => {
+    const { helper, net, next, phones, sent } = await paired();
+    phones(0);
+    press("win");
+    // It comes back just as the network is gone, and nothing changes any more.
+    net.down = true;
+    net.tried = 0;
+    phones(1);
+    await vi.waitFor(() => expect(net.tried).toBe(3), { timeout: 30_000 });
+    net.down = false;
+    expect((await next()).view.current).toBe(1);
+    const count = sent.length;
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(sent).toHaveLength(count);
+    helper.phone.close();
+  });
+
+  it("is told how things stand when its request is too old to be done", async () => {
+    const { helper, ask } = await paired();
+    // By the clock of a state from hours ago.
+    const { view, clock, reply } = await ask("a", "win", Date.now() - 180 * MINUTE);
+    expect(view.current).toBe(0);
+    expect(reply).toBeNull();
+    // With that it knows the time, and asks again.
+    expect((await ask("a", "win", clock)).reply!.text).toBe("Win recorded. Streak 1.");
+    helper.phone.close();
+  });
+
+  it("is sent one state at a time, so an older one never comes last", async () => {
+    const { helper, net, next, sent } = await paired();
+    let arrive!: () => void;
+    net.held = new Promise((done) => (arrive = done));
+    const count = sent.length;
+    // The window sends each change (Main.svelte).
+    const win = async () => {
+      helper.results.enter({ outcome: "win" });
+      helper.phone.update();
+      await vi.advanceTimersByTimeAsync(2000);
+    };
+    void win();
+    expect((await next(count)).view.current).toBe(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    await win();
+    await win();
+    expect(sent).toHaveLength(count + 1);
+    net.held = null;
+    arrive();
+    expect((await next(count + 1)).view.current).toBe(3);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sent).toHaveLength(count + 2);
+    helper.phone.close();
+  });
 
   it("is answered again when it asks again, and its request is done once", async () => {
     const { helper, ask } = await paired();

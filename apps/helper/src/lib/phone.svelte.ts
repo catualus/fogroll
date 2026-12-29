@@ -36,6 +36,12 @@ export const RELAY = `${SITE}/relay`;
 /** How many answers are kept: phones ask again within minutes, and few are paired. */
 const ANSWERS = 20;
 
+/** Changes this close together (ms) go to the phones as one message. */
+const TOGETHER = 80;
+/** How long until a message that got lost is sent again (ms): twice as long each time, up to this. */
+const AGAIN = 2_000;
+const AGAIN_MOST = 30_000;
+
 export class Phone {
   /** off: phone control isn't on. */
   status = $state<LinkStatus | "off">("off");
@@ -49,6 +55,11 @@ export class Phone {
   /** The latest answers, by request, for a phone that asks again as it never got one. */
   #answers = new Map<string, string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether a message is on its way, and whether there's more to say once it's there. */
+  #sending = false;
+  #more = false;
+  /** Messages lost in a row. */
+  #lost = 0;
 
   constructor(helper: Helper) {
     this.#helper = helper;
@@ -105,8 +116,11 @@ export class Phone {
   close() {
     this.#attempt++;
     clearTimeout(this.#timer);
+    this.#timer = undefined;
     this.#link?.close();
     this.#link = null;
+    this.#sending = this.#more = false;
+    this.#lost = 0;
     this.status = "off";
     this.peers = { helper: false, phones: 0 };
   }
@@ -115,9 +129,11 @@ export class Phone {
     const action = parseAction(message);
     if (!action) return;
     if (!this.#guard.accept(action)) {
-      // Done already: only the answer is sent again.
+      // Done already: only the answer is sent again. Or it was sent too long ago, by the clock of a
+      // phone that missed the last state: with a new one it's right when it asks again.
       const text = this.#answers.get(action.id);
       if (text !== undefined) this.#answer(action.id, text);
+      else this.update();
       return;
     }
     const helper = this.#helper;
@@ -147,30 +163,57 @@ export class Phone {
 
   /**
    * Sends the phones the current state, soon: changes that come together go as one message. The
-   * relay keeps the last one, so a phone that connects later sees it straight away.
+   * relay keeps the last one, for a phone that connects while the helper is away.
    */
-  update() {
+  update(after = TOGETHER) {
     if (!this.#link) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      const link = this.#link;
-      // With no phone there, nothing is sent: one joining is sent the state then (see onChange).
-      if (!link || this.status !== "open" || this.peers.phones === 0) return;
-      // The overlay's own: how it looks, and the notice it shows for a few seconds.
-      const { opacity: _o, scale: _s, corner: _c, notice: _n, ...view } = this.#helper.view;
-      const message: StateMessage = {
-        type: "state",
-        view,
-        pad: this.#helper.pad,
-        history: this.#history(),
-        stats: this.#stats(),
-        reply: this.#reply,
-        clock: Date.now(),
-      };
-      fit(message);
-      this.#reply = null;
-      void link.send(message);
-    }, 80);
+      this.#timer = undefined;
+      void this.#send();
+    }, after);
+  }
+
+  /**
+   * Sends the state as it is now. One message at a time, so none overtakes the next and leaves the
+   * phones with the older one. One that got lost is made up for: nothing else may change for hours.
+   */
+  async #send() {
+    const link = this.#link;
+    // With no phone there, nothing is sent: one joining is sent the state then (see onChange).
+    if (!link || this.status !== "open" || this.peers.phones === 0) return;
+    if (this.#sending) {
+      this.#more = true;
+      return;
+    }
+    // The overlay's own: how it looks, and the notice it shows for a few seconds.
+    const { opacity: _o, scale: _s, corner: _c, notice: _n, ...view } = this.#helper.view;
+    const message: StateMessage = {
+      type: "state",
+      view,
+      pad: this.#helper.pad,
+      history: this.#history(),
+      stats: this.#stats(),
+      reply: this.#reply,
+      clock: Date.now(),
+    };
+    fit(message);
+    this.#reply = null;
+    this.#more = false;
+    this.#sending = true;
+    const sent = (await link.send(message).catch(() => "failed")) === "sent";
+    // Closed meanwhile, or connected anew.
+    if (link !== this.#link) return;
+    this.#sending = false;
+    if (sent) {
+      this.#lost = 0;
+      if (this.#more) this.update(0);
+      return;
+    }
+    this.#reply ??= message.reply;
+    const wait = Math.min(AGAIN * 2 ** this.#lost++, AGAIN_MOST);
+    // Unless something changed just now, which is about to be sent anyway.
+    if (this.#timer === undefined) this.update(wait);
   }
 
   /** The last ten results, as the phone lists them. */
