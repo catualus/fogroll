@@ -98,6 +98,31 @@ export const prepareUpdate = () => invoke<void>("prepare_update");
  */
 export const steamAchievements = (profile: string) =>
   invoke<string>("steam_achievements", { profile });
+
+/** Whose Twitch chat can vote. The Rust side keeps the sign-in itself (twitch.rs). */
+export interface TwitchStatus {
+  /** Whether this helper can sign in to Twitch at all. */
+  available: boolean;
+  /** The channel that's signed in, by the name in its address. */
+  login: string | null;
+}
+export const twitchStatus = () => invoke<TwitchStatus>("twitch_status");
+/** The same, after asking Twitch whether the helper is still let in. */
+export const twitchCheck = () => invoke<TwitchStatus>("twitch_check");
+/** Begins signing in: the code to confirm on Twitch's page. Rejects with a message. */
+export const twitchSignIn = () => invoke<string>("twitch_sign_in");
+/**
+ * Resolves once the code is confirmed, which can take minutes, or the sign-in is called off.
+ * Rejects with a message when it won't be confirmed any more.
+ */
+export const twitchConfirmed = () => invoke<TwitchStatus>("twitch_confirmed");
+/** Has the chat's messages sent to a connection to Twitch, by its session's ID (chat.ts). */
+export const twitchListen = (session: string) => invoke<void>("twitch_listen", { session });
+/** Signs out, or calls off a sign-in that waits. */
+export const twitchSignOut = () => invoke<void>("twitch_sign_out");
+/** Opens a web page in the browser: Twitch's for the sign-in that waits, or Fogroll's own. */
+export const openPage = (page: "twitch" | "privacy") => invoke<void>("open_page", { page });
+
 export const gameStatus = () => invoke<GameStatus>("game_status");
 
 /** A picture of the game's window, saved for the scoreboard reader to learn from. */

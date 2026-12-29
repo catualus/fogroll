@@ -16,6 +16,7 @@ mod session;
 mod steam;
 mod stream;
 mod text_size;
+mod twitch;
 mod watcher;
 
 use std::path::{Path, PathBuf};
@@ -410,6 +411,75 @@ fn steam_achievements(profile: String) -> Result<String, String> {
     steam::achievements_xml(&profile)
 }
 
+/// Asks something of Twitch (twitch.rs), away from the threads the other commands share, as an
+/// answer can take a while.
+async fn ask_twitch<T: Send + 'static>(
+    app: AppHandle,
+    ask: impl FnOnce(&twitch::Twitch) -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || ask(&app.state::<twitch::Twitch>()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Whose Twitch chat can vote, as far as the helper knows.
+#[tauri::command]
+fn twitch_status(twitch: tauri::State<twitch::Twitch>) -> twitch::Status {
+    twitch.status()
+}
+
+/// The same, after asking Twitch.
+#[tauri::command]
+async fn twitch_check(app: AppHandle) -> Result<twitch::Status, String> {
+    ask_twitch(app, |twitch| twitch.check()).await
+}
+
+/// Begins signing in: returns the code to confirm on Twitch's page.
+#[tauri::command]
+async fn twitch_sign_in(app: AppHandle) -> Result<String, String> {
+    ask_twitch(app, |twitch| twitch.sign_in()).await?
+}
+
+/// Returns once the code is confirmed, which can take minutes, or won't be any more.
+#[tauri::command]
+async fn twitch_confirmed(app: AppHandle) -> Result<twitch::Status, String> {
+    ask_twitch(app, |twitch| twitch.confirmed()).await?
+}
+
+/// Has chat messages sent to the window's connection to Twitch, `session`.
+#[tauri::command]
+async fn twitch_listen(app: AppHandle, session: String) -> Result<(), String> {
+    ask_twitch(app, move |twitch| twitch.listen(&session)).await?
+}
+
+#[tauri::command]
+async fn twitch_sign_out(app: AppHandle) -> Result<(), String> {
+    ask_twitch(app, |twitch| twitch.sign_out()).await?
+}
+
+/// The pages the window can open in the browser.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Page {
+    /// Twitch's, for the sign-in that's waiting.
+    Twitch,
+    /// What Fogroll does with people's data.
+    Privacy,
+}
+
+#[tauri::command(async)]
+fn open_page(twitch: tauri::State<twitch::Twitch>, page: Page) -> Result<(), String> {
+    let address = match page {
+        Page::Twitch => twitch.page().ok_or("That sign-in is over. Begin a new one.")?,
+        Page::Privacy => "https://fogroll.catualus.dev/privacy/".into(),
+    };
+    if browse(&address) {
+        Ok(())
+    } else {
+        Err("Windows couldn't open your browser.".into())
+    }
+}
+
 /// Whether closing keeps the helper in the tray, and whether it starts with Windows.
 #[tauri::command]
 fn desktop_status(app: AppHandle) -> desktop::DesktopStatus {
@@ -572,14 +642,49 @@ mod only_one {
     }
 }
 
+/// Opens a web page in the person's browser; false when Windows couldn't, which it then says too.
+#[cfg(windows)]
+fn browse(address: &str) -> bool {
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let page: Vec<u16> = address.encode_utf16().chain([0]).collect();
+    // On a thread of its own, as Windows may start the browser through COM, which each thread has
+    // to be made ready for in its own way.
+    let opening = std::thread::spawn(move || {
+        // SAFETY: opens that address, which ends in a zero; a zeroed struct means nothing else is
+        // asked for. COM is let go of again if this got it.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            let mut open: SHELLEXECUTEINFOW = std::mem::zeroed();
+            open.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            // Done before it returns, as the thread ends right after, and the program may too.
+            open.fMask = SEE_MASK_NOASYNC;
+            open.lpFile = page.as_ptr();
+            open.nShow = SW_SHOWNORMAL;
+            let opened = ShellExecuteExW(&mut open) != 0;
+            if com.is_ok() {
+                CoUninitialize();
+            }
+            opened
+        }
+    });
+    opening.join().unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn browse(_address: &str) -> bool {
+    false
+}
+
 /// Whether this PC has Microsoft's WebView2, which draws the windows. Without it, as some
 /// clean-up tools leave a PC, says so and offers to download it.
 #[cfg(windows)]
 fn has_webview() -> bool {
-    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDYES, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONWARNING, MB_YESNO};
 
     if tauri::webview_version().is_ok() {
         return true;
@@ -589,19 +694,7 @@ fn has_webview() -> bool {
         Fogroll Helper again.";
     if message::show("Fogroll Helper", text, MB_YESNO | MB_ICONWARNING) == IDYES {
         // The download the helper's own installer uses too.
-        let page: Vec<u16> =
-            "https://go.microsoft.com/fwlink/p/?LinkId=2124703\0".encode_utf16().collect();
-        // SAFETY: opens that address, which ends in a zero, in the person's browser; a zeroed
-        // struct means nothing else is asked for.
-        unsafe {
-            let mut open: SHELLEXECUTEINFOW = std::mem::zeroed();
-            open.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-            // Done before it returns, as this program ends right after.
-            open.fMask = SEE_MASK_NOASYNC;
-            open.lpFile = page.as_ptr();
-            open.nShow = SW_SHOWNORMAL;
-            ShellExecuteExW(&mut open);
-        }
+        browse("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
     }
     false
 }
@@ -677,6 +770,7 @@ pub fn run() {
                 placement: Mutex::new(overlay::Placement::default()),
                 stream: stream::Stream::start(&handle),
             });
+            app.manage(twitch::Twitch::load(&handle));
             // The windows are made only now ("create": false in tauri.conf.json): made earlier,
             // a fast page could call a command before the state above exists. The main window
             // comes last, once the overlay is made and click-through, as it shows the overlay.
@@ -750,6 +844,13 @@ pub fn run() {
             desktop_status,
             prepare_update,
             steam_achievements,
+            twitch_status,
+            twitch_check,
+            twitch_sign_in,
+            twitch_confirmed,
+            twitch_listen,
+            twitch_sign_out,
+            open_page,
             set_close_to_tray,
             set_start_with_windows
         ]))
