@@ -246,6 +246,10 @@
 <svelte:head>
   <title>Phone control · Fogroll</title>
   <meta name="robots" content="noindex" />
+  <!-- On top of the site's own policy (vite.config.ts): here only this site's scripts run. It keeps
+       out the visit counter that Cloudflare adds to every page, as this one's address can hold the
+       pairing secret. The site's policy still says which inline scripts may run. -->
+  <meta http-equiv="content-security-policy" content="script-src 'self' 'unsafe-inline'" />
 </svelte:head>
 
 {#snippet toggle({ on, words, idle = false, ...rest }: Toggle)}

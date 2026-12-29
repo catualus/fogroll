@@ -52,7 +52,8 @@ export default defineConfig({
       // nginx sends it (deploy/).
       // The one outside script is Cloudflare Web Analytics, which Cloudflare's proxy adds to every
       // page: cookieless visit counts, loaded from static.cloudflareinsights.com and reported to
-      // cloudflareinsights.com. Cloudflare's inline bot-detection snippet changes on every
+      // /cdn-cgi/rum on this site's own address, or to cloudflareinsights.com. Phone control keeps
+      // it out (routes/remote). Cloudflare's inline bot-detection snippet changes on every
       // request, so it can't be hashed and stays blocked.
       csp: {
         mode: "hash",

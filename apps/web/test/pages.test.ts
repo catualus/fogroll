@@ -86,6 +86,18 @@ describe("the script in every page's HTML", () => {
   });
 });
 
+// Cloudflare adds its visit counter to every page, and this one's address can hold the pairing secret.
+describe("phone control", () => {
+  it("lets no script run but the site's own, whatever is added on the way to the phone", () => {
+    const head = /<svelte:head>([^]*)<\/svelte:head>/.exec(read("src/routes/remote/+page.svelte"));
+    const policies = all(
+      head?.[1] ?? "",
+      /<meta\s+http-equiv="content-security-policy"\s+content="([^"]*)"/g,
+    );
+    expect(policies).toEqual(["script-src 'self' 'unsafe-inline'"]);
+  });
+});
+
 const sources = readdirSync(new URL("../src", import.meta.url), {
   recursive: true,
   encoding: "utf8",
