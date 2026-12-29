@@ -16,7 +16,7 @@ const pages = readdirSync(routes, { recursive: true, encoding: "utf8" })
     address: `https://fogroll.catualus.dev/${file.replace("+page.svelte", "")}`,
     source: read(`src/routes/${file}`),
   }))
-  // Phone control: its links hold a secret, so it stays out of search results.
+  // Those that stay out of search results: phone control, whose links hold a secret, and privacy.
   .filter(({ source }) => !source.includes('content="noindex"'));
 
 describe("the pages, for search engines", () => {

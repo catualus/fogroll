@@ -206,7 +206,7 @@
           <h2 id="private-title" class="font-display text-lg font-semibold">Private</h2>
           <p class="mt-1 text-sm text-quiet">
             Your results and loadout are encrypted on this PC and on your phone. They pass through a
-            relay on fogroll.catualus.dev, which can't read them and keeps nothing.
+            relay on fogroll.catualus.dev, which can't read them.
           </p>
         </section>
       </aside>

@@ -155,7 +155,8 @@
               Icons from <a class={link} href={iconSource.url}>{iconSource.name}</a>.
             {/if}
             Source code on <a class={link} href="https://github.com/catualus/fogroll">GitHub</a>,
-            under the MIT license.
+            under the MIT license. <a class={link} href="/privacy/">Privacy</a>: what's kept about
+            you, and where.
           </p>
         </div>
       </div>
