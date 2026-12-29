@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.12
 
 - Streaming on Twitch? Your chat can vote on which perk is rolled again. Sign in on the Overlay page,
   then start a vote from the Run page, with a hotkey or from your phone.
