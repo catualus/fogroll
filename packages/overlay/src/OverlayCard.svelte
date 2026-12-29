@@ -27,19 +27,28 @@
     <div class="flex min-w-[4.25rem] shrink-0 border-r border-rule/70 pr-3 [&>*]:flex-1">
       <StreakPiece {view} {animate} />
     </div>
-    <div class="flex max-w-[14rem] min-w-0 flex-col justify-center gap-2">
-      <LoadoutPiece {view} />
+    <div
+      class={[
+        "flex max-w-[14rem] min-w-0 flex-col justify-center",
+        view.vote ? "gap-1.5" : "gap-2",
+      ]}
+    >
+      <LoadoutPiece {view} {animate} />
       {#if view.notice}
-        <!-- What a hotkey just did takes the results' place for a few seconds. -->
+        <!-- What a hotkey just did takes the results' place for a few seconds. While chat votes, there
+             are none, and it takes the place of the vote's last line. -->
         {#key view.notice.id}
           <p
-            class="fogroll-notice line-clamp-2 font-display text-sm leading-tight text-balance text-ink"
+            class={[
+              "fogroll-notice font-display text-sm leading-tight text-balance text-ink",
+              view.vote ? "line-clamp-1" : "line-clamp-2",
+            ]}
             in:fade={{ duration: animate ? 120 : 0 }}
           >
             {view.notice.text}
           </p>
         {/key}
-      {:else if view.recent.length > 0}
+      {:else if !view.vote && view.recent.length > 0}
         <!-- Before the first result there's nothing to show, so no room is kept for it. -->
         <ResultsPiece {view} />
       {/if}

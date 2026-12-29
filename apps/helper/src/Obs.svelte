@@ -11,7 +11,9 @@
   const [, , token = "", name = ""] = location.pathname.split("/");
   const piece = STREAM_PIECES.find((p) => p.id === name) as StreamPiece | undefined;
 
-  let view = $state.raw<OverlayView | null>(null);
+  let sent = $state.raw<OverlayView | null>(null);
+  /** Hotkey notices are for the player, not the stream. */
+  const view = $derived(sent && { ...sent, opacity: 1, scale: 1, notice: null });
   let width = $state(0);
   let height = $state(0);
   /** Drawn to fill the browser source: its width and height in OBS set the size. */
@@ -19,10 +21,10 @@
 
   onMount(() => {
     const events = new EventSource(`/obs/${token}/events`);
-    events.onmessage = (event) => (view = JSON.parse(event.data) as OverlayView);
+    events.onmessage = (event) => (sent = JSON.parse(event.data) as OverlayView);
     // Closed for good (not just reconnecting): the address was replaced, so show nothing.
     events.onerror = () => {
-      if (events.readyState === EventSource.CLOSED) view = null;
+      if (events.readyState === EventSource.CLOSED) sent = null;
     };
     return () => events.close();
   });
@@ -37,8 +39,7 @@
 {#if view && piece && !(piece.id === "results" && view.recent.length === 0)}
   <div class="origin-top-left" style:zoom aria-hidden="true">
     {#if piece.id === "card"}
-      <!-- Hotkey notices are for the player, not the stream. -->
-      <OverlayCard view={{ ...view, opacity: 1, scale: 1, notice: null }} />
+      <OverlayCard {view} />
     {:else}
       <div class="p-1">
         <div
@@ -52,7 +53,7 @@
           {#if piece.id === "streak"}
             <StreakPiece {view} />
           {:else if piece.id === "loadout"}
-            <LoadoutPiece {view} />
+            <LoadoutPiece {view} alone />
           {:else}
             <ResultsPiece {view} />
           {/if}

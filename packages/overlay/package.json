@@ -8,6 +8,7 @@
   "exports": {
     "./overlay.css": "./overlay.css",
     "./view.ts": "./src/view.ts",
+    "./Countdown.svelte": "./src/Countdown.svelte",
     "./OverlayCard.svelte": "./src/OverlayCard.svelte",
     "./LoadoutPiece.svelte": "./src/LoadoutPiece.svelte",
     "./ResultsPiece.svelte": "./src/ResultsPiece.svelte",
