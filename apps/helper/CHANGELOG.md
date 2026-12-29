@@ -10,6 +10,8 @@ released yet goes under "Next", which becomes the version's number when it is
 - The big portrait beside your loadout is sharper, most of all on high-resolution screens.
 - The OBS sources look right in OBS 28 to 30 too. There, the diamonds were squares and the letters
   for wins and losses couldn't be read.
+- With a challenge on, the overlay's lower edge is no longer cut off while a hotkey's message takes
+  two lines.
 
 ## 0.2.11
 

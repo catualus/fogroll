@@ -33,7 +33,8 @@
         <span class="block truncate font-display text-sm leading-tight text-quiet">
           Win: {view.rule}
         </span>
-        {#if view.challenge}
+        <!-- Without it, a notice has room for its two lines. -->
+        {#if view.challenge && !view.notice}
           <span class="block truncate font-display text-xs leading-tight text-accent">
             {view.challenge}
           </span>
