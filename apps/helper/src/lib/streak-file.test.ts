@@ -140,7 +140,8 @@ describe("opening the saved streak", () => {
     await file.open(damaged);
     expect(file.streak.log).toHaveLength(2);
     expect(notes).toHaveLength(1);
-    expect(file.lost).toBe(false);
+    // Older than what was last synced, so it's not to be sent.
+    expect(file.lost).toBe(true);
   });
 
   it("counts as lost with a daily copy or nothing left, so sync doesn't send it over a good one", async () => {

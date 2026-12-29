@@ -36,6 +36,21 @@ describe("mergeHistories", () => {
     expect(mergeHistories(there, here)).toEqual(mergeHistories(here, there));
   });
 
+  it("leaves out what one of them has cleared or tuned since, unless it was rolled again", () => {
+    const past = [
+      { code: "c=b", at: 20 },
+      { code: "c=a", at: 10 },
+    ];
+    const rolled = [{ code: "c=c", at: 30 }, ...past];
+    expect(mergeHistories([], rolled, past)).toEqual([{ code: "c=c", at: 30 }]);
+    const tuned = [{ code: "c=b2", at: 25 }, past[1]!];
+    const both = mergeHistories(tuned, rolled, past);
+    expect(both.map((e) => e.code)).toEqual(["c=c", "c=b2", "c=a"]);
+    expect(mergeHistories(rolled, tuned, past)).toEqual(both);
+    const again = [{ code: "c=a", at: 40 }];
+    expect(mergeHistories([], again, past)).toEqual(again);
+  });
+
   it("keeps at most the limit, dropping the oldest", () => {
     const many = (from: number) =>
       Array.from({ length: HISTORY_LIMIT }, (_, i) => ({ code: `c=${from + i}`, at: from + i }));

@@ -282,21 +282,38 @@ export interface SyncSide {
   /**
    * Both changed since they last met: the text to keep, or null to ask the person. `first` is true
    * when this device meets the section for the first time, as when it joins a code: there's no
-   * shared past, only two versions.
+   * shared past, only two versions. `past` is the text both had when they last met, for a side that
+   * `remembers` it; null when it isn't known, as after an update from a version that didn't.
    */
-  merge(local: string, remote: Section, first: boolean): string | null;
+  merge(local: string, remote: Section, first: boolean, past: string | null): string | null;
+  /** Whether `merge` needs that text. It's kept with what the device remembers, so a small one. */
+  remembers?: boolean;
+  /**
+   * Whether what `read` gives is also saved on this device. If it isn't, the next start has an
+   * older one, which mustn't pass for a change made since and go over the copy.
+   */
+  stored?(): boolean | Promise<boolean>;
 }
+
+type BySection = Partial<Record<string, string>>;
 
 /** What a device remembers of the last copy it met. */
 export interface SyncPoint {
   rev: number;
   /** Each section's digest at that point. */
-  base: Partial<Record<string, string>>;
+  base: BySection;
   /**
    * The digest of this device's own text at that point, where it isn't `base`: a newer version's
    * additions, which this one doesn't keep, are then no change made here to send back without them.
    */
-  here?: Partial<Record<string, string>>;
+  here?: BySection;
+  /** The text at that point, of the sections whose merge needs it. */
+  past?: BySection;
+  /**
+   * What was being sent, as `base` and `here` would be then. The copy can have it though this device
+   * never heard so, with the connection lost before the answer: it's no other device's change.
+   */
+  sent?: { base: BySection; here: BySection };
 }
 
 /** A section that changed both here and elsewhere, waiting on the person. */
@@ -304,6 +321,15 @@ export interface Conflict {
   name: SectionName;
   local: string;
   remote: Section;
+}
+
+/**
+ * A conflict as the person answered it. The answer counts only while what it gives up is what they
+ * saw: a match played since, on either side, is another matter to ask about.
+ */
+export interface Choice {
+  keep: "local" | "remote";
+  seen: Conflict;
 }
 
 export interface SyncReport {
@@ -343,28 +369,56 @@ export function decide(
 /** How many times a sync starts over when another device saved first. */
 const ATTEMPTS = 4;
 
+/** What was met of each section, as a SyncPoint keeps it. */
+type Met = Required<Pick<SyncPoint, "base" | "here" | "past">>;
+
+const pointOf = (rev: number, { base, here, past }: Met, sent?: SyncPoint["sent"]): SyncPoint => ({
+  rev,
+  base: { ...base },
+  here: { ...here },
+  ...(Object.keys(past).length > 0 && { past: { ...past } }),
+  ...(sent && { sent }),
+});
+
+export interface SyncOnceOptions {
+  /** The conflicts the person has answered. */
+  choices?: Partial<Record<SectionName, Choice>>;
+  now?: () => number;
+  /** Asked just before saving: once the code was given up, the copy stays as it is, or gone. */
+  wanted?: () => boolean;
+  /**
+   * Keeps what's been met so far, with what's about to be sent: called just before each save, and
+   * when this starts over having taken something. A save can fail, or its answer never come.
+   */
+  remember?: (point: SyncPoint) => Promise<void> | void;
+}
+
 /**
  * Meets the copy once: takes, sends and merges each side's section, then saves the copy if this
- * device changed it. `choices` settles conflicts the person has answered. `wanted` is asked just
- * before saving: once the code was given up, the copy stays as it is, or gone.
+ * device changed it.
  */
 export async function syncOnce(
   store: SlotStore,
   point: SyncPoint,
   sides: readonly SyncSide[],
-  choices: Partial<Record<SectionName, "local" | "remote">> = {},
-  now: () => number = Date.now,
-  wanted: () => boolean = () => true,
+  { choices = {}, now = Date.now, wanted = () => true, remember }: SyncOnceOptions = {},
 ): Promise<SyncReport> {
-  const base = { ...point.base };
-  const here = { ...point.here };
+  const met: Met = { base: { ...point.base }, here: { ...point.here }, past: { ...point.past } };
+  /** Notes in `to` that this device has met `text`, holding what `mine` is the digest of. */
+  const meet = (to: Met, side: SyncSide, text: string, its: string, mine: string) => {
+    to.base[side.name] = its;
+    to.here[side.name] = mine;
+    if (side.remembers) to.past[side.name] = text;
+  };
+  let { sent } = point;
   const took = new Set<SectionName>();
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const remote = await store.get();
+    const rev = remote?.rev ?? 0;
     const sections = { ...remote?.doc.sections };
-    /** What to remember once the save lands; not before, or a lost save would look synced. */
-    const pending = { base: {} as Record<string, string>, here: {} as Record<string, string> };
-    const sent: SectionName[] = [];
+    /** What's met once the save lands; not before, or a lost save would look synced. */
+    const pending: Met = { base: {}, here: {}, past: {} };
+    const sending: SectionName[] = [];
     const conflicts: Conflict[] = [];
     const outdated: SectionName[] = [];
     let changed = false;
@@ -378,29 +432,30 @@ export async function syncOnce(
       }
       const localDigest = await digest(local);
       const remoteDigest = there ? await digest(there.data) : null;
+      // It did arrive, though its answer never came: that's when they last met.
+      if (there && remoteDigest !== null && sent?.base[side.name] === remoteDigest) {
+        meet(met, side, there.data, remoteDigest, sent.here[side.name] ?? remoteDigest);
+      }
+      const base = met.base[side.name] ?? null;
       const decision = decide(
         { digest: localDigest, empty: side.empty(local) },
         remoteDigest,
-        base[side.name] ?? null,
-        here[side.name] ?? base[side.name] ?? null,
+        base,
+        met.here[side.name] ?? base,
       );
       let keep: string | null;
       if (decision === "same") {
-        if (remoteDigest !== null) {
-          base[side.name] = remoteDigest;
-          here[side.name] = localDigest;
+        if (there && remoteDigest !== null) {
+          meet(met, side, there.data, remoteDigest, localDigest);
         }
         continue;
       } else if (decision === "take") keep = there!.data;
       else if (decision === "send") keep = local;
       else {
         const choice = choices[side.name];
-        keep =
-          choice === "local"
-            ? local
-            : choice === "remote"
-              ? there!.data
-              : side.merge(local, there!, (base[side.name] ?? null) === null);
+        if (choice?.keep === "local" && choice.seen.remote.data === there!.data) keep = local;
+        else if (choice?.keep === "remote" && choice.seen.local === local) keep = there!.data;
+        else keep = side.merge(local, there!, base === null, met.past[side.name] ?? null);
         if (keep === null) {
           conflicts.push({ name: side.name, local, remote: there! });
           continue;
@@ -420,25 +475,29 @@ export async function syncOnce(
         mine = side.read();
         took.add(side.name);
       }
-      const remember = kept === remoteDigest ? { base, here } : pending;
-      remember.base[side.name] = kept;
-      remember.here[side.name] = await digest(mine);
-      if (kept !== remoteDigest) {
+      if (kept === remoteDigest) meet(met, side, keep, kept, await digest(mine));
+      else {
+        // Settled with the copy as it is: whatever comes of the save, what's here goes on from it.
+        if (decision === "conflict") meet(met, side, there!.data, remoteDigest!, remoteDigest!);
+        meet(pending, side, keep, kept, await digest(mine));
         sections[side.name] = { at: now(), data: keep };
-        sent.push(side.name);
+        sending.push(side.name);
       }
     }
 
-    if (changed) continue;
-    const report = { took: [...took], sent, conflicts, outdated };
-    const rev = remote?.rev ?? 0;
-    if (sent.length === 0) return { point: { rev, base, here }, ...report };
+    if (changed) {
+      if (took.size > 0) await remember?.(pointOf(rev, met, sent));
+      continue;
+    }
+    const report = { took: [...took], sent: sending, conflicts, outdated };
+    if (sending.length === 0) return { point: pointOf(rev, met), ...report };
+    sent = { base: pending.base, here: pending.here };
+    await remember?.(pointOf(rev, met, sent));
     if (!wanted()) return { point, ...report, sent: [] };
     const saved = await store.put(rev, { version: 1, sections });
     if (saved.ok) {
-      Object.assign(base, pending.base);
-      Object.assign(here, pending.here);
-      return { point: { rev: saved.rev, base, here }, ...report };
+      for (const key of ["base", "here", "past"] as const) Object.assign(met[key], pending[key]);
+      return { point: pointOf(saved.rev, met), ...report };
     }
     // Another device saved first: meet its copy instead.
   }
@@ -461,15 +520,39 @@ export function parseSyncSaved(raw: string | null): SyncSaved | null {
     const v = JSON.parse(raw ?? "null") as Partial<SyncSaved> | null;
     const code = typeof v?.code === "string" ? parseSyncCode(v.code) : null;
     if (!code || typeof v?.rev !== "number" || typeof v.base !== "object" || !v.base) return null;
-    const digests = (from: object) =>
-      Object.fromEntries(Object.entries(from).filter(([, d]) => typeof d === "string"));
-    const base = digests(v.base);
-    // Missing in what versions before it saved.
-    const here = typeof v.here === "object" && v.here ? { here: digests(v.here) } : {};
-    return { code, rev: v.rev, base, ...here };
+    const texts = (from: unknown): BySection | null =>
+      typeof from === "object" && from !== null
+        ? Object.fromEntries(Object.entries(from).filter(([, text]) => typeof text === "string"))
+        : null;
+    // Each missing in what versions before it saved.
+    const [here, past] = [texts(v.here), texts(v.past)];
+    const sent = { base: texts(v.sent?.base), here: texts(v.sent?.here) };
+    return {
+      code,
+      rev: v.rev,
+      base: texts(v.base)!,
+      ...(here && { here }),
+      ...(past && { past }),
+      ...(sent.base && sent.here && { sent: { base: sent.base, here: sent.here } }),
+    };
   } catch {
     return null;
   }
+}
+
+/** `saved` with one section's last meeting as `from` has it, or forgotten where that has none. */
+function withSection(saved: SyncSaved, name: SectionName, from: SyncPoint | null): SyncSaved {
+  const as = (all: BySection = {}, its: BySection = {}): BySection => {
+    const { [name]: _, ...others } = all;
+    return its[name] === undefined ? others : { ...others, [name]: its[name] };
+  };
+  return {
+    ...saved,
+    base: as(saved.base, from?.base),
+    here: as(saved.here, from?.here),
+    ...(saved.past && { past: as(saved.past, from?.past) }),
+    ...(saved.sent && { sent: { base: as(saved.sent.base), here: as(saved.sent.here) } }),
+  };
 }
 
 /**
@@ -480,10 +563,7 @@ export function parseSyncSaved(raw: string | null): SyncSaved | null {
  */
 export function forgetSection(raw: string | null, name: SectionName): string | null {
   const saved = parseSyncSaved(raw);
-  if (!saved) return raw;
-  const { [name]: _, ...base } = saved.base;
-  const { [name]: __, ...here } = saved.here ?? {};
-  return JSON.stringify({ ...saved, base, here } satisfies SyncSaved);
+  return saved ? JSON.stringify(withSection(saved, name, null)) : raw;
 }
 
 export interface SyncerOptions {
@@ -521,7 +601,7 @@ export class Syncer {
   outdated: SectionName[] = [];
   readonly #options: SyncerOptions;
   #store: SlotStore | null = null;
-  #choices: Partial<Record<SectionName, "local" | "remote">> = {};
+  #choices: Partial<Record<SectionName, Choice>> = {};
   #running: Promise<void> | null = null;
   #again = false;
   #soon: ReturnType<typeof setTimeout> | undefined;
@@ -577,8 +657,7 @@ export class Syncer {
       else this.#off();
     } else if (saved && !this.#running) {
       // An older meeting would make what the other window took look like a change made here.
-      this.saved = saved;
-      this.#written = JSON.stringify(saved);
+      this.saved = this.#kept = saved;
     }
   }
 
@@ -675,10 +754,20 @@ export class Syncer {
   /** The code whose copy is being deleted. */
   #deleting: string | null = null;
 
-  /** Settles a conflict: keep this device's section or the synced one. */
+  /**
+   * Settles a conflict: keep this device's section or the synced one. That waits for the relay to
+   * be reached, and is asked again if what it gives up has changed by then.
+   */
   choose(name: SectionName, keep: "local" | "remote") {
-    this.#choices[name] = keep;
+    const seen = this.conflicts.find((c) => c.name === name);
+    if (!seen) return;
+    this.#choices[name] = { keep, seen };
     void this.sync();
+  }
+
+  /** What was chosen for a conflict that's still waiting to be settled. */
+  chosen(name: SectionName): "local" | "remote" | null {
+    return this.#choices[name]?.keep ?? null;
   }
 
   /** Syncs a moment after local changes stop coming. */
@@ -715,25 +804,32 @@ export class Syncer {
       void this.reload();
       return;
     }
-    const inUse = () => this.saved === saved && !givenUp();
+    /** As this run last left it. */
+    let current = saved;
+    const inUse = () => this.saved === current && !givenUp();
+    /** One that can't be written is still known until this ends, and the next run writes it. */
+    const remember = async (point: SyncPoint) => {
+      if (!inUse()) return;
+      this.saved = current = { code: saved.code, ...point };
+      await this.#write(current).catch(() => {});
+    };
     this.status = { state: "syncing" };
     this.#options.changed();
     try {
-      const choices = this.#choices;
-      const report = await syncOnce(store, saved, sides, choices, Date.now, inUse);
+      const choices = { ...this.#choices };
+      const report = await syncOnce(store, saved, sides, { choices, wanted: inUse, remember });
       // Left or switched codes meanwhile: this result is for a code no longer in use.
       if (!inUse()) return;
+      // Each has settled its conflict, or was about another one by now.
       for (const name of Object.keys(choices) as SectionName[]) {
-        if (!report.conflicts.some((c) => c.name === name)) delete this.#choices[name];
+        if (this.#choices[name] === choices[name]) delete this.#choices[name];
       }
-      this.saved = { code: saved.code, ...report.point };
       this.conflicts = report.conflicts;
       this.outdated = report.outdated;
       this.status = { state: "synced", at: Date.now() };
-      // Most syncs find nothing new, and then there's nothing to write.
-      if (JSON.stringify(this.saved) !== this.#written) await this.#write(this.saved);
+      await remember(report.point);
     } catch (error) {
-      if (this.saved !== saved) return;
+      if (this.saved !== current) return;
       this.#fail(error, "offline", "Syncing failed.");
     } finally {
       this.#options.changed();
@@ -746,18 +842,30 @@ export class Syncer {
     this.status = { state: "failed", kind: said.kind, message: said.message };
   }
 
-  /** `saved` as it was last written or read; null after a write that failed, so it's tried again. */
-  #written: string | null = null;
+  /** What was last written or read; null when that isn't known, so it's written again. */
+  #kept: SyncSaved | null = null;
 
+  /**
+   * Writes `saved`, unless that's what is kept already: most syncs find nothing new. A section that
+   * isn't saved on this device itself is written as it was last met with what is.
+   */
   async #write(saved: SyncSaved) {
-    const text = JSON.stringify(saved);
-    this.#written = text;
-    try {
-      await this.#options.save(text);
-    } catch (error) {
-      this.#written = null;
-      throw error;
+    const kept = this.#kept?.code === saved.code ? this.#kept : null;
+    let next = saved;
+    for (const side of this.#options.sides) {
+      const stored = side.stored?.() ?? true;
+      // Not waited for when it's known at once: nothing comes in between then, as another window.
+      if (!(typeof stored === "boolean" ? stored : await stored)) {
+        next = withSection(next, side.name, kept);
+      }
     }
+    // Left, on another code, or with a newer meeting meanwhile, which is written by itself.
+    if (this.saved !== saved) return;
+    const text = JSON.stringify(next);
+    if (kept && text === JSON.stringify(kept)) return;
+    this.#kept = null;
+    await this.#options.save(text);
+    this.#kept = next;
   }
 
   #open(keys: SyncKeys): SlotStore {
@@ -789,6 +897,7 @@ export class Syncer {
     if (!fresh && this.#options.stillSaved?.(saved.code) === false) return this.start();
     try {
       // One that was read too, as `load` can have left something out of it (forgetSection).
+      this.#kept = null;
       await this.#write(now);
     } catch (error) {
       // One that was read is still saved, and the next sync tries again to save what's newer about

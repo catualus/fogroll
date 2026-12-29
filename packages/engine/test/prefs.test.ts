@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PREFS,
   isDefaultPrefs,
+  mergePrefs,
   parsePrefs,
   readsPrefs,
   recentIds,
@@ -76,6 +77,50 @@ describe("roll preferences", () => {
     expect([...recentIds(recent)].sort()).toEqual(["a", "b", "p1", "p2"]);
     expect(rollSettingsFrom(DEFAULT_PREFS, "any", new Set()).avoidIds).toBeUndefined();
     expect(rollSettingsFrom(DEFAULT_PREFS, "any", new Set(["a"])).avoidIds?.has("a")).toBe(true);
+  });
+
+  it("merge what two devices changed, one thing at a time", () => {
+    const past = { ...DEFAULT_PREFS, owned: ["a", "b"], banned: ["p1", "p2"] };
+    const ours = {
+      ...past,
+      owned: ["a", "b", "c"],
+      banned: ["p1", "p2", "p3"],
+      noRepeats: true,
+      challenge: "fewer" as const,
+    };
+    const theirs = {
+      ...past,
+      owned: ["b"],
+      banned: ["p2", "p4"],
+      perkPool: "owned" as const,
+      filters: { ...past.filters, skipRetired: !past.filters.skipRetired },
+    };
+    const merged = mergePrefs(past, ours, theirs);
+    expect(merged).toEqual({
+      owned: ["b", "c"],
+      banned: ["p2", "p3", "p4"],
+      noRepeats: true,
+      challenge: "fewer",
+      perkPool: "owned",
+      filters: theirs.filters,
+    });
+    expect(mergePrefs(past, theirs, ours)).toEqual(merged);
+    expect(mergePrefs(past, past, theirs)).toEqual(theirs);
+  });
+
+  it("merge owned characters when one side, or both before, had no list", () => {
+    const all = DEFAULT_PREFS;
+    const some = (...owned: string[]) => ({ ...all, owned });
+    // All owned before, and each left some out: those are gone.
+    expect(mergePrefs(all, some("a", "b"), some("b", "c")).owned).toEqual(["b"]);
+    // Never nobody: then ours stays.
+    expect(mergePrefs(all, some("a"), some("c")).owned).toEqual(["a"]);
+    expect(mergePrefs(all, some("a"), all).owned).toEqual(["a"]);
+    expect(mergePrefs(all, all, some("a")).owned).toEqual(["a"]);
+    expect(mergePrefs(some("a", "b"), some("b", "a"), all).owned).toBeNull();
+    // Both changed: ours.
+    expect(mergePrefs(some("a"), all, some("a", "b")).owned).toBeNull();
+    expect(mergePrefs(some("a"), some("a", "b"), all).owned).toEqual(["a", "b"]);
   });
 
   it("know the defaults, and turn into roll settings", () => {

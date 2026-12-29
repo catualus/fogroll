@@ -3,7 +3,13 @@
  * other PCs and browsers through one sync code (packages/remote/src/sync.ts). The helper carries
  * the website's roll history along without using it.
  */
-import { isDefaultPrefs, parsePrefs, readsPrefs, serializePrefs } from "@fogroll/engine";
+import {
+  isDefaultPrefs,
+  mergePrefs,
+  parsePrefs,
+  readsPrefs,
+  serializePrefs,
+} from "@fogroll/engine";
 import {
   forgetSection,
   parseSyncSaved,
@@ -15,7 +21,13 @@ import {
   type SyncSide,
   type SyncStatus,
 } from "@fogroll/remote";
-import { parseState, readsState, serializeState, type StreakState } from "@fogroll/streak";
+import {
+  goesOnFrom,
+  parseState,
+  readsState,
+  serializeState,
+  type StreakState,
+} from "@fogroll/streak";
 import { loadText, saveText } from "./bridge.ts";
 import { readChecked, whyNot, withRetries } from "./recover.ts";
 import { SITE } from "./data.ts";
@@ -27,6 +39,13 @@ import type { Helper } from "./helper.svelte.ts";
  * different order.
  */
 export const streakText = (state: StreakState) => serializeState(parseState(serializeState(state)));
+
+/** Of two streaks, the one that's the other played on; null when they're different ones. */
+function longer(local: string, remote: string): string | null {
+  const [here, there] = [parseState(local), parseState(remote)];
+  if (goesOnFrom(there, here)) return remote;
+  return goesOnFrom(here, there) ? local : null;
+}
 
 /** No matches at all: a fresh install, which a synced streak simply replaces. */
 export function isEmptyStreak(state: StreakState): boolean {
@@ -40,6 +59,8 @@ export class HelperSync {
   conflicts = $state.raw<Conflict[]>([]);
   /** Sections a newer version of Fogroll saved, not synced until this helper is updated. */
   outdated = $state.raw<readonly SectionName[]>([]);
+  /** The streak chosen to keep, until that can be settled with the copy. */
+  chosen = $state<"local" | "remote" | null>(null);
   readonly #syncer: Syncer;
 
   constructor(helper: Helper) {
@@ -49,8 +70,10 @@ export class HelperSync {
       empty: (text) => isEmptyStreak(parseState(text)),
       knows: readsState,
       apply: (text) => helper.replaceStreak(parseState(text)),
-      // Two different streaks can't be merged sensibly: the person chooses.
-      merge: () => null,
+      // Two different streaks can't be merged sensibly: the person chooses. Met for the first time,
+      // or again after this PC's file was lost, it can still be one streak, longer on one side.
+      merge: (local, remote, first) => (first ? longer(local, remote.data) : null),
+      stored: () => helper.file.stored(),
     };
     const settings: SyncSide = {
       name: "settings",
@@ -58,8 +81,16 @@ export class HelperSync {
       empty: (text) => isDefaultPrefs(parsePrefs(text)),
       knows: readsPrefs,
       apply: (text) => helper.setPrefs(parsePrefs(text)),
-      // The helper can't change them, so a difference here is always the website's change.
-      merge: (_local, remote) => remote.data,
+      // Joining takes the synced ones, as the website is where most of them are set. Afterwards the
+      // changes of both count: bans are made here too.
+      merge: (local, remote, first, past) =>
+        first || past === null
+          ? remote.data
+          : serializePrefs(
+              mergePrefs(parsePrefs(past), parsePrefs(remote.data), parsePrefs(local)),
+            ),
+      remembers: true,
+      stored: () => helper.settingsStored(),
     };
     this.#syncer = new Syncer({
       relay: `${SITE}/relay`,
@@ -82,9 +113,13 @@ export class HelperSync {
           otherwise: "so this PC has stopped syncing. Enter your code on the Sync page to carry on",
         });
         helper.tell(checked.note);
-        // A streak lost this start (it and its backup unreadable) must not be sent over the
-        // good synced copy: this PC counts as never having met it, so sync takes the copy.
-        return helper.file.lost ? forgetSection(checked.text, "streak") : checked.text;
+        // A streak or settings lost this start (unreadable, with an older copy or none in their
+        // place) must not be sent over the good synced ones: this PC counts as never having met
+        // them, so sync takes the copy, or asks.
+        let kept = checked.text;
+        if (helper.file.lost) kept = forgetSection(kept, "streak");
+        if (helper.settingsLost) kept = forgetSection(kept, "settings");
+        return kept;
       },
       save: (text) => this.#save(text),
       changed: () => {
@@ -92,6 +127,7 @@ export class HelperSync {
         this.status = this.#syncer.status;
         this.conflicts = this.#syncer.conflicts;
         this.outdated = this.#syncer.outdated;
+        this.chosen = this.#syncer.chosen("streak");
       },
     });
   }
@@ -102,12 +138,15 @@ export class HelperSync {
    * without a new code, or go on with one that was given up and save a deleted copy again.
    */
   #save(text: string | null) {
+    const id = ++this.#saves;
     return withRetries(async () => {
       // Unless there's something newer by now, which is saved by itself.
-      const { saved } = this.#syncer;
-      if (text === (saved && JSON.stringify(saved))) await saveText("sync.json", text ?? "");
+      if (id === this.#saves) await saveText("sync.json", text ?? "");
     });
   }
+
+  /** How many saves were asked for so far: only the last one counts. */
+  #saves = 0;
 
   /** The link that opens the website syncing with this code. */
   get link(): string | null {

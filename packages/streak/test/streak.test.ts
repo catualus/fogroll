@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   correctMatch,
+  goesOnFrom,
   initialState,
   ironmanLeft,
   judge,
@@ -41,6 +42,37 @@ const play = (state: StreakState, outcomes: string) =>
   );
 
 const killer = (kills: number, hatch = false): MatchDetails => ({ side: "killer", kills, hatch });
+
+describe("goesOnFrom", () => {
+  it("tells a streak played on from one that went another way", () => {
+    const next = (state: StreakState, judged: "win" | "loss", at: number) =>
+      record(state, { side: null, judged }, at)!;
+    const three = play(initialState(), "WWW");
+    const five = next(next(three, "win", 8), "loss", 9);
+    expect(goesOnFrom(five, three)).toBe(true);
+    expect(goesOnFrom(three, three)).toBe(true);
+    expect(goesOnFrom(three, five)).toBe(false);
+    expect(goesOnFrom(next(three, "win", 7), five)).toBe(false);
+    expect(goesOnFrom(five, next(three, "win", 7))).toBe(false);
+    expect(goesOnFrom(play(initialState(), "LWWWW"), three)).toBe(false);
+    expect(goesOnFrom(five, initialState())).toBe(false);
+    // Begun at the same match, but carried on from another past.
+    expect(goesOnFrom({ ...five, carry: { ...five.carry, best: 9 } }, three)).toBe(false);
+  });
+
+  it("knows it with the oldest matches let go of", () => {
+    const full = play(initialState(), "W".repeat(LOG_LIMIT - 1));
+    const on = [LOG_LIMIT, LOG_LIMIT + 1, LOG_LIMIT + 2].reduce(
+      (s, at) => record(s, { side: null, judged: "win" }, at)!,
+      full,
+    );
+    expect(on.log[0]).not.toEqual(full.log[0]);
+    expect(goesOnFrom(on, full)).toBe(true);
+    expect(goesOnFrom(full, on)).toBe(false);
+    // One with its first match taken out by hand is no older streak played on.
+    expect(goesOnFrom(removeMatch(full, 0)!, full)).toBe(false);
+  });
+});
 
 describe("summarize", () => {
   it("counts the current run of wins and the best run", () => {

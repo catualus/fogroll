@@ -456,6 +456,20 @@ export function setLoadout(state: StreakState, loadout: string | null): StreakSt
   return loadout === state.loadout ? state : { ...state, loadout };
 }
 
+/**
+ * Whether `later` is `earlier` played on: all it still holds of the same entries, and perhaps more
+ * after them. Both as read by parseState, which writes an entry's fields in one order.
+ */
+export function goesOnFrom(later: StreakState, earlier: StreakState): boolean {
+  const first = later.log[0];
+  const from = earlier.log.findIndex((e) => e.at === first?.at && e.kind === first.kind);
+  if (from < 0) return false;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  // Beginning further on, it has let go of the oldest entries, as only a full log does.
+  if (from > 0 ? later.log.length < LOG_LIMIT : !same(later.carry, earlier.carry)) return false;
+  return earlier.log.slice(from).every((entry, i) => same(entry, later.log[i]));
+}
+
 /** The last `count` matches, newest first. */
 export function recentMatches(state: StreakState, count: number): MatchEntry[] {
   const matches: MatchEntry[] = [];

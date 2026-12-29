@@ -95,6 +95,8 @@ export class Settings {
   ready = $state(false);
   /** Called after each change is saved; sync listens here. */
   onSaved: (() => void) | null = null;
+  /** Whether the browser saved the last change. */
+  stored = true;
   /** The saved text these settings came from or went to. */
   #text: string | null = null;
 
@@ -186,8 +188,10 @@ export class Settings {
     try {
       localStorage.setItem(SETTINGS_KEY, text);
       this.#text = text;
+      this.stored = true;
     } catch {
       // Storage full or blocked (private mode): settings just won't persist.
+      this.stored = false;
     }
     this.onSaved?.();
   }

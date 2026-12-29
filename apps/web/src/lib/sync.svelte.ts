@@ -2,9 +2,16 @@
  * Sync for the website: owned characters, perk pool and filters, and the roll history, kept in
  * step with the helper and other browsers through one sync code (packages/remote/src/sync.ts).
  * The website carries the helper's streak along without using it, so it never has a conflict to
- * ask about: settings changed on both sides keep this browser's, and histories are combined.
+ * ask about: changes to settings and histories are combined, and a setting changed on both sides
+ * keeps this browser's.
  */
-import { isDefaultPrefs, parsePrefs, readsPrefs, serializePrefs } from "@fogroll/engine";
+import {
+  isDefaultPrefs,
+  mergePrefs,
+  parsePrefs,
+  readsPrefs,
+  serializePrefs,
+} from "@fogroll/engine";
 import {
   parseSyncCode,
   parseSyncSaved,
@@ -47,8 +54,17 @@ export class SiteSync {
       empty: (text) => isDefaultPrefs(parsePrefs(text)),
       knows: readsPrefs,
       apply: (text) => settings.applyPrefs(parsePrefs(text)),
-      // Joining takes the synced roster; afterwards, the browser in front of you wins.
-      merge: (local, remote, first) => (first ? remote.data : local),
+      // Joining takes the synced roster; afterwards the changes of both count, and the browser in
+      // front of you wins where they changed the same.
+      merge: (local, remote, first, past) => {
+        if (first) return remote.data;
+        if (past === null) return local;
+        return serializePrefs(
+          mergePrefs(parsePrefs(past), parsePrefs(local), parsePrefs(remote.data)),
+        );
+      },
+      remembers: true,
+      stored: () => settings.stored,
     };
     const rolls: SyncSide = {
       name: "rolls",
@@ -56,8 +72,12 @@ export class SiteSync {
       empty: (text) => parseHistory(text).length === 0,
       knows: readsHistory,
       apply: (text) => history.replace(parseHistory(text)),
-      merge: (local, remote) =>
-        serializeHistory(mergeHistories(parseHistory(local), parseHistory(remote.data))),
+      merge: (local, remote, _first, past) =>
+        serializeHistory(
+          mergeHistories(parseHistory(local), parseHistory(remote.data), parseHistory(past)),
+        ),
+      remembers: true,
+      stored: () => history.stored,
     };
     this.#syncer = new Syncer({
       // Also made while the pages are built, where there's no address yet and nothing syncs.

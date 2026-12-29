@@ -95,24 +95,39 @@ export function whyNot(error: unknown): string {
 /** How long after a failed save it's tried once more (ms). */
 const RETRY = 5000;
 
+export interface Saver {
+  save(text: string): void;
+  /** Whether the newest text is on disk: once its save under way is through, retries left aside. */
+  stored(): Promise<boolean>;
+}
+
 /**
  * Makes what saves `name` after every change. A save that fails is tried once more a few seconds
  * later, and only when that fails too does `failed` say why. Once there's a newer change, an older
  * one's failure doesn't matter: the newer one holds all of it, and has a save of its own.
  */
-export function saver(name: HelperFile, failed: (why: string) => void): (text: string) => void {
+export function saver(name: HelperFile, failed: (why: string) => void): Saver {
   let newest = 0;
-  return (text) => {
-    const id = ++newest;
-    const save = (retry: boolean): Promise<void> =>
-      saveText(name, text).catch((error: unknown) => {
-        if (id !== newest) return;
-        if (!retry) return failed(whyNot(error));
-        setTimeout(() => {
-          if (id === newest) void save(false);
-        }, RETRY);
-      });
-    void save(true);
+  let last = Promise.resolve(true);
+  return {
+    save(text) {
+      const id = ++newest;
+      const save = (retry: boolean): Promise<boolean> =>
+        saveText(name, text).then(
+          () => true,
+          (error: unknown) => {
+            if (id !== newest) return false;
+            if (retry) {
+              setTimeout(() => {
+                if (id === newest) last = save(false);
+              }, RETRY);
+            } else failed(whyNot(error));
+            return false;
+          },
+        );
+      last = save(true);
+    },
+    stored: () => last,
   };
 }
 

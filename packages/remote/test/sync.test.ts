@@ -15,6 +15,7 @@ import {
   SyncSlot,
   type SlotStore,
   type SyncDoc,
+  type SyncOnceOptions,
   type SyncPoint,
   type SyncReport,
   type SyncSide,
@@ -198,6 +199,8 @@ class MemorySlot implements SlotStore {
   puts = 0;
   /** Runs just before the next save lands, to stage another device saving first. */
   before: (() => void) | null = null;
+  /** Runs once the next save has landed, before it's answered. */
+  after: (() => void) | null = null;
   /** Runs while the next look, or a deletion, is answered. */
   meanwhile: { get?: () => Promise<unknown>; remove?: () => Promise<unknown> } = {};
 
@@ -210,12 +213,16 @@ class MemorySlot implements SlotStore {
     return copy;
   }
   async put(rev: number, doc: SyncDoc) {
-    this.before?.();
+    const { before } = this;
     this.before = null;
+    before?.();
     const current = this.copy?.rev ?? 0;
     if (rev !== current) return { ok: false as const, rev: current };
     this.puts++;
     this.copy = { rev: current + 1, doc: structuredClone(doc) };
+    const { after } = this;
+    this.after = null;
+    after?.();
     return { ok: true as const, rev: current + 1 };
   }
   async remove() {
@@ -230,7 +237,7 @@ function device(name: "streak" | "rolls", data: string, merge?: SyncSide["merge"
     data: string;
     point: SyncPoint;
     side: SyncSide;
-    sync(slot: SlotStore, choices?: object): Promise<SyncReport>;
+    sync(slot: SlotStore, choices?: SyncOnceOptions["choices"]): Promise<SyncReport>;
   } = {
     data,
     point: { rev: 0, base: {} },
@@ -243,7 +250,11 @@ function device(name: "streak" | "rolls", data: string, merge?: SyncSide["merge"
       merge: merge ?? (() => null),
     },
     async sync(slot, choices = {}) {
-      const report = await syncOnce(slot, d.point, [d.side], choices, () => 5);
+      const report = await syncOnce(slot, d.point, [d.side], {
+        choices,
+        now: () => 5,
+        remember: (point) => void (d.point = point),
+      });
       d.point = report.point;
       return report;
     },
@@ -317,10 +328,123 @@ describe("syncing", () => {
     expect(b.data).toBe("B2");
     expect(slot.copy?.doc.sections.streak?.data).toBe("A2");
 
-    await b.sync(slot, { streak: "local" });
+    await b.sync(slot, { streak: { keep: "local", seen: held.conflicts[0]! } });
     expect(slot.copy?.doc.sections.streak?.data).toBe("B2");
     await a.sync(slot);
     expect(a.data).toBe("B2");
+  });
+
+  it("asks again when what the answer gives up has changed since", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const b = device("streak", "B1");
+    await a.sync(slot);
+    const seen = (await b.sync(slot)).conflicts[0]!;
+
+    // Another match here: the synced one was only chosen over what was here before it.
+    b.data = "B2";
+    const again = await b.sync(slot, { streak: { keep: "remote", seen } });
+    expect(again.conflicts.map((c) => c.local)).toEqual(["B2"]);
+    expect(b.data).toBe("B2");
+
+    // And one on the other device, which this one hasn't shown yet.
+    a.data = "A2";
+    await a.sync(slot);
+    const other = await b.sync(slot, { streak: { keep: "local", seen: again.conflicts[0]! } });
+    expect(other.conflicts.map((c) => c.remote.data)).toEqual(["A2"]);
+    expect(slot.copy?.doc.sections.streak?.data).toBe("A2");
+
+    // What's kept may have gone on meanwhile.
+    b.data = "B3";
+    await b.sync(slot, { streak: { keep: "local", seen: other.conflicts[0]! } });
+    expect(slot.copy?.doc.sections.streak?.data).toBe("B3");
+  });
+
+  it("knows its own save again when the answer to it was lost", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    await a.sync(slot);
+    a.data = "A2";
+    slot.after = () => {
+      throw new SyncError("offline", "No answer.");
+    };
+    await expect(a.sync(slot)).rejects.toThrow("No answer.");
+    expect(slot.copy?.doc.sections.streak?.data).toBe("A2");
+
+    // Also with a match since: that goes on from what arrived.
+    a.point = parseSyncSaved(JSON.stringify({ code: newSyncCode(), ...a.point }))!;
+    a.data = "A3";
+    expect(await a.sync(slot)).toMatchObject({ sent: ["streak"], conflicts: [] });
+    expect(slot.copy?.doc.sections.streak?.data).toBe("A3");
+    expect(a.point.sent).toBeUndefined();
+  });
+
+  it("still asks when that save never arrived and another device's did", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const b = device("streak", "");
+    await a.sync(slot);
+    await b.sync(slot);
+    a.data = "A2";
+    slot.before = () => {
+      throw new SyncError("offline", "No connection.");
+    };
+    await expect(a.sync(slot)).rejects.toThrow("No connection.");
+    b.data = "B2";
+    await b.sync(slot);
+    expect((await a.sync(slot)).conflicts).toHaveLength(1);
+    expect(a.data).toBe("A2");
+  });
+
+  it("remembers what it took and settled though the save after it failed", async () => {
+    const slot = new MemorySlot();
+    const a = device("streak", "A1");
+    const rolls = device("rolls", "r1");
+    let point: SyncPoint = { rev: 0, base: {} };
+    const both = () =>
+      syncOnce(slot, point, [a.side, rolls.side], { remember: (p) => void (point = p) });
+    point = (await both()).point;
+    slot.copy!.doc.sections.streak = { at: 6, data: "A2" };
+    slot.copy!.rev++;
+    rolls.data = "r2";
+    slot.before = () => {
+      throw new SyncError("offline", "No connection.");
+    };
+    await expect(both()).rejects.toThrow("No connection.");
+    expect(a.data).toBe("A2");
+
+    a.data = "A3";
+    const report = await both();
+    expect(report.conflicts).toEqual([]);
+    expect(slot.copy?.doc.sections).toMatchObject({
+      streak: { data: "A3" },
+      rolls: { data: "r2" },
+    });
+  });
+
+  it("gives a merge what both had before", async () => {
+    const slot = new MemorySlot();
+    const pasts: (string | null)[] = [];
+    const merge: SyncSide["merge"] = (local, remote, _first, past) => {
+      pasts.push(past);
+      return `${local}+${remote.data}`;
+    };
+    const a = device("rolls", "1", merge);
+    const b = device("rolls", "", merge);
+    a.side.remembers = b.side.remembers = true;
+    await a.sync(slot);
+    await b.sync(slot);
+    a.data = "A";
+    b.data = "B";
+    await a.sync(slot);
+    await b.sync(slot);
+    expect(pasts).toEqual(["1"]);
+    a.data = "C";
+    b.data = "D";
+    await b.sync(slot);
+    await a.sync(slot);
+    // Its own save was the last meeting, not the merge it hasn't seen.
+    expect(pasts).toEqual(["1", "A"]);
   });
 
   it("can keep the synced side instead", async () => {
@@ -328,8 +452,8 @@ describe("syncing", () => {
     const a = device("streak", "A1");
     const b = device("streak", "B1");
     await a.sync(slot);
-    expect((await b.sync(slot)).conflicts).toHaveLength(1);
-    await b.sync(slot, { streak: "remote" });
+    const seen = (await b.sync(slot)).conflicts[0]!;
+    await b.sync(slot, { streak: { keep: "remote", seen } });
     expect(b.data).toBe("A1");
     expect(slot.puts).toBe(1);
   });
@@ -479,6 +603,73 @@ describe("a device's sync", () => {
     await two.syncer.sync();
     expect(two.syncer.conflicts).toEqual([]);
     expect(two.d.data).toBe("A1");
+    one.syncer.stop();
+    two.syncer.stop();
+  });
+
+  it("keeps a choice until the relay is reached, and matches entered meanwhile", async () => {
+    const one = setup(undefined, "A1");
+    const code = await one.syncer.create();
+    const two = setup(one.slot, "B1");
+    await two.syncer.join(code);
+    const chooseOffline = async () => {
+      const get = vi
+        .spyOn(one.slot, "get")
+        .mockRejectedValue(new SyncError("offline", "No connection."));
+      two.syncer.choose("streak", "remote");
+      await vi.waitFor(() => expect(two.syncer.status.state).toBe("failed"));
+      expect(two.syncer.chosen("streak")).toBe("remote");
+      get.mockRestore();
+    };
+    await chooseOffline();
+    two.d.data = "B2";
+    await two.syncer.sync();
+    expect(two.d.data).toBe("B2");
+    expect(two.syncer.conflicts.map((c) => c.local)).toEqual(["B2"]);
+    expect(two.syncer.chosen("streak")).toBeNull();
+
+    // With nothing entered, it's settled as soon as the relay answers.
+    await chooseOffline();
+    await two.syncer.sync();
+    expect(two.d.data).toBe("A1");
+    expect(two.syncer.conflicts).toEqual([]);
+    one.syncer.stop();
+    two.syncer.stop();
+  });
+
+  it("doesn't send an older streak over the copy when the newer one never got on the disk", async () => {
+    const one = setup(undefined, "A1");
+    const code = await one.syncer.create();
+    const two = setup(one.slot);
+    await two.syncer.join(code);
+    const onDisk = two.d.data;
+
+    // The disk is full from here on: what's taken is only in memory.
+    two.d.side.stored = async () => false;
+    one.d.data = "A2";
+    await one.syncer.sync();
+    await two.syncer.sync();
+    expect(two.d.data).toBe("A2");
+
+    const restarted = async () => {
+      const again = setup(one.slot, onDisk);
+      again.store.text = two.store.text;
+      await again.syncer.start();
+      again.syncer.stop();
+      return again.d.data;
+    };
+    expect(await restarted()).toBe("A2");
+
+    // The same goes for one entered here, which only the copy has then.
+    two.d.data = "A3";
+    await two.syncer.sync();
+    expect(await restarted()).toBe("A3");
+    expect(one.slot.copy?.doc.sections.streak?.data).toBe("A3");
+
+    // Once it can be saved, that's what the next start goes on from.
+    two.d.side.stored = async () => true;
+    await two.syncer.sync();
+    expect(parseSyncSaved(two.store.text)).toEqual(two.syncer.saved);
     one.syncer.stop();
     two.syncer.stop();
   });

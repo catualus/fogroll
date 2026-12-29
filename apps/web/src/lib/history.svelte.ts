@@ -17,6 +17,8 @@ export class RollHistory {
   entries = $state.raw<HistoryEntry[]>([]);
   /** Called after each change is saved; sync listens here. */
   onSaved: (() => void) | null = null;
+  /** Whether the browser saved the last change. */
+  stored = true;
   /** The saved text these entries came from or went to. */
   #text: string | null = null;
 
@@ -59,8 +61,10 @@ export class RollHistory {
     try {
       localStorage.setItem(HISTORY_KEY, text);
       this.#text = text;
+      this.stored = true;
     } catch {
       // Private mode or full storage: keep it for this visit.
+      this.stored = false;
     }
     this.onSaved?.();
   }

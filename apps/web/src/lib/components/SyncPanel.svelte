@@ -271,8 +271,8 @@
         </p>
       {/if}
       <p class="mt-2 text-sm text-quiet">
-        Keep the code and the link private: they open your streak and settings. Settings changed in
-        two places at once keep this browser's; roll histories are combined.
+        Keep the code and the link private: they open your streak and settings. Changes made in two
+        places at once are combined; where both changed the same setting, this browser's stays.
       </p>
     </section>
 

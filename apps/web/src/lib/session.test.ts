@@ -1,7 +1,8 @@
 /** Two tabs of one browser, and links that ask to sync. */
 import { newSyncCode, type SlotStore, type SyncDoc } from "@fogroll/remote";
-import { parsePrefs } from "@fogroll/engine";
+import { parsePrefs, serializePrefs } from "@fogroll/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serializeHistory, type HistoryEntry } from "./history.ts";
 import { Session } from "./session.ts";
 
 const ALL = ["dwight", "meg", "claudette", "trapper"];
@@ -192,6 +193,75 @@ describe("a sync link", () => {
     const me = tab("#sync=K7Q2-M9XD");
     expect(me.sync.offered).toBeNull();
     expect(me.sync.linkError).toMatch(/incomplete/);
+  });
+});
+
+describe("changes on two devices at once", () => {
+  /** Saves `change` in the copy, as another device in step with it. */
+  function elsewhere(change: { banned?: string[]; rolls?: HistoryEntry[] }) {
+    const { sections } = copy!.doc;
+    const { banned, rolls } = change;
+    const settings = { ...parsePrefs(sections.settings?.data ?? null), ...(banned && { banned }) };
+    copy = {
+      rev: copy!.rev + 1,
+      doc: {
+        version: 1,
+        sections: {
+          settings: { at: Date.now(), data: serializePrefs(settings) },
+          rolls: rolls ? { at: Date.now(), data: serializeHistory(rolls) } : sections.rolls!,
+        },
+      },
+    };
+  }
+  const inCopy = () => parsePrefs(copy!.doc.sections.settings!.data);
+
+  it("keep the helper's bans and what was changed here", async () => {
+    const me = tab();
+    me.settings.setBanned(["lithe"], true);
+    me.history.add("c=1");
+    await me.sync.create();
+    elsewhere({ banned: ["lithe", "sprint-burst"] });
+    me.settings.setOwned(["meg"], false, ALL);
+    await me.sync.now();
+    expect([...me.settings.banned].sort()).toEqual(["lithe", "sprint-burst"]);
+    expect(inCopy()).toMatchObject({
+      banned: ["lithe", "sprint-burst"],
+      owned: ["claudette", "dwight", "trapper"],
+    });
+  });
+
+  it("leave a cleared roll history cleared, but for what was rolled since", async () => {
+    const me = tab();
+    me.history.add("c=1");
+    me.history.add("c=2");
+    await me.sync.create();
+    elsewhere({ rolls: [{ code: "c=3", at: Date.now() + 1 }, ...me.history.entries] });
+    me.history.clear();
+    await me.sync.now();
+    expect(me.history.entries.map((e) => e.code)).toEqual(["c=3"]);
+  });
+
+  it("aren't undone after a visit in which this browser couldn't save them", async () => {
+    const me = tab();
+    me.settings.setBanned(["lithe"], true);
+    me.history.add("c=1");
+    await me.sync.create();
+    elsewhere({ banned: ["lithe", "sprint-burst"] });
+    const save = localStorage.setItem;
+    localStorage.setItem = (key, text) => {
+      if (key === "fogroll:settings") throw new Error("QuotaExceededError");
+      save(key, text);
+    };
+    await me.sync.now();
+    expect(me.settings.banned.has("sprint-burst")).toBe(true);
+    for (const leave of leaves.splice(0)) leave();
+    localStorage.setItem = save;
+
+    const again = tab();
+    expect(again.settings.banned.has("sprint-burst")).toBe(false);
+    await vi.waitFor(() => expect(again.sync.status.state).toBe("synced"), PATIENT);
+    expect(again.settings.banned.has("sprint-burst")).toBe(true);
+    expect(inCopy().banned).toEqual(["lithe", "sprint-burst"]);
   });
 });
 

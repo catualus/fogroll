@@ -48,15 +48,21 @@ export function amendEntry(
 
 /**
  * Two devices' histories as one, for sync: every loadout from either, each once at its latest
- * time, newest first, at most `limit`.
+ * time, newest first, at most `limit`. One that was in `past`, which both had before, and is gone
+ * from one of them was cleared there, or tuned into another: it stays gone, unless rolled again.
  */
 export function mergeHistories(
   a: readonly HistoryEntry[],
   b: readonly HistoryEntry[],
+  past: readonly HistoryEntry[] = [],
   limit = HISTORY_LIMIT,
 ): HistoryEntry[] {
   const latest = new Map<string, number>();
   for (const { code, at } of [...a, ...b]) latest.set(code, Math.max(at, latest.get(code) ?? at));
+  const has = (list: readonly HistoryEntry[], code: string) => list.some((e) => e.code === code);
+  for (const { code, at } of past) {
+    if (latest.get(code) === at && !(has(a, code) && has(b, code))) latest.delete(code);
+  }
   return [...latest]
     .map(([code, at]) => ({ code, at }))
     .sort((x, y) => y.at - x.at || (x.code < y.code ? -1 : 1))

@@ -94,6 +94,44 @@ export function parsePrefs(raw: string | null): RollPrefs {
   }
 }
 
+const sameIds = (a: readonly string[] | null, b: readonly string[] | null) =>
+  JSON.stringify(a && sortedIds(a)) === JSON.stringify(b && sortedIds(b));
+
+/** `past` with what `a` and `b` each added to it and took out of it. */
+function mergeIds(past: readonly string[], a: readonly string[], b: readonly string[]): string[] {
+  const [before, inA, inB] = [new Set(past), new Set(a), new Set(b)];
+  // One that was there stays while both still have it; a new one is there once either has it.
+  return sortedIds([...a, ...b]).filter((id) => !before.has(id) || (inA.has(id) && inB.has(id)));
+}
+
+/**
+ * Two devices' preferences as one, from what both had before: each one's changes, and `ours` where
+ * both changed the same thing. Characters and bans count one by one.
+ */
+export function mergePrefs(past: RollPrefs, ours: RollPrefs, theirs: RollPrefs): RollPrefs {
+  const pick = <T>(before: T, our: T, their: T): T => (our === before ? their : our);
+  const [filters, from, to] = [past.filters, ours.filters, theirs.filters];
+  let { owned } = ours;
+  if (ours.owned && theirs.owned) {
+    // Without a list, all of them were owned before: those that either has left out are gone.
+    const both = mergeIds(past.owned ?? [...ours.owned, ...theirs.owned], ours.owned, theirs.owned);
+    // With none left there would be nobody to roll.
+    if (both.length > 0) owned = both;
+  } else if (sameIds(ours.owned, past.owned)) owned = theirs.owned;
+  return {
+    owned,
+    perkPool: pick(past.perkPool, ours.perkPool, theirs.perkPool),
+    banned: mergeIds(past.banned, ours.banned, theirs.banned),
+    noRepeats: pick(past.noRepeats, ours.noRepeats, theirs.noRepeats),
+    filters: {
+      bloodwebOnly: pick(filters.bloodwebOnly, from.bloodwebOnly, to.bloodwebOnly),
+      skipRetired: pick(filters.skipRetired, from.skipRetired, to.skipRetired),
+      allowNoItem: pick(filters.allowNoItem, from.allowNoItem, to.allowNoItem),
+    },
+    challenge: pick(past.challenge, ours.challenge, theirs.challenge),
+  };
+}
+
 /** Whether these are the defaults, as on a fresh install. */
 export function isDefaultPrefs(prefs: RollPrefs): boolean {
   return serializePrefs(prefs) === serializePrefs(DEFAULT_PREFS);

@@ -106,7 +106,7 @@ describe("saving a file after every change", () => {
   afterEach(() => vi.useRealTimers());
 
   it("tries once more when one fails, and says nothing when that works", async () => {
-    const save = saver("settings.json", failed);
+    const { save } = saver("settings.json", failed);
     disk.failing = 1;
     save("a");
     await vi.advanceTimersByTimeAsync(4000);
@@ -117,7 +117,7 @@ describe("saving a file after every change", () => {
   });
 
   it("says once that a slider's many saves failed, after trying the last one again", async () => {
-    const save = saver("settings.json", failed);
+    const { save } = saver("settings.json", failed);
     disk.failing = Infinity;
     for (const text of ["a", "b", "c"]) {
       save(text);
@@ -129,7 +129,7 @@ describe("saving a file after every change", () => {
   });
 
   it("never puts an older text back over a newer one", async () => {
-    const save = saver("settings.json", failed);
+    const { save } = saver("settings.json", failed);
     disk.failing = 1;
     save("a");
     await vi.advanceTimersByTimeAsync(4000);
@@ -137,5 +137,21 @@ describe("saving a file after every change", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(texts()).toEqual(["a", "b"]);
     expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("knows whether the newest text is on the disk", async () => {
+    const { save, stored } = saver("settings.json", failed);
+    expect(await stored()).toBe(true);
+    save("a");
+    expect(await stored()).toBe(true);
+    disk.failing = 1;
+    save("b");
+    expect(await stored()).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await stored()).toBe(true);
+    disk.failing = Infinity;
+    save("c");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await stored()).toBe(false);
   });
 });

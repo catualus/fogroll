@@ -93,6 +93,16 @@
       sides.here.best === sides.there.best,
   );
 
+  /** Said once a streak was chosen but the synced copy couldn't be reached to settle it. */
+  const waiting = $derived.by(() => {
+    if (!sync.chosen || sync.status.state !== "failed") return "";
+    const [streak, unless] =
+      sync.chosen === "local"
+        ? ["this PC's streak", "the synced one has changed by then"]
+        : ["the synced streak", "this PC's changes before then"];
+    return `You chose ${streak}. It's kept once Fogroll's server can be reached; if ${unless}, you're asked again.`;
+  });
+
   /** For a code that can't be saved: it isn't used then, as it would be gone after a restart. */
   const unsaved = (error: unknown) =>
     `Couldn't save the code on this PC (${whyNot(error)}), so syncing didn't start. Try again.`;
@@ -237,6 +247,7 @@
           </div>
         {/each}
       </div>
+      <p class={waiting ? "mt-3" : "sr-only"} role="status">{waiting}</p>
     </section>
   {/if}
 
@@ -285,7 +296,9 @@
               <h2 id="join-title" class="font-display text-xl font-semibold">Already syncing</h2>
               <form class="mt-1" onsubmit={join}>
                 <label for="sync-code" class="block text-sm text-quiet">
-                  Enter the code from your other device, or paste its link.
+                  Enter the code from your other device, or paste its link. This PC's owned
+                  characters, bans and filters are replaced by the synced ones. If the streaks
+                  differ, you choose one.
                 </label>
                 <div class="mt-2 flex gap-2">
                   <input

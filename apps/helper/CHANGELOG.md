@@ -5,6 +5,16 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- Perks you ban in the helper stay banned when you've changed settings on the website too. The website's
+  whole settings used to replace the helper's.
+- A streak or settings file damaged on one PC no longer replaces the good synced copy with an older one.
+- When you choose which streak to keep without a connection, matches you enter afterwards aren't lost:
+  you're asked again instead.
+- You're no longer asked which streak to keep just because the connection dropped while syncing.
+- Lifting a ban, or turning "No repeats" on or off, syncs within seconds, also while you play.
+
 ## 0.2.14
 
 - Phone control no longer gets stuck on "No answer from the helper" after a moment without internet,

@@ -37,6 +37,7 @@ export {
 export {
   DEFAULT_PREFS,
   isDefaultPrefs,
+  mergePrefs,
   parsePrefs,
   readsPrefs,
   recentIds,

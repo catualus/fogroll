@@ -27,7 +27,7 @@ type Uses = Pick<Helper, "announcement" | "loaded" | "tell">;
 export class StreakFile {
   readonly #helper: Uses;
   streak = $state.raw<StreakState>(initialState());
-  /** True when the saved streak and its backup were both unreadable this start. */
+  /** True when no saved streak could be read this start: it's an older one, or a new one. */
   lost = false;
   /** Every match the streak's log has let go of on this PC, oldest first. */
   #history = $state.raw<readonly Entry[]>([]);
@@ -52,9 +52,9 @@ export class StreakFile {
       otherwise: "so it starts again",
       older: streakCopies,
     });
-    // With neither the file nor its backup readable, sync mustn't send the empty or older streak
-    // over the good copy other devices hold: it treats this one as new, and asks.
-    if (checked.older || (checked.note && checked.text === null)) this.lost = true;
+    // Whatever took its place, even the copy from before its last save, is older than what this PC
+    // last synced: sync mustn't send it over the good copy other devices hold.
+    this.lost = checked.note !== null || checked.text === null;
     this.#helper.tell(checked.note);
     this.streak = parseState(checked.text);
   }
@@ -91,7 +91,7 @@ export class StreakFile {
       this.#due = true;
       queueMicrotask(() => {
         this.#due = false;
-        if (this.#helper.loaded) this.#save(serializeState(this.streak));
+        if (this.#helper.loaded) this.#saver.save(serializeState(this.streak));
       });
     }
     return true;
@@ -99,9 +99,12 @@ export class StreakFile {
 
   #due = false;
 
-  #save = saver("streak.json", (why) => {
+  #saver = saver("streak.json", (why) => {
     this.#helper.announcement = `Couldn't save the streak (${why}). It's still here, and the next result saves it again.`;
   });
+
+  /** Whether the streak is on disk as it is now. */
+  stored = () => this.#saver.stored();
 
   /** Saves the matches the streak's log let go of; each save holds all of them, so none is retried. */
   #keepOlder(entries: readonly Entry[]) {

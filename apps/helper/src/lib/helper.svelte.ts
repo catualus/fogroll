@@ -87,8 +87,8 @@ export class Helper {
   /** Sync with the website and other PCs (see sync.svelte.ts). */
   readonly sync = new HelperSync(this);
   /**
-   * Owned characters, perk pool and filters. Set on the website and synced here (the helper has
-   * no roster of its own to edit); the defaults roll from everything.
+   * Owned characters, perk pool, bans and filters. Mostly set on the website and synced here: only
+   * bans and "no repeats" are changed in the helper too. The defaults roll from everything.
    */
   prefs = $state.raw<RollPrefs>(DEFAULT_PREFS);
   /** What the game's names are in. */
@@ -208,6 +208,7 @@ export class Helper {
       otherwise: "so the overlay, phone control and roll settings are back to their defaults",
     });
     this.tell(checked.note);
+    this.settingsLost = checked.note !== null || checked.text === null;
     const settings = parseSettings(checked.text);
     // Placed before the settings are in, as they decide whether the card shows: it never
     // shows for a moment in the wrong corner.
@@ -391,10 +392,11 @@ export class Helper {
     this.announcement = "Your streak was updated from another device.";
   }
 
-  /** Puts synced roll preferences in place. */
+  /** Puts other roll preferences in place, changed here or synced: saved, and synced. */
   setPrefs(next: RollPrefs) {
     this.prefs = next;
     this.saveSettings();
+    this.sync.soon();
   }
 
   setNoRepeats(on: boolean) {
@@ -419,7 +421,7 @@ export class Helper {
   /** Saves settings.json, from what each part holds of it. */
   saveSettings() {
     if (!this.loaded) return;
-    this.#saveSettings(
+    this.#settingsSaver.save(
       serializeSettings({
         overlay: this.overlay.settings,
         phone: this.phoneSettings,
@@ -434,9 +436,14 @@ export class Helper {
     );
   }
 
-  #saveSettings = saver("settings.json", (why) => {
+  #settingsSaver = saver("settings.json", (why) => {
     this.announcement = `Couldn't save your latest settings (${why}). They work until you close the helper, and the next change saves them all again.`;
   });
+
+  /** Whether the settings are on disk as they are now. */
+  settingsStored = () => this.#settingsSaver.stored();
+  /** True when no saved ones could be read this start: they're older ones, or the defaults. */
+  settingsLost = false;
 
   setMode(mode: Mode) {
     this.setStreak(setMode(this.streak, mode, Date.now()));
