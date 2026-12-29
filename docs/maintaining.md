@@ -216,7 +216,11 @@ window reads the chat through Twitch's
 [EventSub](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/)
 (`apps/helper/src/lib/chat.ts`) and counts (`ballot.ts`). Nothing of it goes through our server.
 
-None of this shows until Fogroll has an ID at Twitch. To get one:
+Signing out has Twitch end the access, but Twitch goes on listing Fogroll under Connections in the
+streamer's settings until they remove it there.
+
+Fogroll has had its ID at Twitch since 29 December 2026: `CLIENT` in `twitch.rs`. With an empty one,
+the window shows nothing of all this. Should it ever need another:
 
 1. Sign in to Twitch's [developer console](https://dev.twitch.tv/console) with an account that has a
    confirmed email address and two-factor authentication, and choose **Register Your Application**
@@ -224,10 +228,14 @@ None of this shows until Fogroll has an ID at Twitch. To get one:
 2. Give it a name and a category, `http://localhost:3000` as the redirect URL (the form asks for
    one, though this way of signing in never uses it), and the client type **Public**, as a program
    on people's PCs can't keep a secret.
-3. Put its client ID in `CLIENT` in `twitch.rs`. The ID is public and can be committed. It needs no
-   client secret, so don't make one.
-4. Try it with a real chat, then tell people: in the README, in the helper's changelog, and on the
-   site's privacy page, which still says that it's coming.
+3. Put its client ID in `CLIENT`. The ID is public and can be committed. It needs no client secret,
+   so don't make one.
+4. Try it with a real chat, and see that the sign-in can be renewed: Twitch refuses that without a
+   secret unless the client type is Public, and only once the first sign-in has run out after four
+   hours.
+
+The first release with chat votes also needs them in the README, and the site's privacy page has to
+stop saying that they're coming.
 
 Twitch's [developer agreement](https://legal.twitch.com/en/legal/developer-agreement/) asks for a
 public notice of what an app reads and how long it keeps it. That's the site's

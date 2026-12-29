@@ -7,6 +7,8 @@ released yet goes under "Next", which becomes the version's number when it is
 
 ## Next
 
+- Streaming on Twitch? Your chat can vote on which perk is rolled again. Sign in on the Overlay page,
+  then start a vote from the Run page, with a hotkey or from your phone.
 - The big portrait beside your loadout is sharper, most of all on high-resolution screens.
 - The OBS sources look right in OBS 28 to 30 too. There, the diamonds were squares and the letters
   for wins and losses couldn't be read.

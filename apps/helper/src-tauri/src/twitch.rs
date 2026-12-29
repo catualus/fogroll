@@ -15,9 +15,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
-/// Fogroll's ID at Twitch. It's no secret: every program shows its own as it signs in. While it's
-/// empty, Fogroll isn't registered there, and the window shows nothing of chat votes.
-const CLIENT: &str = "";
+/// Fogroll's ID at Twitch. It's no secret: every program shows its own as it signs in. With an
+/// empty one the window shows nothing of chat votes.
+const CLIENT: &str = "cv1eapyr6w2dh0rwigdli3ag6po2iw";
 const SIGN_IN: &str = "https://id.twitch.tv/oauth2";
 const API: &str = "https://api.twitch.tv/helix";
 /// The one thing the helper asks to be allowed: reading chat messages.
