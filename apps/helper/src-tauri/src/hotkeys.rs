@@ -9,8 +9,9 @@ use std::str::FromStr;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
-/// Every action, with its default keys. The order is the order the window lists them in.
-const DEFAULTS: [(&str, &str); 16] = [
+/// Every action, with its default keys, or "" for one that has none until the player picks some.
+/// The order is the order the window lists them in.
+const DEFAULTS: [(&str, &str); 17] = [
     ("win", "control+alt+KeyW"),
     ("loss", "control+alt+KeyL"),
     // Kills (killer) or survivors escaped (survivor); the win rules judge the count.
@@ -30,6 +31,9 @@ const DEFAULTS: [(&str, &str); 16] = [
     ("overlay", "control+alt+KeyO"),
     // Reads the end scoreboard, from a picture of the game's window.
     ("scoreboard", "control+alt+KeyS"),
+    // Lets chat vote on a perk, or ends that vote. Only streamers need it, so by default no keys
+    // are taken from anyone.
+    ("vote", ""),
 ];
 
 const FILE: &str = "hotkeys.json";
@@ -409,7 +413,10 @@ mod tests {
     #[test]
     fn defaults_parse_and_pass_the_checks() {
         for (action, text) in DEFAULTS {
-            let k = default_keys(action).unwrap_or_else(|| panic!("{action} didn't parse"));
+            let Some(k) = default_keys(action) else {
+                assert_eq!((action, text), ("vote", ""));
+                continue;
+            };
             assert!(check(&k).is_ok(), "{action}");
             assert_eq!(k.into_string(), text, "{action} isn't written the library's way");
         }
@@ -450,7 +457,8 @@ mod tests {
     #[ignore = "the answer depends on this PC's keyboard layouts"]
     fn shows_which_defaults_type_here() {
         for (action, text) in DEFAULTS {
-            println!("{action} {text}: {}", typing::types_character(&keys(text)));
+            let types = default_keys(action).map(|keys| typing::types_character(&keys));
+            println!("{action} {text}: {types:?}");
         }
     }
 
@@ -492,7 +500,7 @@ mod tests {
             .unwrap();
         let app = app.handle();
         let mut hotkeys = Hotkeys { bindings: Vec::new(), paused: false, playing: false };
-        for (action, keys) in parse_saved(None) {
+        for (action, keys) in parse_saved(None).into_iter().filter(|(_, keys)| keys.is_some()) {
             let (typing, claimed, taken) = (false, false, false);
             hotkeys.bindings.push(Binding { action, keys, typing, claimed, taken });
         }

@@ -124,11 +124,14 @@ export class Phone {
     const before = helper.announced;
     helper.act(action.action);
     const said =
-      helper.announced !== before
-        ? withoutPerks(helper.announcement, helper.shown)
-        : action.action === "overlay"
-          ? `Overlay ${helper.overlay.settings.enabled ? "on" : "off"}.`
-          : "Done.";
+      // What there is to say of a vote changes while it's on, and phones are sent it anyway.
+      action.action === "vote" && helper.pad.vote
+        ? ""
+        : helper.announced !== before
+          ? withoutPerks(helper.announcement, helper.shown)
+          : action.action === "overlay"
+            ? `Overlay ${helper.overlay.settings.enabled ? "on" : "off"}.`
+            : "Done.";
     this.#answers.set(action.id, said);
     if (this.#answers.size > ANSWERS) {
       this.#answers.delete(this.#answers.keys().next().value!);

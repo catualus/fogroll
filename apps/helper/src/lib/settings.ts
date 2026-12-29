@@ -43,6 +43,13 @@ export interface SteamSaved {
   skipAdepts: boolean;
 }
 
+/** How long a chat vote can be open (vote.svelte.ts). */
+export const VOTE_SECONDS: readonly number[] = [30, 45, 60, 90];
+export interface VoteSettings {
+  /** One of VOTE_SECONDS. */
+  seconds: number;
+}
+
 /** What the game's names are in (language.svelte.ts). "game": the one it's played in. */
 export type LanguageChoice = "game" | LanguageCode;
 
@@ -59,6 +66,7 @@ export interface Settings {
   language: LanguageChoice;
   /** The last version whose news was put away (news.svelte.ts). Null in files up to 0.2.10. */
   newsSeen: string | null;
+  vote: VoteSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -70,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   watch: { on: false, keep: false },
   language: "game",
   newsSeen: null,
+  vote: { seconds: 45 },
 };
 
 /** The file. Whatever was added after the first version is missing from older files. */
@@ -85,6 +94,7 @@ interface SettingsV1 {
   /** Missing while the names follow the game's. */
   language?: LanguageCode;
   newsSeen?: string;
+  vote?: VoteSettings;
 }
 
 export function parseSettings(text: string | null): Settings {
@@ -101,11 +111,16 @@ export function parseSettings(text: string | null): Settings {
     watch: { on: saved.watch?.on === true, keep: saved.watch?.keep === true },
     language: isLanguage(saved.language) ? saved.language : "game",
     newsSeen: isVersion(saved.newsSeen) ? saved.newsSeen : null,
+    vote: {
+      seconds:
+        VOTE_SECONDS.find((seconds) => seconds === saved.vote?.seconds) ??
+        DEFAULT_SETTINGS.vote.seconds,
+    },
   };
 }
 
 export function serializeSettings(settings: Settings): string {
-  const { overlay, phone, prefs, welcomed, steam, watch, language, newsSeen } = settings;
+  const { overlay, phone, prefs, welcomed, steam, watch, language, newsSeen, vote } = settings;
   return JSON.stringify({
     version: 1,
     overlay,
@@ -116,6 +131,7 @@ export function serializeSettings(settings: Settings): string {
     ...(watch.on || watch.keep ? { watch } : {}),
     ...(language === "game" ? {} : { language }),
     ...(newsSeen ? { newsSeen } : {}),
+    ...(vote.seconds === DEFAULT_SETTINGS.vote.seconds ? {} : { vote }),
   } satisfies SettingsV1);
 }
 

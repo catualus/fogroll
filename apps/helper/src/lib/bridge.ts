@@ -27,7 +27,8 @@ export type HotkeyAction =
   | "undo"
   | "reroll"
   | "overlay"
-  | "scoreboard";
+  | "scoreboard"
+  | "vote";
 
 export interface HotkeyStatus {
   action: HotkeyAction;

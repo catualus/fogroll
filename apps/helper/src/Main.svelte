@@ -29,7 +29,7 @@
     helper.start().catch((error: unknown) => {
       startError = error instanceof Error ? error.message : String(error);
     });
-    const stop = onOverlayReady(() => void sendView(helper.view));
+    const stop = onOverlayReady(() => void sendView(helper.card));
     return () => {
       stopMotion();
       helper.stop();
@@ -42,7 +42,7 @@
   // change is sent.
   let sentView = "";
   $effect(() => {
-    const view = helper.view;
+    const view = helper.card;
     const text = JSON.stringify(view);
     if (text === sentView) return;
     sentView = text;

@@ -30,6 +30,8 @@ function playing(side: Role | null, rules: Rules, hooks = 0) {
     side,
     streak,
     summary: summarize(streak),
+    twitch: { login: null },
+    vote: { on: false, said: "" },
   } as unknown as Helper;
 }
 
@@ -81,5 +83,14 @@ describe("the phone's result buttons", () => {
       overlay: true,
     });
     expect(phonePad(playing("survivor", TEAM))).toMatchObject({ ask: "escapes", hooks: null });
+  });
+
+  it("have the chat's vote once someone is signed in to Twitch", () => {
+    const helper = playing("killer", COMMUNITY);
+    expect(phonePad(helper)).not.toHaveProperty("vote");
+    helper.twitch.login = "someone";
+    expect(phonePad(helper).vote).toEqual({ on: false, said: "" });
+    helper.vote.said = "Your chat votes.";
+    expect(phonePad(helper).vote!.said).toBe("Your chat votes.");
   });
 });

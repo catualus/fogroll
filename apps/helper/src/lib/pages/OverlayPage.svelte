@@ -3,6 +3,7 @@
   import type { Corner } from "../bridge.ts";
   import type { Helper } from "../helper.svelte.ts";
   import StreamPanel from "../StreamPanel.svelte";
+  import TwitchPanel from "../TwitchPanel.svelte";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -199,7 +200,7 @@
               <span class="sr-only">{corner.label}</span>
               {#if selected}
                 <span style:zoom={card / full} aria-hidden="true">
-                  <OverlayCard view={helper.view} animate={false} />
+                  <OverlayCard view={helper.card} animate={false} />
                 </span>
               {:else}
                 <span
@@ -222,4 +223,7 @@
   </div>
 
   <StreamPanel {helper} />
+  {#if helper.twitch.available}
+    <TwitchPanel {helper} />
+  {/if}
 </div>

@@ -5,7 +5,7 @@
  * It starts and stops everything, holds what the parts share (the streak's side and summary, the
  * game data, the hotkeys, the roll preferences), and says what happened. Each part has a file of
  * its own beside this one: the roller, results, scoreboard, Steam, overlay window, phone, sync,
- * language, news and the streak's own files.
+ * language, news, Twitch, chat votes and the streak's own files.
  */
 import { DEFAULT_PREFS, type RoleChoice, type RollPrefs } from "@fogroll/engine";
 import type { RemotePad } from "@fogroll/remote";
@@ -61,7 +61,9 @@ import {
 import { Steam } from "./steam.svelte.ts";
 import { StreakFile } from "./streak-file.svelte.ts";
 import { HelperSync } from "./sync.svelte.ts";
+import { Twitch, TWITCH_CHECK } from "./twitch.svelte.ts";
 import { overlayView, phonePad } from "./view.ts";
+import { ChatVote } from "./vote.svelte.ts";
 
 /** How often a running helper looks for new data and flags on the site (ms). */
 const DATA_RECHECK = 3 * 60 * 60 * 1000;
@@ -76,6 +78,9 @@ export class Helper {
   readonly roller = new Roller(this);
   readonly results = new Results(this);
   readonly scoreboard = new Scoreboard(this);
+  /** The streamer's Twitch channel, and its chat's votes. */
+  readonly twitch: Twitch = new Twitch(this);
+  readonly vote: ChatVote = new ChatVote(this);
   phoneSettings = $state.raw<PhoneSettings>(DEFAULT_SETTINGS.phone);
   /** The connection to paired phones, through the relay. */
   readonly phone = new Phone(this);
@@ -166,6 +171,8 @@ export class Helper {
   /** What the overlay draws, and the result buttons as a phone draws them (view.ts). */
   view: OverlayView = $derived(overlayView(this));
   pad: RemotePad = $derived(phonePad(this));
+  /** The view with the chat's vote: its counts change too often for sending them to a phone. */
+  card: OverlayView = $derived({ ...this.view, vote: this.vote.now });
 
   async start() {
     // The game and what other programs do with the hotkeys are listened for first, so a change
@@ -193,6 +200,7 @@ export class Helper {
       helperVersion().then((version) => (this.version = version)),
       // Not just the status: this also undoes a pause a reloaded window left behind.
       this.resumeHotkeys(),
+      this.twitch.start(),
     ]);
     const checked = await readChecked("settings.json", savedSettings, {
       valid: versioned(1),
@@ -213,6 +221,7 @@ export class Helper {
     this.prefs = settings.prefs;
     this.steam.saved = settings.steam;
     this.scoreboard.watch = settings.watch;
+    this.vote.settings = settings.vote;
     this.language.choice = settings.language;
     // Someone updating with results already entered knows their way around.
     this.welcomed = settings.welcomed || this.streak.log.length > 0;
@@ -249,6 +258,7 @@ export class Helper {
       // A helper left running for days still hears of new data and of a pause the site asks for.
       // Cheap: only the small pointer file is fetched unless the data changed.
       this.#every(DATA_RECHECK, () => void this.reloadData());
+      this.#every(TWITCH_CHECK, () => void this.twitch.check());
       this.steam.refresh();
     }
     this.#started = true;
@@ -293,6 +303,7 @@ export class Helper {
     for (const unlisten of this.#listeners.splice(0)) unlisten();
     this.phone.close();
     this.sync.stop();
+    this.vote.drop();
   }
 
   /** Lets go of the hotkeys while the window listens for new keys. */
@@ -365,9 +376,12 @@ export class Helper {
 
   /** Puts `next` in place of the streak: saved, and synced. */
   setStreak(next: StreakState) {
+    const { loadout } = this.streak;
     if (!this.file.set(next)) return;
     // Any other change makes an earlier fix's "before" out of date.
     this.results.fixedFrom = null;
+    // The chat's votes were for the perks of the one before.
+    if (next.loadout !== loadout) this.vote.drop();
     this.sync.soon();
   }
 
@@ -415,6 +429,7 @@ export class Helper {
         watch: this.scoreboard.watch,
         language: this.language.choice,
         newsSeen: this.news.seen,
+        vote: this.vote.settings,
       }),
     );
   }
@@ -459,12 +474,14 @@ export class Helper {
       void this.scoreboard.save().then(() => this.overlay.flash(this.announcement));
       return;
     }
+    // Shows on the overlay itself.
+    if (action === "vote") return this.vote.press();
     const said = this.announced;
     this.#do(action, ago);
     if (this.announced !== said) this.overlay.flash(this.announcement);
   }
 
-  #do(action: Exclude<HotkeyAction, "scoreboard">, ago: number) {
+  #do(action: Exclude<HotkeyAction, "scoreboard" | "vote">, ago: number) {
     const { overlay, results, roller } = this;
     switch (action) {
       case "win":

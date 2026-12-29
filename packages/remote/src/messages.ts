@@ -20,6 +20,7 @@ export const REMOTE_ACTIONS = [
   "undo",
   "reroll",
   "overlay",
+  "vote",
 ] as const;
 export type RemoteAction = (typeof REMOTE_ACTIONS)[number];
 
@@ -75,6 +76,12 @@ export interface RemotePad {
   hooks?: { count: number; need: number } | null;
   /** Whether marking the exit gates opened can change a result. Missing from older helpers. */
   gates?: boolean;
+  /**
+   * Whether the stream's chat is voting on the perks now, which "vote" starts and ends, and what
+   * there is to say of it, if anything: that it's on, or what came of it. Missing where there can't
+   * be a vote, as with nobody signed in to Twitch, and from older helpers.
+   */
+  vote?: { on: boolean; said: string };
 }
 
 /** One of the latest results, for the phone's list. */

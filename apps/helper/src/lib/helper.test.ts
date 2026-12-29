@@ -51,6 +51,8 @@ const rust = vi.hoisted(() => ({
   language: null as string | null,
   /** The helper's own version. */
   version: "0.3.1",
+  /** Whether this helper can sign in to Twitch, and who is. */
+  twitch: { available: false, login: null as string | null },
   /** The keys as the helper starts, and what's called when another program takes or leaves some. */
   hotkeys: [] as unknown[],
   hotkeysNow: (_: unknown) => {},
@@ -114,6 +116,9 @@ vi.mock("./bridge.ts", () => {
     setWatching: nothing,
     watchedPicture: async () => Uint8Array.from(rust.picture!.data).buffer,
     latestScoreboard: async () => null,
+    twitchStatus: async () => rust.twitch,
+    twitchCheck: async () => rust.twitch,
+    twitchListen: nothing,
   };
 });
 vi.mock("./data.ts", async (original) => ({
@@ -192,6 +197,7 @@ beforeEach(() => {
   rust.first = false;
   rust.language = "en";
   rust.version = "0.3.1";
+  rust.twitch = { available: false, login: null };
   rust.hotkeys = [];
   vi.stubGlobal(
     "ImageData",
@@ -1083,6 +1089,27 @@ describe("a paired phone", () => {
     helper.phone.close();
   });
 
+  it("reads how a chat vote goes in the state, not in an answer that would soon be old", async () => {
+    // Twitch doesn't answer.
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        close() {}
+      },
+    );
+    rust.data = DATA;
+    rust.twitch = { available: true, login: "someone" };
+    const { helper, ask } = await paired();
+    const { pad, reply } = await ask("a", "vote");
+    expect(reply).toEqual({ id: "a", text: "" });
+    expect(pad.vote).toEqual({ on: true, said: "Connecting to your Twitch chat…" });
+    // Signed out meanwhile: with nothing of votes in the state, it's an answer.
+    helper.vote.callOff();
+    helper.twitch.login = null;
+    expect((await ask("b", "vote")).reply!.text).toMatch(/^Sign in to Twitch/);
+    helper.phone.close();
+  });
+
   it("is sent what it shows, not the overlay's notice or look", async () => {
     const { helper, ask } = await paired();
     press("win");
@@ -1210,6 +1237,107 @@ describe("Ironman", () => {
     expect(helper.summary.current).toBe(1);
     expect(playing(helper)).not.toBe(beaten);
     expect(helper.announcement).toMatch(/^Took back ending the streak\. Streak 1\. New loadout/);
+  });
+});
+
+describe("a chat vote", () => {
+  /** Twitch, as the window hears it. */
+  let twitch: { onmessage(event: { data: string }): void } | null;
+  const hear = (type: string, payload: object) =>
+    twitch!.onmessage({ data: JSON.stringify({ metadata: { message_type: type }, payload }) });
+  const write = (voter: string, text: string) =>
+    hear("notification", {
+      event: {
+        chatter_user_id: voter,
+        broadcaster_user_id: "1",
+        source_broadcaster_user_id: null,
+        message: { text },
+      },
+    });
+
+  /** A helper with a loadout and someone signed in, where the hotkey has just been pressed. */
+  async function asked() {
+    twitch = null;
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        onmessage() {}
+        constructor() {
+          twitch = this;
+        }
+        close() {
+          twitch = null;
+        }
+      },
+    );
+    rust.data = DATA;
+    const helper = await started();
+    press("vote");
+    return helper;
+  }
+
+  it("is started and ended by the hotkey, and its counts show on the card only", async () => {
+    rust.twitch = { available: true, login: "someone" };
+    rust.files["settings.json"] = JSON.stringify({ version: 1, vote: { seconds: 60 } });
+    const helper = await asked();
+    expect(helper.pad.vote).toEqual({ on: true, said: "Connecting to your Twitch chat…" });
+    expect(helper.overlay.notice!.text).toBe("Connecting to your Twitch chat…");
+    hear("session_welcome", { session: { id: "one", keepalive_timeout_seconds: 10 } });
+    await vi.advanceTimersByTimeAsync(5);
+    write("a", "2");
+    write("b", "2");
+    write("c", "1");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(helper.card.vote).toMatchObject({ state: "open", counts: [1, 2, 0, 0, 0] });
+    expect(helper.card.vote!.ends - Date.now()).toBeGreaterThan(59_000);
+    expect(helper.view).not.toHaveProperty("vote");
+
+    const before = helper.shown!;
+    press("vote");
+    const after = helper.shown!;
+    expect(after.character.id).toBe(before.character.id);
+    expect(after.perks[0]!.id).toBe(before.perks[0]!.id);
+    expect(after.perks[1]!.id).not.toBe(before.perks[1]!.id);
+    expect(helper.card.vote).toMatchObject({ state: "over", won: 1, out: before.perks[1]!.name });
+    expect(helper.pad.vote).toEqual({ on: false, said: helper.announcement });
+    expect(twitch).toBeNull();
+  });
+
+  it("ends when a result brings the next loadout, whose perks nobody voted on", async () => {
+    rust.twitch = { available: true, login: "someone" };
+    const helper = await asked();
+    helper.setMode("randomizer");
+    hear("session_welcome", { session: { id: "one", keepalive_timeout_seconds: 10 } });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(helper.card.vote).not.toBeNull();
+    press("count-4");
+    expect(helper.card.vote).toBeNull();
+    expect(twitch).toBeNull();
+    expect(helper.announcement).toMatch(/^Win recorded\. Streak 1\. New loadout/);
+  });
+
+  it("signs out at once when the streamer takes the access back on Twitch", async () => {
+    rust.twitch = { available: true, login: "someone" };
+    const helper = await asked();
+    hear("session_welcome", { session: { id: "one", keepalive_timeout_seconds: 10 } });
+    await vi.advanceTimersByTimeAsync(5);
+    const { loadout } = helper.streak;
+    // What Twitch answers from now on.
+    rust.twitch = { available: true, login: null };
+    hear("revocation", { subscription: { status: "authorization_revoked" } });
+    expect(helper.card.vote).toBeNull();
+    expect(helper.overlay.notice!.text).toMatch(/^Twitch stopped sending/);
+    await vi.advanceTimersByTimeAsync(5);
+    expect(helper.pad).not.toHaveProperty("vote");
+    expect(helper.announcement).toMatch(/^Twitch no longer lets Fogroll read/);
+    expect(helper.streak.loadout).toBe(loadout);
+  });
+
+  it("isn't there at all in a helper that can't sign in", async () => {
+    const helper = await asked();
+    expect(twitch).toBeNull();
+    expect(helper.overlay.notice).toBeNull();
+    expect(helper.pad).not.toHaveProperty("vote");
   });
 });
 

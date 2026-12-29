@@ -24,6 +24,8 @@ type Uses = Pick<
   | "side"
   | "streak"
   | "summary"
+  | "twitch"
+  | "vote"
 >;
 
 /** Hooks counted, of those the rules need; null when they need none. */
@@ -83,5 +85,6 @@ export function phonePad(helper: Uses): RemotePad {
     overlay: overlay.settings.enabled,
     hooks: hooksOf(helper),
     gates: helper.gatesMatter,
+    ...(helper.twitch.login ? { vote: { on: helper.vote.on, said: helper.vote.said } } : {}),
   };
 }

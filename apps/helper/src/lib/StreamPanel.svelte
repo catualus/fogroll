@@ -165,7 +165,9 @@
         A browser source's Custom CSS can restyle the card. The parts are named
         <code translate="no">.fogroll-panel</code> (the background), and
         <code translate="no">.fogroll-streak</code>, <code translate="no">.fogroll-loadout</code>
-        and <code translate="no">.fogroll-results</code>. For no background:
+        and <code translate="no">.fogroll-results</code>{#if helper.twitch.available}, with
+          <code translate="no">.fogroll-vote</code> for what a chat vote adds{/if}. For no
+        background:
         <code translate="no">
           .fogroll-panel {"{"} background: none; border: none; box-shadow: none {"}"}
         </code>

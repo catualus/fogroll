@@ -28,6 +28,7 @@ const CHANGED: Settings = {
   watch: { on: true, keep: true },
   language: "pt-BR",
   newsSeen: "0.2.11",
+  vote: { seconds: 90 },
 };
 const PARTS = [
   "overlay",
@@ -38,6 +39,7 @@ const PARTS = [
   "watch",
   "language",
   "newsSeen",
+  "vote",
 ] as const;
 
 const file = (settings: Settings) =>
@@ -75,6 +77,8 @@ describe("the saved settings", () => {
     });
     const phone = { enabled: true, secret: "too short" };
     expect(read({ ...file(CHANGED), phone }).phone).toEqual({ enabled: true, secret: null });
+    // Only the lengths there are to choose from.
+    expect(read({ ...file(CHANGED), vote: { seconds: 5 } }).vote).toEqual(DEFAULT_SETTINGS.vote);
   });
 
   it("are written the way every version so far reads them", () => {

@@ -207,6 +207,33 @@ keeps the last word it had. The hotkey then shows the note instead of saving a p
 scoreboard watcher stops, and entering results by hand works as ever. Set it back to `true` to
 undo.
 
+## Chat votes on Twitch
+
+In the helper, a streamer's Twitch chat can vote on which perk is rolled again. The streamer signs
+in with a code they confirm on Twitch's own page; the Rust side does that and keeps what Twitch
+gives for it, sealed by Windows (`apps/helper/src-tauri/src/twitch.rs`). While a vote is on, the
+window reads the chat through Twitch's
+[EventSub](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/)
+(`apps/helper/src/lib/chat.ts`) and counts (`ballot.ts`). Nothing of it goes through our server.
+
+None of this shows until Fogroll has an ID at Twitch. To get one:
+
+1. Sign in to Twitch's [developer console](https://dev.twitch.tv/console) with an account that has a
+   confirmed email address and two-factor authentication, and choose **Register Your Application**
+   under Applications.
+2. Give it a name and a category, `http://localhost:3000` as the redirect URL (the form asks for
+   one, though this way of signing in never uses it), and the client type **Public**, as a program
+   on people's PCs can't keep a secret.
+3. Put its client ID in `CLIENT` in `twitch.rs`. The ID is public and can be committed. It needs no
+   client secret, so don't make one.
+4. Try it with a real chat, then tell people: in the README, in the helper's changelog, and on the
+   site's privacy page, which still says that it's coming.
+
+Twitch's [developer agreement](https://legal.twitch.com/en/legal/developer-agreement/) asks for a
+public notice of what an app reads and how long it keeps it. That's the site's
+[privacy page](../apps/web/src/routes/privacy/+page.svelte), which has to change along with
+whatever it describes.
+
 ## Making a release
 
 1. Set the same version in `apps/helper/package.json`, `apps/helper/src-tauri/Cargo.toml` (and its

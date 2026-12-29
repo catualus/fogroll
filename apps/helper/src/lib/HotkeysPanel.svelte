@@ -27,6 +27,7 @@
     void: "Void a match that shouldn't count",
     undo: "Undo the last result",
     reroll: "Roll a new loadout",
+    vote: "Let chat vote, or end the vote",
     overlay: "Show or hide the overlay",
     scoreboard: "Read the scoreboard",
   };
@@ -46,10 +47,14 @@
 
   const isCount = (action: HotkeyAction) => action.startsWith("count-");
   const isResult = (action: HotkeyAction) => action === "win" || action === "loss";
+  /** Whether an action can do anything: chat votes need a way to sign in to Twitch. */
+  const works = (action: HotkeyAction) => action !== "vote" || helper.twitch.available;
   /** The table's three row groups: Win and Loss, the count keys, then the rest. */
   const results = $derived(helper.hotkeys.filter((h) => isResult(h.action)));
   const counts = $derived(helper.hotkeys.filter((h) => isCount(h.action)));
-  const others = $derived(helper.hotkeys.filter((h) => !isResult(h.action) && !isCount(h.action)));
+  const others = $derived(
+    helper.hotkeys.filter((h) => !isResult(h.action) && !isCount(h.action) && works(h.action)),
+  );
 
   /** Keys that also type a character on the player's keyboard, so they wait for the game. */
   const typing = $derived(

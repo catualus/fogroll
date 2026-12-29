@@ -8,6 +8,7 @@
   import ShrineCard from "../ShrineCard.svelte";
   import StreakTally from "../StreakTally.svelte";
   import type { Page } from "../Rail.svelte";
+  import VotePanel from "../VotePanel.svelte";
   import WelcomeGuide from "../WelcomeGuide.svelte";
   import WhatsNew from "../WhatsNew.svelte";
 
@@ -87,7 +88,12 @@
     <div
       class="grid grid-cols-1 gap-4 @3xl:grid-cols-[minmax(0,1fr)_15rem] @3xl:grid-rows-[auto_1fr]"
     >
-      <LoadoutHero {helper} />
+      <div class="space-y-4">
+        <LoadoutHero {helper} />
+        {#if helper.twitch.available && helper.twitch.login}
+          <VotePanel {helper} />
+        {/if}
+      </div>
       <div class="flex flex-col gap-5 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
         <StreakTally {helper} />
         <RecentResults {helper} onall={() => ongo("history")} />
