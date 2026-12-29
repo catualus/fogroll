@@ -40,8 +40,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://fogroll.catualus.dev; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://fogroll.catualus.dev",
-      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://fogroll.catualus.dev http://localhost:4173; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5174 https://fogroll.catualus.dev http://localhost:4173"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://fogroll.catualus.dev; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://fogroll.catualus.dev wss://eventsub.wss.twitch.tv wss://*.eventsub.wss.twitch.tv",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://fogroll.catualus.dev http://localhost:4173; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5174 https://fogroll.catualus.dev http://localhost:4173 wss://eventsub.wss.twitch.tv wss://*.eventsub.wss.twitch.tv"
     }
   },
   "bundle": {
