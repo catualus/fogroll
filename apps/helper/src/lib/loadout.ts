@@ -12,6 +12,8 @@ export interface ShownLoadout {
   challenge: string | null;
   /** Whether the label adds anything to a spoken loadout: a perk count doesn't. */
   sayChallenge: boolean;
+  /** An Adept build: its perks come with the character, so there's nothing to change them to. */
+  adept: boolean;
   /** Item or power, add-ons and offering, as name, icon and bloodweb rarity. */
   extras: {
     label: string;
@@ -98,7 +100,8 @@ export function lookUp(data: GameData | null, code: string | null): ShownLoadout
   }
   const challenge = locks.challenge ? challengeLabel(locks.challenge) : null;
   const sayChallenge = !!locks.challenge && locks.challenge.kind !== "fewer";
-  return { character, perks, perkSlots, challenge, sayChallenge, extras };
+  const adept = locks.challenge?.kind === "adept";
+  return { character, perks, perkSlots, challenge, sayChallenge, adept, extras };
 }
 
 /** The name of the character `code` was rolled with; empty when the data doesn't know them. */

@@ -106,6 +106,20 @@ describe("banning and skipping", () => {
     expect(helper.streak.loadout).toBe(loadout);
     expect(helper.prefs.banned).toEqual([]);
   });
+
+  it("isn't for the perks of an Adept build, which come with the character", () => {
+    const { helper, roller } = rolling("killer", { challenge: "adept" });
+    roller.reroll();
+    const { loadout } = helper.streak;
+    const { id, name } = helper.shown!.perks[0]!;
+    expect(roller.canChange(0)).toBe(false);
+    expect(roller.canChange("offering")).toBe(true);
+    roller.dropFrom(0, id, name, "ban");
+    roller.rerollSlot(0);
+    expect(helper.streak.loadout).toBe(loadout);
+    expect(helper.prefs.banned).toEqual([]);
+    expect(roller.canChange("character")).toBe(true);
+  });
 });
 
 describe("what a roll leaves out", () => {

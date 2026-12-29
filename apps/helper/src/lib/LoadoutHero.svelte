@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
-  import { decodeLoadout, type Slot } from "@fogroll/engine";
+  import type { Slot } from "@fogroll/engine";
   import { largePortrait } from "@fogroll/schema/portraits";
   import { widestRow, widestWord } from "@fogroll/theme/names.ts";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
@@ -19,17 +19,11 @@
   const lang = $derived(helper.language.shown);
   const perkNames = $derived(shown?.perks.map(({ name }) => name) ?? []);
   const extraNames = $derived(shown?.extras.map(({ name }) => name) ?? []);
-  /** Adept's perks come with the character: there's nothing to re-roll them to. */
-  const adept = $derived.by(() => {
-    const code = helper.streak.loadout;
-    return code !== null && decodeLoadout(code)?.challenge?.kind === "adept";
-  });
   let menu: SlotMenu | undefined = $state();
   let stage: HTMLElement | undefined = $state();
 
   /** Whether a slot has a menu. */
-  const opens = (slot: Slot) =>
-    helper.roller.canChange(slot) && !(adept && typeof slot === "number");
+  const opens = (slot: Slot) => helper.roller.canChange(slot);
 
   /** The slot an event happened in, and what's in it, from the `data-slot` marks. */
   function slotAt(target: EventTarget | null) {

@@ -82,9 +82,14 @@ export class Roller {
     if (this.#helper.shown) this.#helper.announcement = said;
   }
 
-  /** Whether a slot can be re-rolled or banned from here: Ironman picks the killer itself. */
+  /**
+   * Whether a slot can be re-rolled or banned from here: Ironman picks the killer itself, and
+   * Adept's perks come with the character.
+   */
   canChange(slot: Slot): boolean {
-    return !(slot === "character" && this.#helper.streak.mode === "ironman");
+    const { shown, streak } = this.#helper;
+    if (slot === "character") return streak.mode !== "ironman";
+    return !(typeof slot === "number" && shown?.adept);
   }
 
   /** Rolls one slot again and keeps the rest. */

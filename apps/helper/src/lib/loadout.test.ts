@@ -38,6 +38,12 @@ describe("the loadout on show", () => {
     expect(extras("c=s0&p=sg0&i=none")).toEqual([["Item", "No item", "item", null]]);
   });
 
+  it("knows an Adept build, whose perks are the character's own", () => {
+    expect(shown("c=k0&p=kpk0_0.kpk0_1.kpk0_2&x=adept").adept).toBe(true);
+    expect(shown("c=k0&p=kpk0_0.kpk0_1.kpk0_2").adept).toBe(false);
+    expect(shown("c=k0&p=kg0&x=themed.tracking").adept).toBe(false);
+  });
+
   it("has the icons from the site, where there are some", () => {
     const icons = { ...DATA.icons, items: { medkit: "items/medkit.webp" } };
     const [item] = lookUp({ ...DATA, icons }, SURVIVOR)!.extras;
