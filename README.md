@@ -63,6 +63,10 @@ one while the game is running.
   reads, your own escape included, and you enter it.
 - **On stream.** OBS browser sources for the whole card, or for the streak, loadout and results
   on their own, styled with your own CSS.
+- **Twitch chat votes.** Sign in with Twitch and let your chat vote on which perk is rolled again.
+  Viewers type a number, and the card counts along. Start a vote from the helper, your phone, or
+  with a hotkey you choose. What it reads is on the
+  [privacy page](https://fogroll.catualus.dev/privacy/).
 - **Stats.** Win rate, best streak, and results by side and by character.
 - **Names as your game has them**, on the card and your phone too. They follow the language the game
   is set to, or the one you pick at the bottom of the window.

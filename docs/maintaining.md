@@ -234,9 +234,6 @@ the window shows nothing of all this. Should it ever need another:
    secret unless the client type is Public, and only once the first sign-in has run out after four
    hours.
 
-The first release with chat votes also needs them in the README, and the site's privacy page has to
-stop saying that they're coming.
-
 Twitch's [developer agreement](https://legal.twitch.com/en/legal/developer-agreement/) asks for a
 public notice of what an app reads and how long it keeps it. That's the site's
 [privacy page](../apps/web/src/routes/privacy/+page.svelte), which has to change along with

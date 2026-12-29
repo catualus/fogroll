@@ -103,16 +103,16 @@
     <h2 id="chat-title" class={title}>Twitch chat votes</h2>
     <div class={text}>
       <p>
-        Coming in a later version of the helper: a streamer's chat votes on which perk is rolled
+        In the helper, from version 0.2.12 on, a streamer's chat can vote on which perk is rolled
         again.
       </p>
       <p>
         <span class="text-ink">If you stream,</span> you sign in on Twitch's own page and allow
         Fogroll one thing: to read chat. The helper keeps that sign-in on your PC, encrypted by
         Windows, and never sends it to Fogroll's server. Signing out in the helper deletes it and
-        tells Twitch to end the access. You can also end it yourself, under
+        tells Twitch to end the access. Twitch goes on listing Fogroll under
         <a class={link} href="https://www.twitch.tv/settings/connections">Connections</a>
-        in your Twitch settings.
+        in your settings there, where you can remove it, or end the access yourself.
       </p>
       <p>
         <span class="text-ink">If you write in the chat,</span> the streamer's helper reads it only while
