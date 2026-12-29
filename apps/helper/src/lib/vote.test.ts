@@ -4,7 +4,7 @@ import { initialState, type StreakState } from "@fogroll/streak";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatOptions } from "./chat.ts";
 import type { Helper } from "./helper.svelte.ts";
-import { lookUp } from "./loadout.ts";
+import { lookUp, samePerks } from "./loadout.ts";
 import { Roller } from "./roller.svelte.ts";
 import { DATA } from "./test-data.ts";
 import { ChatVote } from "./vote.svelte.ts";
@@ -43,11 +43,11 @@ function streaming(loadout: string | null = PERKS) {
     },
     steam: { skipped: [] },
     streak: { ...initialState(), loadout } as StreakState,
-    // As the helper has it: another loadout ends a vote.
+    // As the helper has it: other perks end a vote.
     setStreak(next: StreakState) {
       const { loadout } = helper.streak;
       helper.streak = next;
-      if (next.loadout !== loadout) vote.drop();
+      if (!samePerks(next.loadout, loadout)) vote.drop();
     },
     twitch: { available: true, login: "someone" as string | null, check: vi.fn() },
   };
@@ -169,6 +169,7 @@ describe("a chat vote", () => {
     expect(vote.now).toMatchObject({ state: "over", won: 4, out: null });
     expect(helper.announcement).toBe("Your chat keeps all perks, with 2 of 3 votes.");
 
+    vi.advanceTimersByTime(2_000);
     begin();
     vi.advanceTimersByTime(50_000);
     expect(vote.now).toMatchObject({ state: "over", won: null, out: null });
@@ -204,6 +205,7 @@ describe("a chat vote", () => {
     vote.press();
     expect(vote.now!.state).toBe("over");
     expect(perks(helper.streak)[0]).not.toBe("kg0");
+    vi.advanceTimersByTime(2_000);
     vote.press();
     expect(vote.starting).toBe(true);
     vote.press();
@@ -211,6 +213,90 @@ describe("a chat vote", () => {
     expect(chat.open).toBeNull();
     vi.advanceTimersByTime(120_000);
     expect(vote.now).toBeNull();
+  });
+
+  it("changes that one perk only, whatever challenge the website has now", () => {
+    // Chosen there and synced, with the loadout from before still on show.
+    const adept = streaming();
+    adept.helper.prefs = { ...DEFAULT_PREFS, challenge: "adept" };
+    adept.begin();
+    says("4");
+    adept.vote.finish();
+    const [first, second, third, fourth] = perks(adept.helper.streak);
+    expect([first, second, third]).toEqual(["kg0", "kg1", "kg2"]);
+    expect(fourth).not.toMatch(/^(kg3)?$/);
+    expect(adept.helper.shown!.challenge).toBeNull();
+
+    const fewer = streaming("c=k0&p=kg0.kg1..&x=fewer.2");
+    fewer.begin();
+    says("2");
+    fewer.vote.finish();
+    expect(perks(fewer.helper.streak)).toEqual([
+      "kg0",
+      expect.not.stringMatching(/^(kg1)?$/),
+      "",
+      "",
+    ]);
+    expect(fewer.vote.now!.counts).toHaveLength(3);
+  });
+
+  it("isn't begun by a press that was meant to end one", () => {
+    const { vote, begin } = streaming();
+    for (const end of [() => vote.press(), () => vi.advanceTimersByTime(50_000)]) {
+      begin();
+      says("1");
+      end();
+      const outcome = vote.now;
+      expect(outcome!.state).toBe("over");
+      vi.advanceTimersByTime(300);
+      vote.press();
+      expect(vote).toMatchObject({ on: false, now: outcome });
+      vi.advanceTimersByTime(2_000);
+      vote.press("end");
+      expect(vote).toMatchObject({ on: false, now: outcome });
+    }
+    // A phone that hasn't heard yet that there's one.
+    begin();
+    vote.press("start");
+    expect(vote.now!.state).toBe("open");
+    vote.press("end");
+    expect(vote.now!.state).toBe("over");
+    vi.advanceTimersByTime(2_000);
+    vote.press("start");
+    expect(vote.starting).toBe(true);
+  });
+
+  it("goes on while something else of the loadout changes", () => {
+    const { helper, vote, begin } = streaming();
+    helper.roller.reroll();
+    const before = helper.streak.loadout!;
+    begin();
+    says("1", "1");
+    vi.advanceTimersByTime(500);
+    helper.roller.rerollSlot("offering");
+    expect(helper.streak.loadout).not.toBe(before);
+    expect(vote.now).toMatchObject({ state: "open", counts: [2, 0, 0, 0, 0] });
+    vote.finish();
+    const [first, ...others] = perks(helper.streak);
+    const [old, ...same] = new URLSearchParams(before).get("p")!.split(".");
+    expect(first).not.toBe(old);
+    expect(others).toEqual(same);
+  });
+
+  it("says when the chat was lost, not that nobody voted", () => {
+    const { helper, vote, begin } = streaming();
+    begin();
+    chat.open!.onLost();
+    vote.finish();
+    expect(vote.now).toMatchObject({ state: "over", won: null, lost: true });
+    expect(helper.announcement).toMatch(/^The connection to your Twitch chat was lost/);
+
+    vi.advanceTimersByTime(2_000);
+    begin();
+    says("5");
+    chat.open!.onLost();
+    vote.finish();
+    expect(helper.announcement).toMatch(/^Your chat keeps all perks.+votes may be missing\.$/);
   });
 
   it("is dropped when there's another loadout", () => {
@@ -282,5 +368,8 @@ describe("a chat vote", () => {
     expect(helper.saveSettings).toHaveBeenCalledOnce();
     begin();
     expect(vote.now!.ends).toBe(Date.now() + 90_000);
+    // Phones are told that it's on for all that time.
+    vi.advanceTimersByTime(94_000);
+    expect(vote.said).toBe("Your chat has 90 seconds to vote a perk out.");
   });
 });

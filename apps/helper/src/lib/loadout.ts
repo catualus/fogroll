@@ -110,6 +110,12 @@ export function characterName(data: GameData | null, code: string | null): strin
   return (id && data?.index.snapshot.characters[id]?.name) || "";
 }
 
+/** Whether two loadouts have the same perks in the same slots, whatever else changed. */
+export function samePerks(one: string | null, other: string | null): boolean {
+  const perks = (code: string | null) => (code ? decodeLoadout(code)?.perkIds : null)?.join();
+  return one === other || perks(one) === perks(other);
+}
+
 /** The name of what's in one slot of the loadout on show: "no perk", "no add-on" when empty. */
 export function nameIn(shown: ShownLoadout | null, slot: Slot): string {
   if (slot === "character") return shown?.character.name ?? "nobody";

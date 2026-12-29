@@ -8,19 +8,25 @@
 
   const twitch = $derived(helper.twitch);
   const vote = $derived(helper.vote);
-  let signIn = $state<HTMLButtonElement>();
+  /** Who's signed in, or the buttons to sign in: one takes the other's place. */
+  let account = $state<HTMLElement>();
 
-  /** Signs out or calls off signing in, and leaves the keyboard on the button for it. */
-  async function leave() {
-    void twitch.signOut();
-    await tick();
-    signIn?.focus();
-  }
+  // When that's what the keyboard was on, it goes to `data-next` of what comes. That can be long
+  // after a button was pressed, as Twitch waits for the code to be confirmed.
+  $effect.pre(() => {
+    void [twitch.login, twitch.code];
+    if (!account?.contains(document.activeElement)) return;
+    void tick().then(() => {
+      if (!account?.contains(document.activeElement)) {
+        account?.querySelector<HTMLElement>("[data-next]")?.focus();
+      }
+    });
+  });
 
   const button =
     "rounded-md border border-rule px-3 py-1.5 font-display text-base text-ink transition-[background-color,border-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.97] disabled:opacity-50";
   const primary =
-    "rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent transition-[background-color,transform] duration-150 ease-out hover:bg-accent-hover active:scale-[0.97] disabled:opacity-50";
+    "rounded-md bg-accent px-4 py-1.5 font-display text-lg font-semibold text-on-accent transition-[background-color,transform] duration-150 ease-out hover:bg-accent-hover active:scale-[0.97] aria-disabled:opacity-50";
 </script>
 
 <section aria-labelledby="chat-title" class="border-t border-rule/70 pt-6">
@@ -46,16 +52,34 @@
     {/if}
   </div>
 
-  {#if twitch.login}
-    <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <p class="text-quiet">
+  <div bind:this={account} class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+    {#if twitch.login}
+      <!-- Not the button, where a second Enter would sign out again. -->
+      <p class="text-quiet" tabindex="-1" data-next>
         Signed in as
         <span class="font-display text-lg font-semibold text-ink" translate="no">
           {twitch.login}
         </span>
       </p>
-      <button type="button" class={button} onclick={() => void leave()}>Sign out</button>
-    </div>
+      <button type="button" class={button} onclick={() => void twitch.signOut()}>Sign out</button>
+    {:else if twitch.code}
+      <button type="button" class={button} onclick={() => void twitch.openPage()} data-next>
+        Open the page again
+      </button>
+      <button type="button" class={button} onclick={() => void twitch.signOut()}>Cancel</button>
+    {:else}
+      <button
+        type="button"
+        class={primary}
+        aria-disabled={twitch.busy}
+        onclick={() => twitch.busy || void twitch.signIn()}
+        data-next
+      >
+        {twitch.busy ? "Asking Twitch…" : "Sign in to Twitch"}
+      </button>
+    {/if}
+  </div>
+  {#if twitch.login}
     <fieldset class="mt-4 max-w-sm">
       <legend class="font-display text-lg font-medium">How long a vote runs</legend>
       <div class="mt-2 flex rounded-lg border border-rule bg-sunk/60 p-1">
@@ -82,25 +106,6 @@
     <p class="mt-3 max-w-prose text-sm text-quiet">
       Start a vote on the Run page or a paired phone, or set a key for it on the Hotkeys page.
     </p>
-  {:else}
-    <div class="mt-4 flex flex-wrap gap-2">
-      {#if twitch.code}
-        <button type="button" class={button} onclick={() => void twitch.openPage()}>
-          Open the page again
-        </button>
-        <button type="button" class={button} onclick={() => void leave()}>Cancel</button>
-      {:else}
-        <button
-          bind:this={signIn}
-          type="button"
-          class={primary}
-          disabled={twitch.busy}
-          onclick={() => void twitch.signIn()}
-        >
-          {twitch.busy ? "Asking Twitch…" : "Sign in to Twitch"}
-        </button>
-      {/if}
-    </div>
   {/if}
   {#if twitch.problem}
     <p class="mt-2 text-sm text-stain-text" role="alert">{twitch.problem}</p>

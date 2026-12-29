@@ -11,6 +11,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -148,6 +149,8 @@ pub struct Twitch {
     file: PathBuf,
     agent: ureq::Agent,
     account: Mutex<Option<Account>>,
+    /// The account isn't in the file as it is now: that couldn't be written.
+    unsaved: AtomicBool,
     pending: Mutex<Option<Pending>>,
     /// Held while the account's tokens are changed, over the network too.
     changing: Mutex<()>,
@@ -184,6 +187,7 @@ impl Twitch {
             file,
             agent,
             account: Mutex::new(account),
+            unsaved: AtomicBool::new(false),
             pending: Mutex::new(None),
             changing: Mutex::new(()),
         }
@@ -199,19 +203,38 @@ impl Twitch {
     }
 
     /// Changes who's signed in, for the next start too. Only with `changing` held.
-    fn keep(&self, account: Option<Account>) -> Result<(), String> {
-        *self.account.lock().unwrap() = account.clone();
-        let Some(account) = account else {
-            return match std::fs::remove_file(&self.file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-                _ => Ok(()),
-            };
-        };
-        let plain = serde_json::to_vec(&account).map_err(|e| e.to_string())?;
+    ///
+    /// What can't be saved is good until the helper closes, and `check` tries again. The file has
+    /// a renewal token that's used up then, and with that the next start is signed out.
+    fn keep(&self, account: Account) {
+        *self.account.lock().unwrap() = Some(account.clone());
+        self.unsaved.store(self.write(&account).is_err(), Ordering::Relaxed);
+    }
+
+    /// Forgets who was signed in, whom Twitch no longer lets in: if the file has to stay, the next
+    /// start finds out the same.
+    fn forget(&self) {
+        *self.account.lock().unwrap() = None;
+        let _ = self.delete();
+    }
+
+    fn write(&self, account: &Account) -> Result<(), String> {
+        let plain = serde_json::to_vec(account).map_err(|e| e.to_string())?;
         let sealed = sealing::seal(&plain).ok_or("Windows couldn't seal it.")?;
         let sealed = sealed.iter().map(|byte| format!("{byte:02x}")).collect();
         let text = serde_json::to_string(&Saved { version: 1, sealed });
-        crate::write_atomic(&self.file, &text.map_err(|e| e.to_string())?, || {})
+        let text = text.map_err(|e| e.to_string())?;
+        crate::patiently(|| crate::write_atomic(&self.file, &text, || {})).inspect_err(|_| {
+            // What it wrote beside the file, which signing out wouldn't delete.
+            let _ = std::fs::remove_file(self.file.with_extension("json.tmp"));
+        })
+    }
+
+    fn delete(&self) -> Result<(), String> {
+        crate::patiently(|| match std::fs::remove_file(&self.file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        })
     }
 
     /// Asks Twitch for a code, and returns it. The streamer confirms it on Twitch's page (`page`)
@@ -283,8 +306,7 @@ impl Twitch {
             return Ok(self.status());
         }
         *self.pending.lock().unwrap() = None;
-        // Not saved, it's only good until the helper closes.
-        let _ = self.keep(Some(account?));
+        self.keep(account?);
         Ok(self.status())
     }
 
@@ -296,7 +318,13 @@ impl Twitch {
             let _changing = self.changing.lock().unwrap();
             let account = self.account().filter(|a| a.id == who.user_id && a.login != who.login);
             if let Some(account) = account {
-                let _ = self.keep(Some(Account { login: who.login, ..account }));
+                self.keep(Account { login: who.login, ..account });
+            }
+        }
+        if self.unsaved.load(Ordering::Relaxed) {
+            let _changing = self.changing.lock().unwrap();
+            if let Some(account) = self.account() {
+                self.keep(account);
             }
         }
         self.status()
@@ -332,10 +360,18 @@ impl Twitch {
         *self.pending.lock().unwrap() = None;
         let _changing = self.changing.lock().unwrap();
         let Some(account) = self.account() else { return Ok(()) };
-        let forgotten = self.keep(None);
+        // Still signed in when the file has to stay, as the next start would be. So it can be
+        // tried again.
+        self.delete().map_err(|why| {
+            format!(
+                "Couldn't delete the sign-in from this PC ({why}), so you're still signed in. \
+                 Try again."
+            )
+        })?;
+        *self.account.lock().unwrap() = None;
         // Without an answer the token is good for a few hours more, but nobody has it.
         let _ = self.post("revoke", &[("client_id", self.client), ("token", &account.access)]);
-        forgotten.map_err(|why| format!("Couldn't delete the sign-in from this PC ({why})."))
+        Ok(())
     }
 
     fn post(&self, what: &str, form: &[(&str, &str)]) -> Answer {
@@ -379,13 +415,12 @@ impl Twitch {
             Ok(tokens) => {
                 let access = tokens.access_token;
                 let account = Account { access, refresh: tokens.refresh_token, ..account };
-                // Not saved, it's only good until the helper closes.
-                let _ = self.keep(Some(account.clone()));
+                self.keep(account.clone());
                 Ok(account)
             }
             // Taken back by the streamer, or not used for 30 days.
             Err(Trouble::Refused(400 | 401, _)) => {
-                let _ = self.keep(None);
+                self.forget();
                 Err(SIGNED_OUT.into())
             }
             Err(trouble) => Err(trouble.words()),
@@ -728,6 +763,56 @@ mod tests {
         stand.lock().unwrap().down = true;
         assert_eq!(twitch.sign_out(), Ok(()));
         assert!(!twitch.file.exists());
+    }
+
+    /// Another program has the file open, and lets nobody else write or delete it.
+    #[cfg(windows)]
+    fn held(twitch: &Twitch) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let mut open = std::fs::File::options();
+        open.read(true).share_mode(FILE_SHARE_READ).open(&twitch.file).unwrap()
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn renewed_tokens_are_saved_once_the_file_is_free() {
+        let (stand, twitch) = signed_in("held");
+        // For a moment.
+        let holder = held(&twitch);
+        stand.lock().unwrap().ran_out = true;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(holder);
+            });
+            assert_eq!(twitch.listen("AQoQ"), Ok(()));
+        });
+        assert_eq!(again(&twitch).account().unwrap().refresh, "refresh2");
+        // For long: it goes on without, and the next check saves them.
+        let holder = held(&twitch);
+        stand.lock().unwrap().ran_out = true;
+        assert_eq!(twitch.listen("AQoQ"), Ok(()));
+        drop(holder);
+        assert!(!twitch.file.with_extension("json.tmp").exists());
+        assert_eq!(again(&twitch).account().unwrap().refresh, "refresh2");
+        assert_eq!(twitch.check(), as_streamer());
+        assert_eq!(again(&twitch).account().unwrap().refresh, "refresh3");
+        assert_eq!(again(&twitch).check(), as_streamer());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn nobody_is_signed_out_while_the_file_has_to_stay() {
+        let (stand, twitch) = signed_in("stays");
+        let holder = held(&twitch);
+        assert!(twitch.sign_out().unwrap_err().contains("still signed in"));
+        assert_eq!((twitch.status(), again(&twitch).status()), (as_streamer(), as_streamer()));
+        assert_eq!(stand.lock().unwrap().asked.len(), 0);
+        drop(holder);
+        assert_eq!(twitch.sign_out(), Ok(()));
+        assert_eq!((twitch.status(), again(&twitch).status()), (signed_out(), signed_out()));
+        assert_eq!(stand.lock().unwrap().asked, ["/id/revoke client_id=fogroll&token=access1"]);
     }
 
     #[test]

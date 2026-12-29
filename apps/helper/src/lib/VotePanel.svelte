@@ -1,6 +1,7 @@
 <script lang="ts">
   import Countdown from "@fogroll/overlay/Countdown.svelte";
   import { shortCount, standings } from "@fogroll/overlay/view.ts";
+  import { tick } from "svelte";
   import { iconUrl } from "./data.ts";
   import type { Helper } from "./helper.svelte.ts";
   import { formatKeys } from "./keys.ts";
@@ -16,6 +17,12 @@
 
   /** Starts a vote and ends it: the same button, so the keyboard stays on it. */
   let main = $state<HTMLButtonElement>();
+  let off = $state<HTMLButtonElement>();
+
+  // The button to call a vote off goes with it, also when it ends by itself.
+  $effect.pre(() => {
+    if (!vote.on && off && document.activeElement === off) void tick().then(() => main?.focus());
+  });
 
   const button =
     "rounded-md border border-rule px-3 py-1.5 font-display text-base font-medium text-ink transition-[background-color,border-color,transform] duration-150 ease-out hover:border-quiet hover:bg-lifted active:scale-[0.97] aria-disabled:opacity-50";
@@ -40,14 +47,7 @@
     </div>
     <div class="flex flex-wrap gap-2">
       {#if vote.on}
-        <button
-          type="button"
-          class={button}
-          onclick={() => {
-            vote.callOff();
-            main?.focus();
-          }}
-        >
+        <button bind:this={off} type="button" class={button} onclick={() => vote.callOff()}>
           Call it off
         </button>
       {/if}

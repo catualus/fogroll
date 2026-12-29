@@ -66,13 +66,19 @@ fn read_text(path: &Path) -> Result<Option<String>, String> {
 /// one open for a moment, such as a virus scanner, so it's tried a few times more, as the web side
 /// does with its own (recover.ts).
 pub(crate) fn read_patiently(path: &Path) -> Result<Option<String>, String> {
+    patiently(|| read_text(path))
+}
+
+/// Does something with a file that another program may have open for a moment: a few times more,
+/// for up to two seconds, until it works.
+pub(crate) fn patiently<T>(work: impl Fn() -> Result<T, String>) -> Result<T, String> {
     for wait in [200, 500, 1000] {
-        if let Ok(text) = read_text(path) {
-            return Ok(text);
+        if let Ok(done) = work() {
+            return Ok(done);
         }
         std::thread::sleep(Duration::from_millis(wait));
     }
-    read_text(path)
+    work()
 }
 
 /// The copy of a file kept from before its last save.

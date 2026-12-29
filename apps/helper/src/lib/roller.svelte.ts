@@ -98,6 +98,9 @@ export class Roller {
     const current = this.#current();
     if (!helper.data || !current || !this.canChange(slot)) return;
     const settings = this.#settingsFor(current.role);
+    // What's kept keeps its challenge. Under one chosen on the website since then, this could
+    // change every perk, such as to an Adept's; that one waits for the next character or loadout.
+    if (slot !== "character") settings.challenge = current.challenge?.kind ?? "none";
     const result = rerollSlot(helper.data.index, settings, current, slot, newSeed());
     if (!result.ok) {
       this.problem = describeRollError(result.error);

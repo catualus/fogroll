@@ -1103,10 +1103,15 @@ describe("a paired phone", () => {
     const { pad, reply } = await ask("a", "vote");
     expect(reply).toEqual({ id: "a", text: "" });
     expect(pad.vote).toEqual({ on: true, said: "Connecting to your Twitch chat…" });
-    // Signed out meanwhile: with nothing of votes in the state, it's an answer.
     helper.vote.callOff();
     helper.twitch.login = null;
-    expect((await ask("b", "vote")).reply!.text).toMatch(/^Sign in to Twitch/);
+    expect((await ask("b", "vote")).pad.vote!.said).toMatch(/^Sign in to Twitch/);
+    // A helper that can't sign in has nothing of votes in its state.
+    helper.vote.drop();
+    helper.twitch.available = false;
+    const none = await ask("c", "vote");
+    expect(none.pad).not.toHaveProperty("vote");
+    expect(none.reply!.text).toBe("Done.");
     helper.phone.close();
   });
 
@@ -1303,6 +1308,22 @@ describe("a chat vote", () => {
     expect(twitch).toBeNull();
   });
 
+  it("goes on while the offering changes, and ends with one of the perks", async () => {
+    rust.twitch = { available: true, login: "someone" };
+    const helper = await asked();
+    hear("session_welcome", { session: { id: "one", keepalive_timeout_seconds: 10 } });
+    await vi.advanceTimersByTimeAsync(5);
+    write("a", "2");
+    await vi.advanceTimersByTimeAsync(500);
+    const { loadout } = helper.streak;
+    helper.roller.rerollSlot("offering");
+    expect(helper.streak.loadout).not.toBe(loadout);
+    expect(helper.card.vote).toMatchObject({ state: "open", counts: [0, 1, 0, 0, 0] });
+    helper.roller.rerollSlot(0);
+    expect(helper.card.vote).toBeNull();
+    expect(twitch).toBeNull();
+  });
+
   it("ends when a result brings the next loadout, whose perks nobody voted on", async () => {
     rust.twitch = { available: true, login: "someone" };
     const helper = await asked();
@@ -1328,6 +1349,10 @@ describe("a chat vote", () => {
     expect(helper.card.vote).toBeNull();
     expect(helper.overlay.notice!.text).toMatch(/^Twitch stopped sending/);
     await vi.advanceTimersByTimeAsync(5);
+    // Phones are told why, and then nothing of votes any more.
+    expect(helper.pad.vote).toMatchObject({ on: false });
+    expect(helper.pad.vote!.said).toMatch(/^Twitch stopped sending/);
+    await vi.advanceTimersByTimeAsync(MINUTE);
     expect(helper.pad).not.toHaveProperty("vote");
     expect(helper.announcement).toMatch(/^Twitch no longer lets Fogroll read/);
     expect(helper.streak.loadout).toBe(loadout);

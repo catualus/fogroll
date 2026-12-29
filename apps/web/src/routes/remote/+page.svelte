@@ -101,7 +101,9 @@
       if (!isTrouble(said)) timer = setTimeout(() => (said = ""), SAID_MS);
     },
   });
-  const act = (action: RemoteAction) => asking.ask(action);
+  /** A vote is asked for as its button says: it may be over, or on, by the time that's heard. */
+  const act = (action: RemoteAction) =>
+    asking.ask(action, action === "vote" ? (latest?.pad.vote?.on ? "end" : "start") : undefined);
 
   /**
    * Whether the helper can be asked anything. Also while connecting again, if it was there before:

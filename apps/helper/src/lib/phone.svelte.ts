@@ -122,7 +122,8 @@ export class Phone {
     }
     const helper = this.#helper;
     const before = helper.announced;
-    helper.act(action.action);
+    if (action.action === "vote") helper.vote.press(action.vote);
+    else helper.act(action.action);
     const said =
       // What there is to say of a vote changes while it's on, and phones are sent it anyway.
       action.action === "vote" && helper.pad.vote

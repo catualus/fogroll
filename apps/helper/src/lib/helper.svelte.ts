@@ -44,7 +44,7 @@ import { loadCachedData, loadGameData, named, type GameData } from "./data.ts";
 import { ironmanKillers, ironmanProgress } from "./ironman.ts";
 import { askFor } from "./labels.ts";
 import { Language } from "./language.svelte.ts";
-import { characterName, lookUp } from "./loadout.ts";
+import { characterName, lookUp, samePerks } from "./loadout.ts";
 import { News } from "./news.svelte.ts";
 import { OverlayWindow } from "./overlay-window.svelte.ts";
 import { Phone } from "./phone.svelte.ts";
@@ -380,8 +380,8 @@ export class Helper {
     if (!this.file.set(next)) return;
     // Any other change makes an earlier fix's "before" out of date.
     this.results.fixedFrom = null;
-    // The chat's votes were for the perks of the one before.
-    if (next.loadout !== loadout) this.vote.drop();
+    // The chat's votes were for the perks of the one before. Another add-on changes none of them.
+    if (!samePerks(next.loadout, loadout)) this.vote.drop();
     this.sync.soon();
   }
 

@@ -68,7 +68,7 @@ export function overlayView(helper: Uses): OverlayView {
 
 /** The result buttons, as a phone draws them. */
 export function phonePad(helper: Uses): RemotePad {
-  const { ask, overlay, results, side, streak } = helper;
+  const { ask, overlay, results, side, streak, twitch, vote } = helper;
   const counts: Result[] = [0, 1, 2, 3, 4].map((n) => {
     const details: MatchDetails | null =
       side === "killer"
@@ -85,6 +85,7 @@ export function phonePad(helper: Uses): RemotePad {
     overlay: overlay.settings.enabled,
     hooks: hooksOf(helper),
     gates: helper.gatesMatter,
-    ...(helper.twitch.login ? { vote: { on: helper.vote.on, said: helper.vote.said } } : {}),
+    // Signed out by Twitch, it stays until it has been said why the vote is off.
+    ...(twitch.login || vote.said ? { vote: { on: vote.on, said: vote.said } } : {}),
   };
 }

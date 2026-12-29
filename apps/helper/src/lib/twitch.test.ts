@@ -134,12 +134,15 @@ describe("the Twitch account", () => {
     expect(helper.tell).toHaveBeenCalledExactlyOnceWith("Signed out of Twitch.");
   });
 
-  it("says when the sign-in couldn't be deleted", async () => {
+  it("stays signed in when that couldn't be deleted, and says so", async () => {
     const { twitch } = made();
     rust.status = rust.checked = SOMEONE;
     await twitch.start();
     rust.signOut = () => Promise.reject("Couldn't delete it.");
     await twitch.signOut();
-    expect(twitch).toMatchObject({ login: null, problem: "Couldn't delete it." });
+    expect(twitch).toMatchObject({ login: "someone", problem: "Couldn't delete it." });
+    rust.signOut = async () => {};
+    await twitch.signOut();
+    expect(twitch).toMatchObject({ login: null, problem: null });
   });
 });

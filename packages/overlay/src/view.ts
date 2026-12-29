@@ -13,6 +13,8 @@ export interface CardVote {
   won: number | null;
   /** The name of the perk that went; its place on the card has the new one. */
   out: string | null;
+  /** Once it's over, whether the chat's connection was lost by then, so that votes may be missing. */
+  lost?: boolean;
 }
 
 /** How each option stands: its votes, how they compare with the most any has, and if it leads. */

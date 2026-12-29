@@ -91,7 +91,7 @@ export class Twitch {
   /** Signs out, or calls off a sign-in that waits. */
   async signOut() {
     const was = this.login;
-    this.#attempt++;
+    const attempt = ++this.#attempt;
     this.#rest();
     this.problem = null;
     this.login = null;
@@ -100,6 +100,10 @@ export class Twitch {
       await twitchSignOut();
       if (was) this.#helper.tell("Signed out of Twitch.");
     } catch (why) {
+      // Still signed in then, for another try.
+      const status = await twitchStatus();
+      if (attempt !== this.#attempt) return;
+      this.#take(status);
       this.problem = String(why);
     }
   }

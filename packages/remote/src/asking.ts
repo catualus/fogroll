@@ -10,6 +10,7 @@ import {
   type ActionMessage,
   type RemoteAction,
   type StateMessage,
+  type VoteWish,
 } from "./messages.ts";
 
 /** How long to wait for an answer before asking again, and how often to ask in all. */
@@ -38,6 +39,8 @@ export interface AskingOptions {
 interface Asked {
   id: string;
   action: RemoteAction;
+  /** For "vote": whether to start one or end it. */
+  vote?: VoteWish;
   /** When it was first asked. */
   since: number;
 }
@@ -53,11 +56,11 @@ export class Asking {
     this.#options = options;
   }
 
-  ask(action: RemoteAction) {
+  ask(action: RemoteAction, vote?: VoteWish) {
     if (this.#waiting) return;
     const last = this.#asked;
-    const same = last?.action === action && Date.now() - last.since < SAME_MS;
-    this.#asked = same ? last : { id: newActionId(), action, since: Date.now() };
+    const same = last?.action === action && last.vote === vote && Date.now() - last.since < SAME_MS;
+    this.#asked = same ? last : { id: newActionId(), action, vote, since: Date.now() };
     this.#waiting = true;
     this.#options.onChange(action, "");
     this.#send(this.#asked, 1, NO_RELAY);
@@ -70,9 +73,9 @@ export class Asking {
     if (attempt > TRIES || Date.now() - asked.since > 2 * SAME_MS) return this.#stop(failure);
     let outcome = failure;
     this.#timer = setTimeout(() => this.#send(asked, attempt + 1, outcome), AGAIN_MS);
-    const { id, action } = asked;
+    const { id, action, vote } = asked;
     void this.#options
-      .send({ type: "action", id, action, at: this.#options.clock() })
+      .send({ type: "action", id, action, ...(vote && { vote }), at: this.#options.clock() })
       .then((result) => {
         if (result === "sent") outcome = NO_ANSWER;
         else if (result === "no-helper" && this.#waiting && asked === this.#asked) {

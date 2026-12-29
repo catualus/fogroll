@@ -122,6 +122,22 @@ describe("banning and skipping", () => {
   });
 });
 
+describe("a challenge chosen on the website since the roll", () => {
+  it("waits for the next loadout or character, and changes nothing with one slot", () => {
+    const { helper, roller } = rolling("killer");
+    roller.reroll();
+    const { perks } = helper.shown!;
+    helper.prefs = { ...helper.prefs, challenge: "adept" };
+    roller.rerollSlot("offering");
+    expect(helper.shown).toMatchObject({ perks, challenge: null });
+    roller.rerollSlot(0);
+    expect(helper.shown!.perks.slice(1)).toEqual(perks.slice(1));
+    expect(helper.shown!.challenge).toBeNull();
+    roller.rerollSlot("character");
+    expect(helper.shown!.adept).toBe(true);
+  });
+});
+
 describe("what a roll leaves out", () => {
   it("is the last few characters, with no repeats", () => {
     const { helper, roller } = rolling("survivor", { noRepeats: true });

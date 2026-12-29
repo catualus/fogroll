@@ -78,6 +78,10 @@ describe("actions", () => {
   it("accepts only known actions", () => {
     const ok = { type: "action", id: "a", action: "count-3", at: 5 };
     expect(parseAction(ok)).toEqual(ok);
+    // Which of the two a vote's button said, and nothing else that comes along.
+    const vote = { ...ok, action: "vote", vote: "end" };
+    expect(parseAction(vote)).toEqual(vote);
+    expect(parseAction({ ...ok, vote: "later", more: 1 })).toEqual(ok);
     expect(parseAction({ ...ok, action: "count-5" })).toBeNull();
     expect(parseAction({ ...ok, action: "endStreak" })).toBeNull();
     expect(parseAction({ ...ok, at: "now" })).toBeNull();

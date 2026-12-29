@@ -92,5 +92,8 @@ describe("the phone's result buttons", () => {
     expect(phonePad(helper).vote).toEqual({ on: false, said: "" });
     helper.vote.said = "Your chat votes.";
     expect(phonePad(helper).vote!.said).toBe("Your chat votes.");
+    // When it's Twitch that signed them out, the reason still reaches the phone.
+    helper.twitch.login = null;
+    expect(phonePad(helper).vote!.said).toBe("Your chat votes.");
   });
 });

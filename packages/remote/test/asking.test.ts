@@ -125,6 +125,18 @@ describe("asking the helper", () => {
     expect(last().id).not.toBe(id);
   });
 
+  it("says whether a vote is to start or to end, which are two requests", async () => {
+    asking.ask("vote", "start");
+    expect(last()).toMatchObject({ action: "vote", vote: "start" });
+    await vi.advanceTimersByTimeAsync(20_000);
+    asking.ask("vote", "start");
+    expect(last().id).toBe(sent[0]!.id);
+    await vi.advanceTimersByTimeAsync(20_000);
+    asking.ask("vote", "end");
+    expect(last()).toMatchObject({ action: "vote", vote: "end" });
+    expect(last().id).not.toBe(sent[0]!.id);
+  });
+
   it("doesn't ask again after a long sleep: the helper may have forgotten it did it", async () => {
     asking.ask("win");
     // Timers stand still while a phone sleeps.

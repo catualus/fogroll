@@ -4,6 +4,7 @@
  * who voted for what (ballot.ts) is forgotten with it.
  */
 import type { CardVote } from "@fogroll/overlay/view.ts";
+import type { VoteWish } from "@fogroll/remote";
 import { Ballot, winner } from "./ballot.ts";
 import { twitchListen } from "./bridge.ts";
 import { Chat } from "./chat.ts";
@@ -17,6 +18,8 @@ const GRACE = 5_000;
 const OUTCOME = 8_000;
 /** How long the window and phones do, and whatever else was said last (ms). */
 const SAID = 60_000;
+/** How long after a vote's end no other is started (ms). */
+const AFTER = 2_000;
 /**
  * However busy the chat is, the counts on show change no more often than this (ms). Each change is
  * drawn in the window, over the game and in OBS, and read by people.
@@ -54,6 +57,8 @@ export class ChatVote {
   #step: ReturnType<typeof setTimeout> | undefined;
   /** What was said last gets old. */
   #old: ReturnType<typeof setTimeout> | undefined;
+  /** When the last vote ended with an outcome, by `performance.now()`. */
+  #ended = -Infinity;
 
   constructor(helper: Uses) {
     this.#helper = helper;
@@ -64,10 +69,16 @@ export class ChatVote {
     this.#helper.saveSettings();
   }
 
-  /** What the button, the hotkey and the phone do: start a vote, or end the one that's on. */
-  press() {
+  /**
+   * What the button, the hotkey and the phone do: start a vote, or end the one that's on. A phone
+   * can show how things were a moment ago, so it says which of the two is `wanted`.
+   */
+  press(wanted?: VoteWish) {
+    if (wanted && (wanted === "end") !== this.on) return;
     if (this.starting) this.callOff();
     else if (this.on) this.finish();
+    // Meant to end the vote that just did: another one would take its outcome off the card.
+    else if (performance.now() - this.#ended < AFTER) return;
     else if (this.#helper.twitch.available) this.#start();
   }
 
@@ -138,15 +149,20 @@ export class ChatVote {
     const { ends } = this.now;
     const { counts } = this.#ballot;
     const slots = this.#slots;
-    // Over before the roll, as a new loadout drops a vote that's on.
+    const { lost } = this;
+    // Over before the roll, as other perks drop a vote that's on.
     this.drop();
+    this.#ended = performance.now();
     const won = winner(counts);
     const all = counts.reduce((sum, count) => sum + count);
     const votes = `${counts[won ?? 0]} of ${all} ${all === 1 ? "vote" : "votes"}`;
     let out: string | null = null;
     let said: string;
-    if (won === null) said = "Nobody voted, so all perks stay.";
-    else if (won === slots.length) said = `Your chat keeps all perks, with ${votes}.`;
+    if (won === null) {
+      said = lost
+        ? "The connection to your Twitch chat was lost, so no votes came in and all perks stay."
+        : "Nobody voted, so all perks stay.";
+    } else if (won === slots.length) said = `Your chat keeps all perks, with ${votes}.`;
     else {
       const helper = this.#helper;
       const slot = slots[won]!;
@@ -160,8 +176,9 @@ export class ChatVote {
         said += ` Now it's ${after}.`;
       }
     }
+    if (won !== null && lost) said += " The chat's connection was lost, so votes may be missing.";
     // The card has its own words for it.
-    this.now = { state: "over", counts, ends, won, out };
+    this.now = { state: "over", counts, ends, won, out, lost };
     this.#next = setTimeout(() => (this.now = null), OUTCOME);
     this.#tell(said);
   }
@@ -192,7 +209,8 @@ export class ChatVote {
     this.said = text;
     this.#helper.announcement = text;
     clearTimeout(this.#old);
-    this.#old = setTimeout(() => (this.said = ""), SAID);
+    // That a vote is on is no old news while it is, which can be longer.
+    if (!this.on) this.#old = setTimeout(() => (this.said = ""), SAID);
   }
 
   /** Says it there and on the card over the game. */

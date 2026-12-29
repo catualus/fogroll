@@ -5,6 +5,14 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- A chat vote changes only the perk your chat chose. After you'd picked another challenge on the
+  website, it could change all four, and so could rolling one perk again yourself.
+- Ending a chat vote no longer starts another by accident, and a vote goes on when you change an
+  add-on, the item or the offering.
+- Your Twitch sign-in is no longer lost when another program has its file open for a moment.
+
 ## 0.2.12
 
 - Streaming on Twitch? Your chat can vote on which perk is rolled again. Sign in on the Overlay page,

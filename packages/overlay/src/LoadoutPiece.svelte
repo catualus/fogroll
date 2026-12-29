@@ -72,7 +72,7 @@
     {:else if vote?.won === keep}
       Chat keeps them all
     {:else if vote?.won === null}
-      Nobody voted
+      {vote.lost ? "Lost the connection to chat" : "Nobody voted"}
     {:else}
       No other perk to roll
     {/if}

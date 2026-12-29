@@ -24,6 +24,10 @@ export const REMOTE_ACTIONS = [
 ] as const;
 export type RemoteAction = (typeof REMOTE_ACTIONS)[number];
 
+/** What a phone's button for "vote" said when it was pressed. */
+export const VOTE_WISHES = ["start", "end"] as const;
+export type VoteWish = (typeof VOTE_WISHES)[number];
+
 /** Phone → helper. */
 export interface ActionMessage {
   type: "action";
@@ -33,6 +37,11 @@ export interface ActionMessage {
    */
   id: string;
   action: RemoteAction;
+  /**
+   * For "vote", which can do either: a vote may have ended by itself as its end was asked for.
+   * Helpers up to 0.2.12 don't look at it.
+   */
+  vote?: VoteWish;
   /** When it was sent (ms since 1970), so an old message replayed later is refused. */
   at: number;
 }
@@ -179,7 +188,13 @@ export function parseAction(value: unknown): ActionMessage | null {
     v.id.length <= 64 &&
     typeof v.at === "number" &&
     REMOTE_ACTIONS.includes(v.action as RemoteAction)
-    ? { type: "action", id: v.id, action: v.action as RemoteAction, at: v.at }
+    ? {
+        type: "action",
+        id: v.id,
+        action: v.action as RemoteAction,
+        ...(VOTE_WISHES.includes(v.vote as VoteWish) && { vote: v.vote }),
+        at: v.at,
+      }
     : null;
 }
 
