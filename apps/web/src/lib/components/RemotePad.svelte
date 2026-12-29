@@ -40,14 +40,14 @@
   /** Four survivors, three hooks each. */
   const MOST_HOOKS = 12;
 
+  /** What came of the last press, or else how the stream's chat votes. */
+  const says = $derived(news?.text || pad.vote?.said || "");
   /**
    * What's said is as large as two lines of it can be: a letter is about 0.37 of its height wide,
    * and the 8 more are for the words that don't fill the first line. Only the longest, why nothing
    * can be rolled, need a third line at the smallest size.
    */
-  const size = $derived(
-    `clamp(0.8125rem, 5.4 * (100cqw - 0.5rem) / ${(news?.text.length ?? 0) + 8}, 1.125rem)`,
-  );
+  const size = $derived(`clamp(0.8125rem, 5.4 * (100cqw - 0.5rem) / ${says.length + 8}, 1.125rem)`);
 
   /** The rarer ones, under the results. */
   const others = $derived(
@@ -57,8 +57,17 @@
         [pad.gates, "gates", "Gates opened on last", ""],
         [true, "void", "Void this match", ": it counts as neither a win nor a loss"],
         [true, "undo", "Undo", " the last result"],
+        [pad.vote, "vote", pad.vote?.on ? "End the vote" : "Let chat vote", ""],
       ] as const
     ).filter(([shown]) => shown),
+  );
+  /** The vote takes no row of its own, which a small phone has no room for. */
+  const columns = $derived(
+    others.length === 4 && pad.vote
+      ? "grid-cols-4 @min-[18rem]:*:px-1.5"
+      : others.length % 2
+        ? "grid-cols-3 [&>:nth-child(5)]:col-span-2"
+        : "grid-cols-2",
   );
 </script>
 
@@ -92,10 +101,8 @@
   <div
     class="grid min-h-12 items-center px-1 pb-1 font-display text-lg leading-[1.2] [&>*]:[grid-area:1/1]"
   >
-    <p role="status" class={[news?.bad && "text-stain-text"]} style:font-size={size}>
-      {news?.text}
-    </p>
-    {#if !news?.text}
+    <p role="status" class={[news?.bad && "text-stain-text"]} style:font-size={size}>{says}</p>
+    {#if !says}
       <p class="text-quiet">{QUESTION[pad.ask]}</p>
     {/if}
   </div>
@@ -164,7 +171,7 @@
     {/if}
   {/if}
 
-  <div class={["mt-2 grid gap-2", others.length === 3 ? "grid-cols-3" : "grid-cols-2"]}>
+  <div class={["mt-2 grid gap-2", columns]}>
     {#each others as [, action, words, more] (action)}
       {@render key(action, `min-h-11 text-base leading-tight font-medium ${PLAIN}`, words, more)}
     {/each}
