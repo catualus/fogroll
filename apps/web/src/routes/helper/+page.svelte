@@ -36,6 +36,10 @@
       text: "Browser sources for OBS: the whole card, or the streak, loadout and results on their own, sized and placed as you like.",
     },
     {
+      title: "Votes from your chat",
+      text: "Sign in with Twitch, and viewers type a number to vote on which perk is rolled again. The card counts along. The helper reads your chat only while a vote is on.",
+    },
+    {
       title: "From your phone",
       text: "Scan a code and press Win or Loss on your phone. Messages are end-to-end encrypted through this site.",
     },
@@ -125,9 +129,10 @@
   </section>
 
   <section aria-label="What else it does" class="mt-16">
-    <ul class="grid gap-x-10 gap-y-8 border-y border-rule py-10 md:grid-cols-2 xl:grid-cols-4">
+    <!-- Nine of them: three rows of three, or the last one across both columns. -->
+    <ul class="grid gap-x-10 gap-y-8 border-y border-rule py-10 md:grid-cols-2 lg:grid-cols-3">
       {#each features as feature (feature.title)}
-        <li>
+        <li class="md:max-lg:last:col-span-2">
           <h2 class="font-display text-2xl font-semibold text-ink">{feature.title}</h2>
           <p class="mt-1 leading-relaxed text-quiet">{feature.text}</p>
         </li>
