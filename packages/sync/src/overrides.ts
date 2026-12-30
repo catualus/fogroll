@@ -26,6 +26,16 @@ export const LicensingOverrides = z.looseObject({
 });
 export type LicensingOverrides = z.infer<typeof LicensingOverrides>;
 
+export const OfferingOverrides = z.looseObject({
+  /** Offerings that can't be used anymore. */
+  retired: z.array(z.string()),
+  /** Offerings that only come with an event. */
+  event: z.array(z.string()),
+  /** Points offerings for both sides that aren't an event's. */
+  permanent: z.array(z.string()),
+});
+export type OfferingOverrides = z.infer<typeof OfferingOverrides>;
+
 /** What the game calls a status effect or a key in one language, for its perk texts. */
 export const LanguageWords = z.object({
   /** The mark this language's texts write decimals with. */
@@ -44,23 +54,30 @@ export const WordOverrides = z.looseObject({
 export interface Overrides {
   text: TextOverrides;
   licensing: LicensingOverrides;
+  offerings: OfferingOverrides;
   words: Readonly<Record<string, LanguageWords>>;
 }
 
 /** The files the data depends on; the sync rebuilds it when one is edited. */
-export const OVERRIDE_FILES = ["text.json", "licensing.json", "words.json"] as const;
+export const OVERRIDE_FILES = [
+  "text.json",
+  "licensing.json",
+  "words.json",
+  "offerings.json",
+] as const;
 
 async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
 export async function loadOverrides(dir: string): Promise<Overrides> {
-  const [text, licensing, words] = await Promise.all(
+  const [text, licensing, words, offerings] = await Promise.all(
     OVERRIDE_FILES.map((file) => readJson(join(dir, file))),
   );
   return {
     text: TextOverrides.parse(text),
     licensing: LicensingOverrides.parse(licensing),
+    offerings: OfferingOverrides.parse(offerings),
     words: WordOverrides.parse(words).languages,
   };
 }

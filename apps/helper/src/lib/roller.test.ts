@@ -123,7 +123,7 @@ describe("banning and skipping", () => {
 });
 
 describe("a challenge chosen on the website since the roll", () => {
-  it("waits for the next loadout or character, and changes nothing with one slot", () => {
+  it("waits for the next loadout, and changes nothing with one slot", () => {
     const { helper, roller } = rolling("killer");
     roller.reroll();
     const { perks } = helper.shown!;
@@ -133,7 +133,10 @@ describe("a challenge chosen on the website since the roll", () => {
     roller.rerollSlot(0);
     expect(helper.shown!.perks.slice(1)).toEqual(perks.slice(1));
     expect(helper.shown!.challenge).toBeNull();
+    const now = helper.shown!.perks;
     roller.rerollSlot("character");
+    expect(helper.shown).toMatchObject({ perks: now, challenge: null });
+    roller.reroll();
     expect(helper.shown!.adept).toBe(true);
   });
 });
@@ -148,6 +151,29 @@ describe("what a roll leaves out", () => {
       expect(last.slice(0, REPEAT_WINDOW)).not.toContain(id);
       last.unshift(id);
     }
+  });
+
+  it("stays the last loadouts' characters after single re-rolls, with no repeats", () => {
+    const { helper, roller } = rolling("killer", { noRepeats: true });
+    for (let i = 0; i < 40; i++) {
+      roller.reroll();
+      const first = helper.shown!.character.id;
+      roller.reroll();
+      const second = helper.shown!.character.id;
+      for (const slot of [0, 1, 2, "offering"] as const) roller.rerollSlot(slot);
+      expect(helper.shown!.character.id).toBe(second);
+      roller.reroll();
+      // With three killers, the one that's left.
+      expect([first, second]).not.toContain(helper.shown!.character.id);
+    }
+  });
+
+  it("is what's skipped for now, though no repeats can't be kept", () => {
+    const { helper, roller, met } = rolling("killer", { noRepeats: true });
+    roller.reroll();
+    const { id, name } = helper.shown!.character;
+    roller.dropFrom("character", id, name, "skip");
+    expect(met(60)).toEqual(KILLERS.filter((k) => k !== id));
   });
 
   it("is whoever's Adept is earned, in the Adept challenge and while there's anyone else", () => {

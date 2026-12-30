@@ -112,12 +112,14 @@ fixes go in [`packages/sync/overrides/`](../packages/sync/overrides):
 - **`words.json`**: for a new status effect or key prompt, add the game's word in each language
   (English until then). Take it from the game's own texts in that language, such as an add-on's
   that names the effect; never translate it yourself.
+- **`offerings.json`**: list offerings the game has retired under `retired`, as upstream doesn't mark
+  them, and a new event's under `event`. Check their page on the wiki; never guess.
 - **`images.json`**: run `pnpm icons` and read `generated/icons-report.md`. For each icon it
   couldn't match, find the file on the wiki and add its exact file name under its id, in the
   section for its kind (`perks`, `characters`, `items`, `addons`, `offerings`, `powers`). Until
   then the site shows them without an icon.
 
-Editing `text.json`, `licensing.json` or `words.json` triggers a rebuild on the next `pnpm sync`.
+Editing any of these but `images.json` triggers a rebuild on the next `pnpm sync`.
 
 ## Automation
 

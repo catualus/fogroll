@@ -4,7 +4,7 @@
  *
  * Extras: med-kits (one regular, one event-only), a toolbox, a firecracker (no add-ons) and an
  * item outside the bloodweb; add-ons for med-kits, toolboxes and each killer's power; offerings
- * for each role and both, one retired, one unusable by k0, and some disabled.
+ * for each role and both, one retired, one of an event, one unusable by k0, and some disabled.
  */
 import {
   SCHEMA_VERSION,
@@ -31,6 +31,7 @@ export const NO_ADDON_ITEM = "firecracker";
 export const DISABLED_ADDON = "toolbox_a2";
 export const DISABLED_OFFERING = "survivor_o1";
 export const RETIRED_OFFERING = "both_retired";
+export const EVENT_OFFERING = "both_event";
 /** A killer offering that k0 can't burn. */
 export const RESTRICTED_OFFERING = "killer_o0";
 
@@ -69,6 +70,7 @@ function offering(id: string, role: Offering["role"], extra: Partial<Offering> =
     category: "points",
     rarity: "common",
     retired: false,
+    event: false,
     tags: [],
     unavailableFor: [],
     iconAsset: null,
@@ -154,6 +156,7 @@ export function makeSnapshot(): Snapshot {
     offering("killer_o1", "killer"),
     offering("both_o0", "both"),
     offering(RETIRED_OFFERING, "both", { retired: true }),
+    offering(EVENT_OFFERING, "both", { event: true }),
   ];
 
   return {

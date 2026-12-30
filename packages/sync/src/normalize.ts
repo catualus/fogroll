@@ -269,6 +269,17 @@ export function normalize(
 
   // --- Offerings -----------------------------------------------------------------------------
   const offerings = new Map<string, Offering>();
+  const retired = new Set(overrides.offerings.retired);
+  const ofEvent = new Set(overrides.offerings.event);
+  const permanent = new Set(overrides.offerings.permanent);
+  for (const listed of [...retired, ...ofEvent, ...permanent]) {
+    if (!Object.hasOwn(raw.offerings, listed)) {
+      log.warn(
+        "offering.unknown-listed",
+        `overrides/offerings.json lists unknown offering "${listed}"`,
+      );
+    }
+  }
   for (const [id, o] of Object.entries(raw.offerings)) {
     const context = `offering ${id} (${o.name})`;
     const name = cleanName(o.name);
@@ -297,13 +308,22 @@ export function normalize(
         unavailableFor.push(killerId);
       }
     }
+    // Points for both sides have only ever come with events, but for the permanent ones listed.
+    const looksLikeEvent = role === "both" && o.type === "points" && !permanent.has(id);
+    if (looksLikeEvent && !ofEvent.has(id) && !retired.has(id)) {
+      log.warn(
+        "offering.unreviewed",
+        `${context}: looks like an event's, so it's treated as one; add it to event or permanent in overrides/offerings.json`,
+      );
+    }
     offerings.set(id, {
       id,
       name,
       role,
       category: o.type,
       rarity: parseRarity(o.rarity, context),
-      retired: o.retired !== 0,
+      retired: o.retired !== 0 || retired.has(id),
+      event: ofEvent.has(id) || looksLikeEvent,
       tags,
       unavailableFor,
       iconAsset: o.image,

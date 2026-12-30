@@ -17,7 +17,7 @@ describe("roll preferences", () => {
       perkPool: "owned" as const,
       banned: [],
       noRepeats: true,
-      filters: { bloodwebOnly: false, skipRetired: true, allowNoItem: false },
+      filters: { bloodwebOnly: false, skipRetired: true, skipEvents: false, allowNoItem: false },
       challenge: "themed" as const,
     };
     expect(parsePrefs(serializePrefs(prefs))).toEqual({ ...prefs, owned: ["dwight", "meg"] });
@@ -74,9 +74,19 @@ describe("roll preferences", () => {
       { characterId: "b", perkIds: ["p2"] },
       { characterId: "too-old", perkIds: ["p9"] },
     ];
-    expect([...recentIds(recent)].sort()).toEqual(["a", "b", "p1", "p2"]);
-    expect(rollSettingsFrom(DEFAULT_PREFS, "any", new Set()).avoidIds).toBeUndefined();
-    expect(rollSettingsFrom(DEFAULT_PREFS, "any", new Set(["a"])).avoidIds?.has("a")).toBe(true);
+    const groups = [new Set(["a", "p1"]), new Set(), new Set(["b", "p2"])];
+    expect(recentIds(recent)).toEqual(groups);
+    expect(rollSettingsFrom(DEFAULT_PREFS, "any").avoidIds).toEqual([]);
+    expect(rollSettingsFrom(DEFAULT_PREFS, "any", recentIds(recent)).avoidIds).toEqual(groups);
+  });
+
+  it("carry event offerings only when they're rolled, and leave them out as before without", () => {
+    expect(serializePrefs(DEFAULT_PREFS)).not.toContain("skipEvents");
+    expect(parsePrefs(serializePrefs(DEFAULT_PREFS)).filters.skipEvents).toBe(true);
+    const rolled = { ...DEFAULT_PREFS, filters: { ...DEFAULT_PREFS.filters, skipEvents: false } };
+    expect(parsePrefs(serializePrefs(rolled))).toEqual(rolled);
+    expect(isDefaultPrefs(rolled)).toBe(false);
+    expect(mergePrefs(DEFAULT_PREFS, DEFAULT_PREFS, rolled)).toEqual(rolled);
   });
 
   it("merge what two devices changed, one thing at a time", () => {

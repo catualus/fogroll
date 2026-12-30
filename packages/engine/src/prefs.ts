@@ -51,6 +51,8 @@ export function serializePrefs(prefs: RollPrefs): string {
       bloodwebOnly: prefs.filters.bloodwebOnly,
       skipRetired: prefs.filters.skipRetired,
       allowNoItem: prefs.filters.allowNoItem,
+      // Only when they're rolled, so other preferences read exactly as they did before it.
+      ...(!prefs.filters.skipEvents && { skipEvents: false }),
     },
     ...(prefs.noRepeats && { noRepeats: true }),
     // Left out with no challenge, for the same reason as bans.
@@ -83,6 +85,7 @@ export function parsePrefs(raw: string | null): RollPrefs {
       filters: {
         bloodwebOnly: flag("bloodwebOnly"),
         skipRetired: flag("skipRetired"),
+        skipEvents: flag("skipEvents"),
         allowNoItem: flag("allowNoItem"),
       },
       challenge: CHALLENGES.includes(v.challenge as Challenge)
@@ -126,6 +129,7 @@ export function mergePrefs(past: RollPrefs, ours: RollPrefs, theirs: RollPrefs):
     filters: {
       bloodwebOnly: pick(filters.bloodwebOnly, from.bloodwebOnly, to.bloodwebOnly),
       skipRetired: pick(filters.skipRetired, from.skipRetired, to.skipRetired),
+      skipEvents: pick(filters.skipEvents, from.skipEvents, to.skipEvents),
       allowNoItem: pick(filters.allowNoItem, from.allowNoItem, to.allowNoItem),
     },
     challenge: pick(past.challenge, ours.challenge, theirs.challenge),
@@ -141,35 +145,36 @@ export function isDefaultPrefs(prefs: RollPrefs): boolean {
 export const REPEAT_WINDOW = 3;
 
 /**
- * The characters and perks of recent loadouts (newest first; only the first REPEAT_WINDOW
- * count), to leave out of the next roll when "no repeats" is on.
+ * Each recent loadout's character and perks (newest first; only the first REPEAT_WINDOW count), to
+ * leave out of the next roll when "no repeats" is on. The oldest gives way first.
  */
 export function recentIds(
   recent: readonly (Pick<Locks, "characterId" | "perkIds"> | null)[],
-): Set<string> {
-  const ids = new Set<string>();
-  for (const locks of recent.slice(0, REPEAT_WINDOW)) {
-    if (locks?.characterId) ids.add(locks.characterId);
-    for (const id of locks?.perkIds ?? []) if (id) ids.add(id);
-  }
-  return ids;
+): Set<string>[] {
+  return recent
+    .slice(0, REPEAT_WINDOW)
+    .map(
+      (locks) =>
+        new Set([locks?.characterId, ...(locks?.perkIds ?? [])].filter((id) => id != null)),
+    );
 }
 
 /**
  * The roll settings for a side, from these preferences. `avoid` is left out while there's
- * enough else: what was skipped for now, and with "no repeats" the recent rolls' ids.
+ * enough else, the most important first: what was skipped for now, and with "no repeats" the
+ * recent rolls' ids.
  */
 export function rollSettingsFrom(
   prefs: RollPrefs,
   role: RollSettings["role"],
-  avoid?: ReadonlySet<string>,
+  avoid: readonly ReadonlySet<string>[] = [],
 ): RollSettings {
   return {
     role,
     perkPool: prefs.perkPool,
     ownedCharacterIds: prefs.owned === null ? null : new Set(prefs.owned),
     bannedIds: new Set(prefs.banned),
-    ...(avoid?.size && { avoidIds: avoid }),
+    avoidIds: avoid,
     filters: prefs.filters,
     challenge: prefs.challenge,
   };

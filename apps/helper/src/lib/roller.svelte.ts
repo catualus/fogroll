@@ -46,8 +46,10 @@ export class Roller {
   avoided = $state.raw<ReadonlySet<string>>(new Set());
   /** What was just banned or skipped from a slot, to offer an undo. */
   lastDrop = $state<{ id: string; name: string; how: "ban" | "skip" } | null>(null);
-  /** The loadouts shown before this one this session, newest first, for "no repeats". */
+  /** The loadouts rolled before this one this session, newest first, for "no repeats". */
   #recent: string[] = [];
+  /** What this one was before its single re-rolls, newest first: left out too, but less strictly. */
+  #tuned: string[] = [];
 
   constructor(helper: Uses) {
     this.#helper = helper;
@@ -97,17 +99,15 @@ export class Roller {
     const helper = this.#helper;
     const current = this.#current();
     if (!helper.data || !current || !this.canChange(slot)) return;
-    const settings = this.#settingsFor(current.role);
-    // What's kept keeps its challenge. Under one chosen on the website since then, this could
-    // change every perk, such as to an Adept's; that one waits for the next character or loadout.
-    if (slot !== "character") settings.challenge = current.challenge?.kind ?? "none";
+    // The loadout keeps its challenge: one chosen on the website since then waits for the next.
+    const settings = this.#settingsFor(current.role, current.challenge?.kind ?? "none");
     const result = rerollSlot(helper.data.index, settings, current, slot, newSeed());
     if (!result.ok) {
       this.problem = describeRollError(result.error);
       return;
     }
     const before = nameIn(helper.shown, slot);
-    this.#show(result.loadout);
+    this.#show(result.loadout, true);
     this.lastDrop = null;
     const now = nameIn(helper.shown, slot);
     helper.announcement =
@@ -146,15 +146,20 @@ export class Roller {
     if (this.lastDrop?.id === id) this.lastDrop = null;
   }
 
-  /** The roll settings for a side: the synced preferences, plus what's skipped or recent. */
-  #settingsFor(role: RoleChoice): RollSettings {
+  /**
+   * The roll settings for a side and challenge: the synced preferences, plus what's skipped, whose
+   * Adept is earned and what's recent. When too little else is left those give way, from the last.
+   */
+  #settingsFor(role: RoleChoice, challenge = this.#helper.prefs.challenge): RollSettings {
     const { prefs, steam, streak } = this.#helper;
-    const recent = prefs.noRepeats
-      ? recentIds([streak.loadout, ...this.#recent].map((c) => (c ? decodeLoadout(c) : null)))
-      : new Set<string>();
-    // Earned Adepts give way like anything avoided: when everyone's is earned, anyone rolls.
-    const adepts = prefs.challenge === "adept" ? steam.skipped : [];
-    return rollSettingsFrom(prefs, role, new Set([...this.avoided, ...recent, ...adepts]));
+    const idsOf = (codes: (string | null)[]) =>
+      prefs.noRepeats ? recentIds(codes.map((c) => (c ? decodeLoadout(c) : null))) : [];
+    return rollSettingsFrom({ ...prefs, challenge }, role, [
+      this.avoided,
+      new Set(challenge === "adept" ? steam.skipped : []),
+      ...idsOf([streak.loadout, ...this.#recent]),
+      ...idsOf(this.#tuned),
+    ]);
   }
 
   #roll(role: RoleChoice, locks: Locks = {}): boolean {
@@ -187,10 +192,19 @@ export class Roller {
     return this.#roll("killer", { characterId: pool[newSeed() % pool.length] });
   }
 
-  /** Shows a new loadout, remembering the one it replaces for "no repeats". */
-  #show(loadout: Loadout) {
+  /**
+   * Shows a new loadout, remembering the one it replaces for "no repeats". One `tuned` with a single
+   * re-roll is still the same roll, so it doesn't push out the ones before.
+   */
+  #show(loadout: Loadout, tuned = false) {
     const { streak } = this.#helper;
-    if (streak.loadout) this.#recent = [streak.loadout, ...this.#recent].slice(0, REPEAT_WINDOW);
+    const after = (codes: string[]) =>
+      streak.loadout ? [streak.loadout, ...codes].slice(0, REPEAT_WINDOW) : codes;
+    if (tuned) this.#tuned = after(this.#tuned);
+    else {
+      this.#recent = after(this.#recent);
+      this.#tuned = [];
+    }
     this.problem = null;
     this.#helper.setStreak(setLoadout(streak, encodeLoadout(loadout)));
   }

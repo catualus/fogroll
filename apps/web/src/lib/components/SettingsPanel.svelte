@@ -162,6 +162,11 @@
       label: "Skip retired offerings",
       hint: "Leave out offerings that are no longer in the game.",
     },
+    {
+      key: "skipEvents",
+      label: "Skip event offerings",
+      hint: "Leave out anniversary cakes and others that only come with an event. Untick it if you have some left.",
+    },
   ];
 
   // Filling in owned chapters from a paste of Steam's owned-apps page (see steam.ts).
@@ -504,7 +509,8 @@
           <section aria-labelledby="bans-title">
             <h3 id="bans-title" class="font-display text-xl font-semibold">Banned</h3>
             <p class="mt-1 text-sm text-quiet">
-              Never rolled, here or in the desktop helper, unless you lock it yourself.
+              Never rolled, here or in the desktop helper, unless you lock it yourself. Only an
+              Adept build still takes all three of its character’s perks, banned or not.
               <span class="hidden sm:pointer-fine:inline">
                 Right-click anything rolled to ban it, or middle-click it.
               </span>

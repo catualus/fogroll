@@ -62,7 +62,8 @@
     </summary>
     <p class="mt-2 text-sm text-quiet">
       Click anything in your loadout to re-roll it, skip it for now or ban it. A middle-click bans
-      it right away. Bans sync with the website when sync is on.
+      it right away. Bans sync with the website when sync is on. An Adept build still takes all
+      three of its character’s perks, banned or not.
     </p>
     {#if entries.length > 0}
       <ul class="mt-2 divide-y divide-rule/70">

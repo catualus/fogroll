@@ -28,6 +28,7 @@ import {
   DISABLED_OFFERING,
   DISABLED_PERK,
   EVENT_ITEM,
+  EVENT_OFFERING,
   GENERAL_SURVIVOR_PERKS,
   makeSnapshot,
   NO_ADDON_ITEM,
@@ -158,13 +159,57 @@ describe("roll", () => {
   it("avoids what it's asked to while there's anything else, then gives way", () => {
     const survivors = index.characters.survivor.map((c) => c.id);
     const [keep, ...rest] = survivors;
-    const avoiding: RollSettings = { ...ALL, role: "survivor", avoidIds: new Set(rest) };
+    const avoiding: RollSettings = { ...ALL, role: "survivor", avoidIds: [new Set(rest)] };
     for (let seed = 0; seed < 50; seed++) {
       expect(expectOk(roll(index, avoiding, seed)).loadout.characterId).toBe(keep);
     }
     // Every survivor avoided: the roll still works, from all of them.
-    const all: RollSettings = { ...ALL, role: "survivor", avoidIds: new Set(survivors) };
+    const all: RollSettings = { ...ALL, role: "survivor", avoidIds: [new Set(survivors)] };
     expect(survivors).toContain(expectOk(roll(index, all, 1)).loadout.characterId);
+  });
+
+  it("allows avoided ids back group by group, the last first", () => {
+    const three: RollSettings = {
+      ...ALL,
+      role: "killer",
+      ownedCharacterIds: new Set(["k0", "k1", "k2"]),
+    };
+    // k0 is skipped; k1 and then k2 came up lately, k2 longest ago.
+    const avoidIds = [new Set(["k0", "kg0", "killer_o1"]), new Set(["k1", "kg1"]), new Set(["k2"])];
+    for (let seed = 0; seed < 100; seed++) {
+      const { loadout } = expectOk(roll(index, { ...three, avoidIds }, seed));
+      expect(loadout.characterId).toBe("k2");
+      // Only the characters were short: the perks and the offering stay out.
+      expect(loadout.perkIds).not.toContain("kg0");
+      expect(loadout.perkIds).not.toContain("kg1");
+      expect(loadout.offeringId).not.toBe("killer_o1");
+    }
+  });
+
+  it("allows only avoided perks back when only perks are short", () => {
+    const general = index.perks.survivor.filter((p) => p.ownerId === null).map((p) => p.id);
+    const settings: RollSettings = {
+      ...ALL,
+      role: "survivor",
+      challenge: "general",
+      avoidIds: [new Set(["s0", ...general.slice(0, 4)]), new Set(["s1", ...general.slice(4, 8)])],
+    };
+    for (let seed = 0; seed < 100; seed++) {
+      const { loadout } = expectOk(roll(index, settings, seed));
+      expect(["s0", "s1"]).not.toContain(loadout.characterId);
+      for (const id of general.slice(0, 4)) expect(loadout.perkIds).not.toContain(id);
+    }
+  });
+
+  it("rolls the other side before something avoided", () => {
+    const settings: RollSettings = {
+      ...ALL,
+      ownedCharacterIds: new Set(["s0", "k0"]),
+      avoidIds: [new Set(["k0"])],
+    };
+    for (let seed = 0; seed < 50; seed++) {
+      expect(expectOk(roll(index, settings, seed)).loadout.role).toBe("survivor");
+    }
   });
 
   it("explains when too few perks are left", () => {
@@ -292,15 +337,22 @@ describe("extras", () => {
     expect(itemsSeen(strict)).not.toContain(null);
   });
 
-  it("never rolls disabled add-ons or offerings, and skips retired offerings by default", () => {
+  it("never rolls disabled ones, and skips retired and event offerings by default", () => {
     const seen = rolls(ALL, 1000);
     const addonIds = new Set(seen.flatMap((l) => l.addonIds));
     const offeringIds = new Set(seen.map((l) => l.offeringId));
     expect(addonIds).not.toContain(DISABLED_ADDON);
     expect(offeringIds).not.toContain(DISABLED_OFFERING);
     expect(offeringIds).not.toContain(RETIRED_OFFERING);
-    const withRetired = rolls({ ...ALL, filters: { ...DEFAULT_FILTERS, skipRetired: false } });
-    expect(new Set(withRetired.map((l) => l.offeringId))).toContain(RETIRED_OFFERING);
+    expect(offeringIds).not.toContain(EVENT_OFFERING);
+    const withThem = (filter: "skipRetired" | "skipEvents") => {
+      const open = rolls({ ...ALL, filters: { ...DEFAULT_FILTERS, [filter]: false } });
+      return new Set(open.map((l) => l.offeringId));
+    };
+    expect(withThem("skipRetired")).toContain(RETIRED_OFFERING);
+    expect(withThem("skipRetired")).not.toContain(EVENT_OFFERING);
+    expect(withThem("skipEvents")).toContain(EVENT_OFFERING);
+    expect(withThem("skipEvents")).not.toContain(RETIRED_OFFERING);
   });
 
   it("gives each role offerings for that role or both, never one the killer can't burn", () => {

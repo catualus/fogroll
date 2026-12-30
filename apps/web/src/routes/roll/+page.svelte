@@ -7,6 +7,7 @@
     describeRollError,
     encodeLoadout,
     lockLoadout,
+    locksAround,
     newSeed,
     NO_ITEM,
     PERK_SLOTS,
@@ -319,7 +320,7 @@
   function rollSettings(): RollSettings {
     const recent = settings.noRepeats
       ? recentIds(history.entries.map((entry) => decodeLoadout(entry.code)))
-      : new Set<string>();
+      : [];
     return settings.rollSettingsAvoiding(recent);
   }
 
@@ -486,16 +487,29 @@
     if (apply(result, new Set([characterId]))) beginReveal();
   }
 
-  /** Rolls a loadout around one perk, locked in the first slot, for its side. */
+  /**
+   * Rolls a loadout around one perk for its side: locked in the first slot, or under Adept with its
+   * own character locked.
+   */
   function pickPerk(perkId: string) {
     if (!index) return;
     const perk = index.snapshot.perks[perkId];
     if (!perk) return;
     if (settings.role !== perk.role) settings.setRole(perk.role);
-    pinned = new Set<Slot>([0]);
+    const using = rollSettings();
+    const { locks, without } = locksAround(index, using, perk);
+    pinned = new Set<Slot>([locks.characterId ? "character" : 0]);
     rerolled = null;
-    const result = roll(index, rollSettings(), newSeed(), { perkIds: [perkId] });
-    if (apply(result, new Set([perkId]))) beginReveal();
+    if (!apply(roll(index, using, newSeed(), locks), new Set([locks.characterId ?? perkId])))
+      return;
+    if (without) {
+      const why =
+        without === "adept"
+          ? "Adept builds take only the character’s own perks"
+          : "This perk isn’t a general one";
+      notice = `${why}, so this loadout was rolled without your challenge.`;
+    }
+    beginReveal();
   }
 
   function valueIn(l: Loadout, slot: Slot): string | null {

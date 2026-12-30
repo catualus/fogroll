@@ -103,7 +103,10 @@ export const Offering = z.object({
   /** Upstream's offering type, e.g. points, world, luck. */
   category: z.string(),
   rarity: Rarity,
+  /** Can't be had or used in the game anymore. */
   retired: z.boolean(),
+  /** Only comes with an event, such as an anniversary cake. */
+  event: z.boolean(),
   tags: z.array(z.string()),
   /** Killers who can't burn it (from upstream's `not_available_for_<codename>` tags). */
   unavailableFor: z.array(Id),

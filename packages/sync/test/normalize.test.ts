@@ -100,6 +100,26 @@ describe("normalize", () => {
     expect(snapshot.offerings["Off_Killer"]).toMatchObject({ role: "killer", retired: true });
   });
 
+  it("marks the offerings listed as retired or an event's", () => {
+    const overrides = makeOverrides();
+    expect(build().snapshot.offerings["Off_Both"]).toMatchObject({ retired: false, event: false });
+    overrides.offerings = { retired: ["Off_Both"], event: ["Off_Killer"], permanent: ["Gone"] };
+    const { snapshot, log } = build(makeRaw(), overrides);
+    expect(snapshot.offerings["Off_Both"]?.retired).toBe(true);
+    expect(snapshot.offerings["Off_Killer"]?.event).toBe(true);
+    expect(codes(log)).toContain("offering.unknown-listed");
+    expect(codes(log)).not.toContain("offering.unreviewed");
+  });
+
+  it("treats a new points offering for both sides as an event's, and warns", () => {
+    const overrides = makeOverrides();
+    overrides.offerings.permanent = [];
+    const { snapshot, log } = build(makeRaw(), overrides);
+    expect(snapshot.offerings["Off_Both"]?.event).toBe(true);
+    expect(snapshot.offerings["Off_Killer"]?.event).toBe(false);
+    expect(log.warnings.map((w) => w.code)).toContain("offering.unreviewed");
+  });
+
   it("resolves not_available_for_<codename> tags to killer ids", () => {
     const { snapshot } = build();
     expect(snapshot.offerings["Off_Killer"]?.unavailableFor).toEqual([KILLER_ID]);

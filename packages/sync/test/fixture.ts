@@ -209,6 +209,7 @@ export function makeOverrides(): Overrides {
       originalDlc: ["OriginalPack"],
       licensedCharacters: [],
     },
+    offerings: { retired: [], event: [], permanent: ["Off_Both"] },
     words: {
       de: {
         decimal: ",",

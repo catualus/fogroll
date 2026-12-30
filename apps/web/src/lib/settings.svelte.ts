@@ -45,6 +45,7 @@ function parseFilters(value: unknown): ExtraFilters {
   return {
     bloodwebOnly: flag("bloodwebOnly"),
     skipRetired: flag("skipRetired"),
+    skipEvents: flag("skipEvents"),
     allowNoItem: flag("allowNoItem"),
   };
 }
@@ -124,18 +125,21 @@ export class Settings {
   }
 
   get rollSettings(): RollSettings {
-    return this.rollSettingsAvoiding(new Set());
+    return this.rollSettingsAvoiding([]);
   }
 
-  /** The roll settings, also leaving out `recent` (the last rolls' ids) while there's enough else. */
-  rollSettingsAvoiding(recent: ReadonlySet<string>): RollSettings {
-    const avoid = this.noRepeats ? new Set([...this.avoided, ...recent]) : this.avoided;
+  /**
+   * The roll settings, also leaving out `recent` (each of the last rolls' ids, newest first) while
+   * there's enough else.
+   */
+  rollSettingsAvoiding(recent: readonly ReadonlySet<string>[]): RollSettings {
     return {
       role: this.role,
       perkPool: this.perkPool,
       ownedCharacterIds: this.owned,
       bannedIds: this.banned,
-      ...(avoid.size > 0 && { avoidIds: avoid }),
+      // What was skipped by hand gives way last.
+      avoidIds: [this.avoided, ...recent],
       filters: this.filters,
       challenge: this.challenge,
     };

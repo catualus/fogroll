@@ -12,6 +12,7 @@ export {
   describeRollError,
   itemPoolFor,
   lockLoadout,
+  locksAround,
   NO_ITEM,
   offeringPoolFor,
   PERK_SLOTS,

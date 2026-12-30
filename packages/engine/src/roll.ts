@@ -35,6 +35,8 @@ export interface ExtraFilters {
   bloodwebOnly: boolean;
   /** Leave out offerings that are no longer in the game. */
   skipRetired: boolean;
+  /** Leave out offerings that only come with an event. */
+  skipEvents: boolean;
   /** A survivor may roll no item at all (and so no add-ons), as often as any one item. */
   allowNoItem: boolean;
 }
@@ -42,6 +44,7 @@ export interface ExtraFilters {
 export const DEFAULT_FILTERS: Readonly<ExtraFilters> = {
   bloodwebOnly: true,
   skipRetired: true,
+  skipEvents: true,
   allowNoItem: true,
 };
 
@@ -77,10 +80,12 @@ export interface RollSettings {
    */
   bannedIds?: ReadonlySet<string>;
   /**
-   * Ids to leave out when there's enough else (skipped for now, or rolled recently). Unlike a
-   * ban, these give way when leaving them out would make the roll impossible.
+   * Ids to leave out when there's enough else (skipped for now, or rolled recently), in groups with
+   * the most important first. Unlike a ban, these give way when leaving them out would make the
+   * roll impossible: the last group first, and only its characters or its perks when only those are
+   * short.
    */
-  avoidIds?: ReadonlySet<string>;
+  avoidIds?: readonly ReadonlySet<string>[];
   /** Defaults to DEFAULT_FILTERS. */
   filters?: ExtraFilters;
   /** Defaults to "none". */
@@ -207,11 +212,12 @@ export function offeringPoolFor(
   settings: RollSettings,
   character: Character,
 ): Offering[] {
-  const { skipRetired } = filtersOf(settings);
+  const { skipRetired, skipEvents } = filtersOf(settings);
   return unbanned(settings, index.offerings).filter(
     (o) =>
       (o.role === "both" || o.role === character.role) &&
       !(skipRetired && o.retired) &&
+      !(skipEvents && o.event) &&
       !o.unavailableFor.includes(character.id),
   );
 }
@@ -223,14 +229,36 @@ interface Plan {
   perkCandidates: Perk[];
   lockedPerks: (Perk | undefined)[];
   needed: number;
+  /** How many groups of avoided ids had to be allowed back, for characters and perks together. */
+  gaveWay: number;
+}
+
+/** What a side is planned from. */
+interface PlanFor {
+  challenge: Challenge;
+  /** The theme the perks must have; undefined when any will do. */
+  theme: string | undefined;
+  lockedCharacter: Character | undefined;
+  lockedPerks: (Perk | undefined)[];
+  /** Ids not to roll at all this time. */
+  exclude: ReadonlySet<string>;
+  /** Ids to leave out while there's enough else (see `RollSettings.avoidIds`). */
+  avoid: readonly ReadonlySet<string>[];
 }
 
 /**
  * The perk categories that could fill `needed` slots on their own, each with its perks, in a
- * fixed order so a seed always draws the same theme.
+ * fixed order so a seed always draws the same theme. With no slot to fill, those of the `locked`
+ * perks count too.
  */
-export function themesFor(perks: readonly Perk[], needed: number): Map<string, Perk[]> {
-  const byCategory = new Map<string, Perk[]>();
+export function themesFor(
+  perks: readonly Perk[],
+  needed: number,
+  locked: readonly Perk[] = [],
+): Map<string, Perk[]> {
+  const byCategory = new Map<string, Perk[]>(
+    locked.flatMap((perk) => perk.categories.map((category) => [category, []])),
+  );
   for (const perk of perks) {
     for (const category of perk.categories) {
       byCategory.set(category, [...(byCategory.get(category) ?? []), perk]);
@@ -243,44 +271,67 @@ export function themesFor(perks: readonly Perk[], needed: number): Map<string, P
   );
 }
 
+const isError = (value: Plan | RollError): value is RollError => "code" in value;
+
+/** Plans a side, allowing back as few of the avoided ids as it takes. */
 function plan(
   index: EngineIndex,
   settings: RollSettings,
   role: Role,
-  challenge: Challenge,
-  lockedCharacter: Character | undefined,
-  lockedPerks: (Perk | undefined)[],
-  exclude: ReadonlySet<string>,
+  wanted: PlanFor,
 ): Plan | RollError {
-  const characterCandidates = lockedCharacter
-    ? [lockedCharacter]
-    : characterPoolFor(index, settings, role).filter((c) => !exclude.has(c.id));
-  if (characterCandidates.length === 0) return { code: "no-characters", role };
-
-  const lockedIds = new Set(lockedPerks.flatMap((p) => (p ? [p.id] : [])));
-  const perkCandidates = perkPoolFor(index, settings, role).filter(
-    (p) =>
-      !lockedIds.has(p.id) && !exclude.has(p.id) && (challenge !== "general" || p.ownerId === null),
+  const { avoid, challenge, exclude, lockedCharacter, lockedPerks, theme } = wanted;
+  const characterPool = lockedCharacter ? [] : characterPoolFor(index, settings, role);
+  const locked = lockedPerks.filter((p): p is Perk => p !== undefined);
+  const lockedIds = new Set(locked.map((p) => p.id));
+  const perkPool = perkPoolFor(index, settings, role).filter(
+    (p) => !lockedIds.has(p.id) && (challenge !== "general" || p.ownerId === null),
   );
   const needed = PERK_SLOTS - lockedIds.size;
-  // Adept's perks come with the character, and `fewer` takes as many as there are.
-  if ((challenge === "none" || challenge === "general") && perkCandidates.length < needed) {
-    return { code: "not-enough-perks", role, available: perkCandidates.length, needed };
-  }
-  if (challenge === "themed" && themesFor(perkCandidates, needed).size === 0) {
-    return { code: "no-theme", role, needed };
-  }
-  return {
-    role,
-    character: lockedCharacter,
-    characterCandidates,
-    perkCandidates,
-    lockedPerks,
-    needed,
-  };
-}
 
-const isError = (value: Plan | RollError): value is RollError => "code" in value;
+  /** With only the first so many groups of avoided ids left out. */
+  const attempt = (groupsOfCharacters: number, groupsOfPerks: number): Plan | RollError => {
+    const without = <T extends { id: string }>(pool: readonly T[], groups: number) => {
+      const out = [exclude, ...avoid.slice(0, groups)];
+      return pool.filter((v) => !out.some((ids) => ids.has(v.id)));
+    };
+    const characterCandidates = lockedCharacter
+      ? [lockedCharacter]
+      : without(characterPool, groupsOfCharacters);
+    if (characterCandidates.length === 0) return { code: "no-characters", role };
+
+    const perkCandidates = without(perkPool, groupsOfPerks);
+    // Adept's perks come with the character, and `fewer` takes as many as there are.
+    if ((challenge === "none" || challenge === "general") && perkCandidates.length < needed) {
+      return { code: "not-enough-perks", role, available: perkCandidates.length, needed };
+    }
+    if (challenge === "themed") {
+      const themes = themesFor(perkCandidates, needed, locked);
+      if (theme === undefined ? themes.size === 0 : !themes.has(theme)) {
+        return { code: "no-theme", role, needed };
+      }
+    }
+    return {
+      role,
+      character: lockedCharacter,
+      characterCandidates,
+      perkCandidates,
+      lockedPerks,
+      needed,
+      gaveWay: 2 * avoid.length - groupsOfCharacters - groupsOfPerks,
+    };
+  };
+
+  let characters = avoid.length;
+  let perks = avoid.length;
+  for (;;) {
+    const planned = attempt(characters, perks);
+    if (!isError(planned)) return planned;
+    if (planned.code === "no-characters" && characters > 0) characters -= 1;
+    else if (planned.code !== "no-characters" && perks > 0) perks -= 1;
+    else return planned;
+  }
+}
 
 /** One option, avoiding excluded ones while there's anything else. */
 function pickFresh<T>(
@@ -319,25 +370,11 @@ export function roll(
   locks: Locks = {},
   options: RollOptions = {},
 ): RollResult {
-  // Avoided ids are left out first; if that leaves too little to roll, they're allowed back.
-  const avoid = settings.avoidIds;
-  if (avoid?.size) {
-    const exclude = new Set([...(options.exclude ?? []), ...avoid]);
-    const avoiding = rollOnce(index, settings, seed, locks, { ...options, exclude });
-    if (avoiding.ok) return avoiding;
-  }
-  return rollOnce(index, settings, seed, locks, options);
-}
-
-function rollOnce(
-  index: EngineIndex,
-  settings: RollSettings,
-  seed: number,
-  locks: Locks,
-  options: RollOptions,
-): RollResult {
   const rng = createRng(seed);
   const exclude = options.exclude ?? new Set<string>();
+  const avoid = settings.avoidIds ?? [];
+  /** For the item, add-ons and offering, which each give way on their own. */
+  const unwanted = new Set([exclude, ...avoid].flatMap((ids) => [...ids]));
   const ignoredLocks: string[] = [];
   const { snapshot } = index;
 
@@ -428,20 +465,30 @@ function rollOnce(
     return keepIf(addon, (a) => a.itemType === itemType);
   });
 
-  let chosen: Plan | RollError;
-  if (role !== undefined) {
-    chosen = plan(index, settings, role, challenge, lockedCharacter, lockedPerks, exclude);
-  } else {
-    const plans = ROLES.map((r) =>
-      plan(index, settings, r, challenge, undefined, lockedPerks, exclude),
-    );
+  const planWith = (theme: string | undefined): Plan | RollError => {
+    const wanted: PlanFor = { challenge, theme, lockedCharacter, lockedPerks, exclude, avoid };
+    if (role !== undefined) return plan(index, settings, role, wanted);
+    const plans = ROLES.map((r) => plan(index, settings, r, wanted));
     const viable = plans.filter((p): p is Plan => !isError(p));
-    chosen = pickOne(rng, viable) ?? (plans[0] as RollError);
-  }
+    // The other side comes before something avoided.
+    const least = Math.min(...viable.map((p) => p.gaveWay));
+    const best = viable.filter((p) => p.gaveWay === least);
+    return pickOne(rng, best) ?? (plans[0] as RollError);
+  };
+  const theme = locks.challenge?.kind === "themed" ? locks.challenge.category : undefined;
+  let chosen = planWith(theme);
+  // A theme that can't be filled anymore gives way to another. Not when a slot is asked to change
+  // (`exclude`), though: it had better stay as it is than leave the theme.
+  if (isError(chosen) && theme !== undefined && !options.exclude) chosen = planWith(undefined);
   if (isError(chosen)) return { ok: false, error: chosen };
 
   const character = chosen.character ?? (pickOne(rng, chosen.characterCandidates) as Character);
   const { perkIds, rolled } = drawPerks(rng, index, chosen, character, challenge, locks.challenge);
+  if (challenge === "adept") {
+    ignoredLocks.push(
+      ...(locks.perkIds ?? []).filter((id): id is string => !!id && !perkIds.includes(id)),
+    );
+  }
 
   // The item: survivors only. "No item" is one more option, when allowed and no add-on is locked.
   let item: Item | null = null;
@@ -462,7 +509,7 @@ function rollOnce(
       }
       const choices: (Item | null)[] = [...pool];
       if (filtersOf(settings).allowNoItem && itemType === undefined) choices.push(null);
-      item = pickFresh(rng, choices, exclude, (i) => i?.id ?? NO_ITEM) ?? null;
+      item = pickFresh(rng, choices, unwanted, (i) => i?.id ?? NO_ITEM) ?? null;
     }
   }
 
@@ -471,12 +518,12 @@ function rollOnce(
     (a) => !lockedAddonIds.has(a.id),
   );
   const open = lockedAddons.filter((a) => a === undefined).length;
-  const drawnAddons = sampleFresh(rng, addonChoices, open, exclude);
+  const drawnAddons = sampleFresh(rng, addonChoices, open, unwanted);
   const addonIds = lockedAddons.map((addon) => addon?.id ?? drawnAddons.shift()?.id ?? null);
 
   const offering =
     keepIf(lockedOffering, (o) => !o.unavailableFor.includes(character.id)) ??
-    pickFresh(rng, offeringPoolFor(index, settings, character), exclude, (o) => o.id);
+    pickFresh(rng, offeringPoolFor(index, settings, character), unwanted, (o) => o.id);
 
   return {
     ok: true,
@@ -519,18 +566,21 @@ function drawPerks(
       };
     }
     case "themed": {
-      const themes = themesFor(chosen.perkCandidates, chosen.needed);
-      // Locked perks steer the theme to one they all share, when there's one to fill.
       const locked = chosen.lockedPerks.filter((p): p is Perk => p !== undefined);
-      const fitting = [...themes.keys()].filter((c) =>
-        locked.every((p) => p.categories.includes(c)),
-      );
+      const themes = themesFor(chosen.perkCandidates, chosen.needed, locked);
+      // Locked perks steer the theme to one they all share, when there's one to fill.
+      const shared = (c: string) => locked.every((p) => p.categories.includes(c));
+      const fitting = [...themes.keys()].filter(shared);
       const category =
         kept?.kind === "themed" && themes.has(kept.category)
           ? kept.category
           : (pickOne(rng, fitting.length > 0 ? fitting : [...themes.keys()]) as string);
       const drawn = sample(rng, themes.get(category) ?? [], chosen.needed);
-      return { perkIds: fill(drawn), rolled: { kind: "themed", category } };
+      // Not called a theme's when a locked perk isn't of it.
+      return {
+        perkIds: fill(drawn),
+        rolled: shared(category) ? { kind: "themed", category } : null,
+      };
     }
     case "fewer": {
       const locked = PERK_SLOTS - chosen.needed;
@@ -578,8 +628,32 @@ function valueAt(loadout: Loadout, slot: Slot): string | null {
 }
 
 /**
- * Re-rolls one slot and keeps everything else. The slot gets a different value when there is one
- * to give; otherwise it may come back unchanged.
+ * The locks to roll a loadout around one perk. Under a challenge that leaves the perk out there's
+ * another way to it: with Adept its own character, when they can be rolled. Failing that, the
+ * challenge is dropped for this roll (`without` says which).
+ */
+export function locksAround(
+  index: EngineIndex,
+  settings: RollSettings,
+  perk: Perk,
+): { locks: Locks; without: Challenge | null } {
+  const challenge = settings.challenge ?? "none";
+  if (challenge === "adept") {
+    const able = characterPoolFor(index, settings, perk.role);
+    const owner = able.find((c) => c.id === perk.ownerId);
+    if (owner) return { locks: { characterId: owner.id }, without: null };
+  }
+  const leavesOut = challenge === "adept" || (challenge === "general" && perk.ownerId !== null);
+  return {
+    locks: { perkIds: [perk.id], ...(leavesOut && { challenge: null }) },
+    without: leavesOut ? challenge : null,
+  };
+}
+
+/**
+ * Re-rolls one slot and keeps everything else, the loadout's own challenge too: a shared build
+ * stays what it is whatever the settings say. The slot gets a different value when there is one to
+ * give; otherwise it may come back unchanged.
  *
  * Add-ons belong to the item, or to the killer's power, so re-rolling the item or a killer
  * re-rolls the add-ons too, except those in `pinned` (the slots the person locked). A pinned
@@ -600,11 +674,7 @@ export function rerollSlot(
       if (!pinned.has(addonSlot(i))) free.add(addonSlot(i));
     });
   }
-  const locks = lockLoadout(current, free);
-  // The loadout's theme or perk count stays, unless the settings have moved to another challenge.
-  if ((current.challenge?.kind ?? "none") === (settings.challenge ?? "none")) {
-    locks.challenge = current.challenge ?? null;
-  }
+  const locks: Locks = { ...lockLoadout(current, free), challenge: current.challenge ?? null };
   const sameSide: RollSettings = { ...settings, role: current.role };
   const currentValue = valueAt(current, slot);
   if (currentValue !== null) {

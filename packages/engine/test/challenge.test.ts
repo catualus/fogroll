@@ -6,6 +6,7 @@ import {
   describeRollError,
   encodeLoadout,
   lockLoadout,
+  locksAround,
   PERK_SLOTS,
   rerollSlot,
   roll,
@@ -141,10 +142,95 @@ describe("challenges", () => {
     }
   });
 
-  it("follow the settings again when they change before a slot re-roll", () => {
-    const themed = ok(roll(index, settings("themed"), 5));
-    const after = ok(rerollSlot(index, settings("general"), themed, 0, 6));
-    expect(after.challenge).toEqual({ kind: "general" });
+  it("stay the loadout's own when one slot is re-rolled, whatever the settings say", () => {
+    for (const own of ["none", "themed", "adept", "general", "fewer"] as const) {
+      for (const set of ["none", "themed", "adept", "general", "fewer"] as const) {
+        for (const seed of SEEDS.slice(0, 20)) {
+          const before = ok(roll(index, settings(own), seed));
+          const after = ok(rerollSlot(index, settings(set), before, "offering", seed + 1));
+          expect(after).toEqual({ ...before, offeringId: after.offeringId });
+          const other = ok(rerollSlot(index, settings(set), before, "character", seed + 1));
+          expect(other.challenge).toEqual(before.challenge);
+          if (own !== "adept") expect(other.perkIds).toEqual(before.perkIds);
+        }
+      }
+    }
+  });
+
+  it("themed: hold with only as many perks as slots", () => {
+    // All of alpha's survivor perks but these four are banned.
+    const alpha = index.perks.survivor.filter((p) => p.categories.includes("alpha")).slice(0, 4);
+    const banned = new Set(
+      index.perks.survivor
+        .filter((p) => p.categories.includes("alpha") && !alpha.includes(p))
+        .map((p) => p.id),
+    );
+    const few = { ...settings("themed", "survivor"), bannedIds: banned };
+    const locks = { perkIds: alpha.map((p) => p.id), challenge: null };
+    const before = {
+      ...ok(roll(index, few, 1, locks)),
+      challenge: { kind: "themed", category: "alpha" } as const,
+    };
+    for (const seed of SEEDS.slice(0, 50)) {
+      // Neither another slot nor the perk itself, for which there's no other, changes the theme.
+      const offering = ok(rerollSlot(index, few, before, "offering", seed));
+      expect(offering).toEqual({ ...before, offeringId: offering.offeringId });
+      expect(ok(rerollSlot(index, few, before, 1, seed))).toEqual(before);
+      // Nor does a skipped perk, but a banned one has to go.
+      const avoidIds = [new Set([before.perkIds[1]!])];
+      expect(ok(rerollSlot(index, { ...few, avoidIds }, before, 1, seed))).toEqual(before);
+      const bannedIds = new Set([...banned, before.perkIds[1]!]);
+      const without = ok(rerollSlot(index, { ...few, bannedIds }, before, 1, seed));
+      expect(without.perkIds[1]).not.toBe(before.perkIds[1]);
+      expect(without.challenge).toBeUndefined();
+    }
+  });
+
+  it("themed: isn't called a theme when the locked perks share none", () => {
+    const [a, b] = ["alpha", "beta"].map(
+      (c) => index.perks.killer.find((p) => p.categories.includes(c))!.id,
+    );
+    for (const seed of SEEDS.slice(0, 20)) {
+      const loadout = ok(roll(index, settings("themed"), seed, { perkIds: [a, b] }));
+      expect(loadout.perkIds.slice(0, 2)).toEqual([a, b]);
+      expect(loadout.challenge).toBeUndefined();
+    }
+  });
+
+  it("adept: say which locked perks it left out", () => {
+    const own = snapshot.characters["s0"]!.perkIds;
+    const result = roll(index, settings("adept"), 1, {
+      characterId: "s0",
+      perkIds: ["sg0", own[0]],
+    });
+    expect(result.ok && result.ignoredLocks).toEqual(["sg0"]);
+  });
+
+  it("make way for a perk to roll around", () => {
+    const own = snapshot.perks[snapshot.characters["s0"]!.perkIds[0]!]!;
+    const general = snapshot.perks["sg0"]!;
+    const around = (challenge: Challenge, perk = own, more: Partial<RollSettings> = {}) => {
+      const using = { ...settings(challenge), ...more };
+      const { locks, without } = locksAround(index, using, perk);
+      const loadout = ok(roll(index, using, 1, locks));
+      expect(loadout.perkIds).toContain(perk.id);
+      return { loadout, without };
+    };
+    for (const challenge of ["none", "themed", "fewer"] as const) {
+      expect(around(challenge).without).toBeNull();
+      expect(around(challenge, general).without).toBeNull();
+    }
+    // Adept has it with its own character, unless they can't be rolled.
+    expect(around("adept")).toMatchObject({
+      loadout: { characterId: "s0", challenge: { kind: "adept" } },
+      without: null,
+    });
+    const elsewhere = around("adept", own, { ownedCharacterIds: new Set(["s1"]) });
+    expect(elsewhere).toMatchObject({ loadout: { characterId: "s1" }, without: "adept" });
+    expect(elsewhere.loadout.challenge).toBeUndefined();
+    expect(around("adept", general).without).toBe("adept");
+    expect(around("general").without).toBe("general");
+    expect(around("general", general).loadout.challenge).toEqual({ kind: "general" });
   });
 
   it("come back the same from a share link, and an old link comes back without one", () => {

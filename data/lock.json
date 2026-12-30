@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "gameVersion": "10.3.2",
-  "snapshotHash": "d923a719f340b92b9b0f066fbe55ed0dfaa9a49f1557555360029add58546347",
-  "overridesHash": "68d43b6b60bcc198",
+  "snapshotHash": "01d11d2e21179819cb7579163ad14169b162cb15e8a643071b4825b5d1423970",
+  "overridesHash": "205f3787954216f8",
   "counts": {
     "characters": 100,
     "perks": 327,

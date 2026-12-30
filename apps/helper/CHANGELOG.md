@@ -5,6 +5,17 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- Offerings that are no longer in the game aren't rolled anymore, nor are those that only come with an
+  event. With sync on, the website's settings can bring both back.
+- What you skip for now stays out when "No repeats" runs out of characters or perks, and "No repeats"
+  leaves out as much as it still can.
+- Re-rolling single slots no longer makes "No repeats" forget the loadouts before.
+- Re-rolling one slot of a themed build keeps its theme, even when you own few characters.
+- Re-rolling only the character keeps the build's challenge when you've chosen another on the website
+  since.
+
 ## 0.2.16
 
 - A match you didn't enter stays on offer when the next scoreboard comes, and goes in its own place in
