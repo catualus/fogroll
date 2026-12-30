@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.19
 
 - The perks of the Halloween, Hellraiser and Chucky characters are rolled as general ones, under the
   names the game gives them, for players without those characters.
