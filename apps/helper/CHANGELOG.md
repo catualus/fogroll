@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.15
 
 - Perks you ban in the helper stay banned when you've changed settings on the website too. The website's
   whole settings used to replace the helper's.
