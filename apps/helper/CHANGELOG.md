@@ -5,15 +5,14 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.16
 
 - A match you didn't enter stays on offer when the next scoreboard comes, and goes in its own place in
   your streak.
 - A result entered as soon as you died is recognised when the scoreboard comes up to ten minutes later,
   so the match isn't counted twice.
 - Icons the helper doesn't know yet have nothing chosen until you say escaped, died or disconnected.
-- An offered result that's wrong has a "Read wrong?" button, which takes you to where its icons are put
-  right.
+- An offered result has a "Read wrong?" link, which takes you to where its icons are put right.
 - Hooks you count in the next match no longer go with the last one's result.
 - Reading an older saved picture no longer replaces the result on offer.
 - The Scoreboard page says when the game's exclusive fullscreen may keep the helper from seeing it.
