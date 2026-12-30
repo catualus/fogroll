@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.18
 
 - The History page opens again when the PC's clock was wrong over midnight, or two synced PCs' clocks
   differ. It lists matches by their time.
