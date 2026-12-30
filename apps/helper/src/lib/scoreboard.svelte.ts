@@ -3,6 +3,8 @@
  * fates read from them (fates.svelte.ts), and the result they come to (offer.ts). That result is
  * only ever offered: the player enters it.
  */
+import type { FateRow } from "@fogroll/scoreboard";
+import type { MatchDetails } from "@fogroll/streak";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   onScoreboard,
@@ -15,21 +17,35 @@ import {
   type SeenScoreboard,
   type WatchStatus,
 } from "./bridge.ts";
-import { asTicked, boardTime, describeFates, Fates } from "./fates.svelte.ts";
+import {
+  boardTime,
+  describeFates,
+  Fates,
+  type Answers,
+  type Board,
+  type ShownRow,
+} from "./fates.svelte.ts";
 import type { Helper } from "./helper.svelte.ts";
 import { formatKeys } from "./keys.ts";
 import {
+  matchFor,
+  missedOf,
   noteBoard,
   offerFor,
   offerWords,
+  SAME_MATCH,
   type Implied,
+  type Missed,
   type Offer,
+  type SeenFor,
   type SeenMatch,
 } from "./offer.ts";
 import { DEFAULT_SETTINGS, type WatchSettings } from "./settings.ts";
 
 /** How long the overlay says what the scoreboard watcher saw (ms). */
 const SEEN_NOTICE = 10_000;
+/** How a match is told from the others: by when its scoreboard was seen. */
+export const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /**
  * A name for a scoreboard the watcher saw: never a file, but it carries the time as a saved
@@ -56,17 +72,24 @@ type Uses = Pick<
 
 export class Scoreboard {
   readonly #helper: Uses;
-  /** The last few matches whose scoreboards were read, the one on the Scoreboard page first. */
-  #matches = $state.raw<readonly SeenMatch[]>([]);
+  /** The last few matches whose scoreboards were read, the last one played first. */
+  #matches = $state.raw<readonly SeenMatch<Board>[]>([]);
   /** The time, to the minute: an offer runs out even when nothing else changes. */
   #clock = $state(Date.now());
   /** Each survivor's fate, read from saved scoreboards and learned from the player. */
   fates = new Fates((board) => {
-    const { side, streak } = this.#helper;
+    const { results, side, streak } = this.#helper;
     const { rules, loadout } = streak;
     this.tick();
+    const before = this.#matches[0];
     const at = boardTime(board.name) ?? this.#clock;
     this.#matches = noteBoard(this.#matches, board, { side, rules, loadout }, at);
+    // Another match is over: what's counted for the one before it stays its own.
+    const now = this.#matches[0]!;
+    if (before && before.hooks === null && now.at > before.at) {
+      this.#change(before, { hooks: results.hooks });
+      results.hooks = 0;
+    }
   });
 
   constructor(helper: Uses) {
@@ -78,16 +101,32 @@ export class Scoreboard {
     this.#clock = Date.now();
   }
 
-  /** What the last scoreboard read comes to (offer.ts); null when there's nothing to do. */
-  offer = $derived.by((): Offer | null => {
-    const board = this.fates.board;
-    if (!board?.scoreboard) return null;
-    const { side, streak } = this.#helper;
-    return offerFor(this.#matches[0], board.rows, streak, side, this.#clock);
+  /** The last match whose scoreboard was seen, with its rows as they read now. */
+  last = $derived.by(() => {
+    const match = this.#matches[0];
+    if (!match) return null;
+    return { at: match.at, me: match.me, rows: this.fates.rowsOf(match.board) };
   });
 
-  /** When the last scoreboard was first seen (ms). */
-  seenAt = $derived(this.#matches[0]?.at ?? null);
+  /** What the last match's scoreboard comes to (offer.ts); null when there's nothing to do. */
+  offer = $derived.by(() => (this.last ? this.#offerWith(this.last.rows) : null));
+
+  #offerWith(rows: readonly FateRow[]): Offer | null {
+    const { side, streak } = this.#helper;
+    return offerFor(this.#matches[0], rows, streak, side, this.#clock, this.#matches);
+  }
+
+  /** The matches before the last one whose results aren't in yet, oldest first. */
+  missed = $derived.by((): readonly Missed<Board>[] => {
+    const { side, streak } = this.#helper;
+    const rowsOf = (board: Board) => this.fates.rowsOf(board);
+    return missedOf(this.#matches, rowsOf, streak, side, this.#clock);
+  });
+
+  /** Puts `changes` in a match, wherever it is by now. */
+  #change({ at }: SeenMatch, changes: Partial<Pick<SeenMatch, "declined" | "hooks" | "entry">>) {
+    this.#matches = this.#matches.map((m) => (m.at === at ? { ...m, ...changes } : m));
+  }
 
   /** Enters the result on offer. */
   enter() {
@@ -96,42 +135,88 @@ export class Scoreboard {
 
   /** Enters a result read from the last scoreboard, for the loadout that match was played with. */
   #enter({ details, action, label }: Implied) {
-    this.#helper.results.record(details, this.#matches[0]?.loadout ?? null, action ?? label);
+    const match = this.#matches[0]!;
+    this.#helper.results.record(details, match.loadout, action ?? label, { match, sure: true });
   }
 
-  /** The result the last scoreboard shows if these survivors (row numbers) escaped, or null. */
-  impliedBy(escaped: readonly number[]): Implied | null {
+  /** Enters a missed match's result, before those entered since. */
+  enterMissed({ match, result }: Missed) {
+    if (result) this.#helper.results.recordMissed(result.details, match, CLOCK.format(match.at));
+  }
+
+  /** Which match a result entered by hand is for, if its scoreboard was seen (offer.ts). */
+  matchFor(details: MatchDetails): SeenFor | null {
+    return matchFor(details, this.#matches[0], this.offer, this.missed, Date.now());
+  }
+
+  /** The log's entry made at `at` is this match's result, with the hooks counted until now. */
+  link({ match, sure }: SeenFor, at: number) {
+    const hooks = match.at === this.#matches[0]?.at ? this.#helper.results.hooks : 0;
+    this.#change(match, { entry: { at, sure }, hooks: match.hooks ?? hooks });
+  }
+
+  /**
+   * Another hook is counted, after `hooks`: those stay with the last match when it's been over for
+   * long enough that this is the next one's. Hands back how many it kept, or null.
+   */
+  keepHooks(hooks: number): number | null {
+    const last = this.#matches[0];
+    if (!last || last.hooks !== null || Date.now() - last.at < SAME_MATCH) return null;
+    this.#change(last, { hooks });
+    return hooks;
+  }
+
+  /**
+   * The entry made at `at`, with `hooks`, was taken back. True when they went back to its match, as
+   * the count is another match's by now.
+   */
+  hooksBack(at: number, hooks: number): boolean {
+    const match = this.#matches.find((m) => m.entry?.at === at);
+    if (!match) return false;
+    const begun = match !== this.#matches[0] || this.#helper.results.hooks > 0;
+    this.#change(match, { hooks: begun ? hooks : null });
+    return begun;
+  }
+
+  /** The last scoreboard's rows as they read once `said` is learned. */
+  suppose(said: Answers): readonly ShownRow[] {
+    const board = this.#matches[0]?.board;
+    return board ? this.fates.suppose(board, said) : [];
+  }
+
+  /** The result the last scoreboard shows if its icons mean what's `said`, or null. */
+  impliedBy(said: Answers): Implied | null {
     if (this.offer?.kind !== "unnamed") return null;
-    const { side, streak } = this.#helper;
-    const rows = asTicked(this.fates.board?.rows ?? [], escaped);
-    const offer = offerFor(this.#matches[0], rows, streak, side, this.#clock);
+    const offer = this.#offerWith(this.suppose(said));
     return offer?.kind === "enter" ? offer : null;
   }
 
   /**
-   * The player said which survivors (row numbers) escaped on the last scoreboard: enters the
-   * result that gives, unless it's `entered` already, and learns the icons for next time.
+   * The player said what icons on the last scoreboard mean: enters the result that gives, unless
+   * it's `entered` already, and learns the icons for next time.
    */
-  async answer(escaped: readonly number[], entered: boolean) {
+  async answer(said: Answers, entered: boolean) {
     const helper = this.#helper;
-    const implied = this.impliedBy(escaped);
+    const board = this.#matches[0]?.board;
+    if (!board) return;
+    const implied = this.impliedBy(said);
     if (implied && !entered) this.#enter(implied);
-    const said = entered || !implied ? "" : `${helper.announcement} `;
+    const told = entered || !implied ? "" : `${helper.announcement} `;
     try {
-      const learned = await this.fates.learnEscapes(escaped);
+      const learned = await this.fates.learn(board, said);
       if (!learned) {
-        helper.announcement = `${said}Two of those icons look the same but were ticked differently, so the helper will ask again.`;
-      } else if (!said) {
+        helper.announcement = `${told}Two of those icons look the same but were given different meanings, so the helper will ask again.`;
+      } else if (!told) {
         helper.announcement = "Learned those icons. The helper reads them from now on.";
       }
     } catch (error) {
-      helper.announcement = `${said}Couldn't save what those icons mean. ${error instanceof Error ? error.message : String(error)}`;
+      helper.announcement = `${told}Couldn't save what those icons mean. ${error instanceof Error ? error.message : String(error)}`;
     }
   }
 
-  /** Stops offering the last scoreboard's result. */
-  decline() {
-    this.#matches = this.#matches.map((m, i) => (i === 0 ? { ...m, declined: true } : m));
+  /** Stops offering a match's result: the last one's unless said. */
+  decline(match: SeenMatch | undefined = this.#matches[0]) {
+    if (match) this.#change(match, { declined: true });
   }
 
   /**
@@ -162,9 +247,12 @@ export class Scoreboard {
       const saved = await saveScoreboard();
       const board = await this.fates.read(saved.path.split(/[\\/]/).pop());
       const said = this.offer ? ` ${offerWords(this.offer).said}`.trimEnd() : "";
-      helper.announcement = board?.scoreboard
-        ? `Saved the scoreboard. ${describeFates(board.rows)}${said}`
-        : `Saved a picture of the game (${saved.width} × ${saved.height}). It isn't the end scoreboard, so there are no fates to read.`;
+      const picture = `Saved a picture of the game (${saved.width} × ${saved.height}).`;
+      helper.announcement = !board
+        ? `${picture} ${this.fates.problem ?? "Another one was read since."}`
+        : board.scoreboard
+          ? `Saved the scoreboard. ${describeFates(board.rows)}${said}${this.#missedToo()}`
+          : `${picture} It isn't the end scoreboard, so there are no fates to read.`;
     } catch (error) {
       helper.announcement = `Couldn't save the scoreboard. ${String(error)}`;
     } finally {
@@ -232,12 +320,17 @@ export class Scoreboard {
       // Nothing left to do for this match: its result is in, or was turned down.
       if (!board?.scoreboard || !this.offer) return;
       const { said, notice } = offerWords(this.offer, this.#keysFor(this.offer));
-      helper.announcement = `Scoreboard seen. ${describeFates(board.rows)} ${said}`.trimEnd();
+      helper.announcement = `Scoreboard seen. ${describeFates(board.rows)} ${said}${this.#missedToo()}`;
       // Long enough to notice on the scoreboard, and saying what's left to do: it never counts.
       helper.overlay.flash(notice, SEEN_NOTICE);
     } catch {
       // Gone before it was asked for (a newer one came, or watching was turned off): nothing to say.
     }
+  }
+
+  /** What to add when a match before the last one still isn't entered. */
+  #missedToo(): string {
+    return this.missed.length > 0 ? " An earlier match isn't entered yet: see the Run page." : "";
   }
 
   /** The hotkey that enters `offer`'s result without leaving the game; null when none does. */

@@ -1,7 +1,7 @@
 import type { FateRow, FateSample } from "@fogroll/scoreboard";
 import { describe, expect, it } from "vitest";
 import {
-  asTicked,
+  asSaid,
   boardTime,
   counts,
   describeFates,
@@ -9,6 +9,7 @@ import {
   parseSamples,
   serializeSamples,
   withSample,
+  type Answer,
 } from "../src/lib/fate-samples.ts";
 
 const sample = (fate: FateSample["fate"], n = 0.5): FateSample => ({
@@ -78,14 +79,22 @@ describe("describeFates", () => {
   });
 });
 
-describe("asTicked", () => {
-  it("goes by who the player ticked as escaped, keeping what's already read", () => {
-    const rows = [row(), row(), row("disconnected"), row()].map((r, i) => ({ ...r, row: i }));
-    const fates = (escaped: number[]) => asTicked(rows, escaped).map((r) => r.read?.fate);
-    expect(fates([1])).toEqual(["died", "escaped", "disconnected", "died"]);
+describe("asSaid", () => {
+  it("goes by what the player said, keeping a read that fits and rows nothing was said of", () => {
+    const rows = [row(), row(), row("killed"), row("escaped")].map((r, i) => ({ ...r, row: i }));
+    const fates = (...said: [number, Answer][]) =>
+      asSaid(rows, new Map(said)).map((r) => r.read?.fate);
+    expect(fates()).toEqual([undefined, undefined, "killed", "escaped"]);
+    // "Died" is no news of one that was read as killed.
+    expect(fates([1, "escaped"], [2, "died"])).toEqual([undefined, "escaped", "killed", "escaped"]);
     // A read the player says is wrong gives way.
-    expect(fates([2])).toEqual(["died", "died", "escaped", "died"]);
-    expect(asTicked([row(undefined, false)], [])[0]!.read).toBeUndefined();
+    expect(fates([2, "disconnected"], [3, "died"])).toEqual([
+      undefined,
+      undefined,
+      "disconnected",
+      "died",
+    ]);
+    expect(asSaid([row(undefined, false)], new Map([[0, "died"]]))[0]!.read).toBeUndefined();
   });
 });
 

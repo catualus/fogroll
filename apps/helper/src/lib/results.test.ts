@@ -29,6 +29,12 @@ function playing(side: Role | null, rules: Rules | null, mode: Mode = "classic")
     announcement: "",
     hooksNeeded: side === "killer" ? (rules?.killer.minHooks ?? 0) : 0,
     ironman: null,
+    // No scoreboard was seen: with one, it's tested in helper.test.ts.
+    scoreboard: {
+      matchFor: () => null,
+      keepHooks: () => null,
+      hooksBack: () => false,
+    },
     shown: null,
     side,
     streak: { ...initialState(), rules, mode, loadout: "c=k0" } as StreakState,

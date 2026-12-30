@@ -29,6 +29,7 @@ import { stats } from "@fogroll/streak/stats";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { alike, board, FOUR, ICONS, part } from "../../../../packages/scoreboard/test/boards.ts";
 import type { EarlyPress, HotkeyAction, SeenScoreboard, WatchStatus } from "./bridge.ts";
+import type { Answers } from "./fate-samples.ts";
 import { DATA, GERMAN, WITH_GERMAN } from "./test-data.ts";
 
 type Picture = ReturnType<typeof board>;
@@ -159,6 +160,9 @@ const EITHER: Rules = {
   survivor: { need: "either", minEscapes: 2, hatchCounts: true },
 };
 const MINUTE = 60_000;
+/** What the player says of all four icons: these rows escaped, and the others died. */
+const out = (...escaped: number[]): Answers =>
+  new Map([0, 1, 2, 3].map((row) => [row, escaped.includes(row) ? "escaped" : "died"]));
 /** A second match: the same icons, as three died and one escaped, and other scores. */
 const NEXT = board([ICONS[1]!, ICONS[2]!, ICONS[0]!, ICONS[1]!], { scores: alike(5, "110") });
 
@@ -226,11 +230,11 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     const helper = await started();
     await see(board(FOUR));
     expect(helper.scoreboard.offer).toEqual({ kind: "unnamed", likely: false });
-    expect(helper.scoreboard.impliedBy([0])).toMatchObject({
+    expect(helper.scoreboard.impliedBy(out(0))).toMatchObject({
       details: { kills: 3 },
       label: "3 kills",
     });
-    await helper.scoreboard.answer([0], false);
+    await helper.scoreboard.answer(out(0), false);
     expect(helper.summary).toMatchObject({ current: 1, wins: 1 });
     expect(helper.scoreboard.offer).toBeNull();
     // One sample of each icon, though two rows shared one.
@@ -256,7 +260,7 @@ describe("a scoreboard with icons the helper doesn't know", () => {
   it("names no hotkey on the overlay that another program holds", async () => {
     const helper = await started();
     await see(board(FOUR));
-    await helper.scoreboard.answer([0], false);
+    await helper.scoreboard.answer(out(0), false);
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
     const key = { action: "count-3", keys: "control+alt+Digit3", typing: false } as const;
     helper.hotkeys = [{ ...key, registered: false }];
@@ -270,7 +274,7 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await see(board(FOUR));
     expect(helper.scoreboard.offer).toEqual({ kind: "unnamed", likely: true });
-    await helper.scoreboard.answer([0], true);
+    await helper.scoreboard.answer(out(0), true);
     expect(helper.summary.wins).toBe(1);
     expect(helper.scoreboard.offer).toMatchObject({
       kind: "enter",
@@ -279,11 +283,11 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     });
   });
 
-  it("learns nothing from the same icon ticked both ways, but still enters the count", async () => {
+  it("learns nothing from the same icon said to mean two things, but still enters the count", async () => {
     const helper = await started();
     await see(board(FOUR));
     // Rows 1 and 2 share an icon.
-    await helper.scoreboard.answer([1], false);
+    await helper.scoreboard.answer(out(1), false);
     expect(helper.summary.wins).toBe(1);
     expect(helper.scoreboard.fates.samples).toEqual([]);
     expect(helper.announcement).toContain("ask again");
@@ -292,14 +296,15 @@ describe("a scoreboard with icons the helper doesn't know", () => {
   it("puts right an icon learned wrong", async () => {
     const helper = await started();
     await see(board(FOUR));
-    await helper.scoreboard.fates.learnEscapes([3]);
+    const { fates } = helper.scoreboard;
+    await fates.learn(fates.board!, out(3));
     expect(helper.scoreboard.fates.board!.rows.map((r) => r.read?.fate)).toEqual([
       "died",
       "died",
       "died",
       "escaped",
     ]);
-    await helper.scoreboard.fates.learnEscapes([0]);
+    await fates.learn(fates.board!, out(0));
     expect(helper.scoreboard.fates.board!.rows.map((r) => r.read?.fate)).toEqual([
       "escaped",
       "died",
@@ -320,6 +325,178 @@ describe("a scoreboard with icons the helper doesn't know", () => {
     expect(helper.scoreboard.offer).toEqual({ kind: "rules" });
     helper.setRules(COMMUNITY);
     expect(helper.scoreboard.offer).toEqual({ kind: "unnamed", likely: false });
+  });
+
+  it("takes nothing for granted: there's no result until each icon it needs is spoken for", async () => {
+    const helper = await started();
+    await see(board(FOUR));
+    const { scoreboard } = helper;
+    expect(scoreboard.impliedBy(new Map())).toBeNull();
+    // Rows 1 and 2 share an icon, so one answer is for both.
+    const some: Answers = new Map([
+      [0, "escaped"],
+      [1, "died"],
+    ]);
+    expect(scoreboard.suppose(some).map((r) => r.read?.fate)).toEqual([
+      "escaped",
+      "died",
+      "died",
+      undefined,
+    ]);
+    expect(scoreboard.impliedBy(some)).toBeNull();
+    // The last one left the match, which is no kill, now or the next time.
+    await scoreboard.answer(new Map([...some, [3, "disconnected"]]), false);
+    expect(helper.recent[0]!.details).toMatchObject({ kills: 2 });
+    await nextMatch();
+    await see(board([ICONS[1]!, ICONS[2]!, ICONS[1]!, ICONS[1]!], { scores: alike(5, "110") }));
+    expect(scoreboard.offer).toMatchObject({ label: "3 kills", note: /1 disconnected/ });
+  });
+});
+
+describe("more than one match's scoreboard", () => {
+  const [RUN, SKULL] = [ICONS[0]!, ICONS[1]!];
+  /** A match's scoreboard with `kills` killed, told apart by its scores. */
+  const killed = (kills: number, score: string) =>
+    board(
+      [0, 1, 2, 3].map((row) => (row < kills ? SKULL : RUN)),
+      { scores: alike(5, score) },
+    );
+  /** A helper that knows the icons, with a match of 3 kills seen and not entered. */
+  async function missedOne() {
+    const helper = await started();
+    await see(killed(1, "000"));
+    await helper.scoreboard.answer(out(1, 2, 3), false);
+    helper.results.undo();
+    helper.scoreboard.decline();
+    await nextMatch();
+    helper.roller.reroll();
+    await see(killed(3, "110"));
+    return helper;
+  }
+  const kinds = (helper: Awaited<ReturnType<typeof started>>) => ({
+    offer:
+      helper.scoreboard.offer &&
+      "label" in helper.scoreboard.offer &&
+      helper.scoreboard.offer.label,
+    missed: helper.scoreboard.missed.map((m) => m.result?.label),
+  });
+  const logged = (helper: Awaited<ReturnType<typeof started>>) =>
+    helper.streak.log.flatMap((e) => (e.kind === "match" ? [e.details.kills] : []));
+
+  it("keeps a missed one on offer, and puts it before those entered since", async () => {
+    const helper = await missedOne();
+    expect(kinds(helper)).toEqual({ offer: "3 kills", missed: [] });
+    await nextMatch();
+    await see(killed(2, "011"));
+    expect(kinds(helper)).toEqual({ offer: "2 kills", missed: ["3 kills"] });
+    expect(helper.announcement).toMatch(/An earlier match isn't entered yet: see the Run page\.$/);
+    helper.scoreboard.enter();
+    expect(kinds(helper)).toEqual({ offer: null, missed: ["3 kills"] });
+    expect(helper.summary).toMatchObject({ current: 0, losses: 1 });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    const { loadout } = helper.streak;
+    helper.scoreboard.enterMissed(helper.scoreboard.missed[0]!);
+    expect(logged(helper)).toEqual([3, 2]);
+    expect(helper.summary).toMatchObject({ current: 0, best: 1, wins: 1, losses: 1 });
+    expect(helper.announcement).toMatch(/^Win recorded for the match from .+\. Streak 0\.$/);
+    expect(helper.streak.loadout).toBe(loadout);
+    expect(kinds(helper)).toEqual({ offer: null, missed: [] });
+
+    // Undo takes back what was entered last, not what was played last.
+    helper.results.undo();
+    expect(logged(helper)).toEqual([2]);
+    expect(helper.announcement).toMatch(/^Took back the win\./);
+    expect(kinds(helper).missed).toEqual(["3 kills"]);
+    helper.scoreboard.decline(helper.scoreboard.missed[0]!.match);
+    expect(kinds(helper).missed).toEqual([]);
+  });
+
+  it("takes a result entered by hand for the match it fits", async () => {
+    const helper = await missedOne();
+    await nextMatch();
+    await see(killed(4, "011"));
+    press("count-3");
+    expect(kinds(helper)).toEqual({ offer: "4 kills", missed: [] });
+    await vi.advanceTimersByTimeAsync(5000);
+    press("count-4");
+    expect(kinds(helper)).toEqual({ offer: null, missed: [] });
+    expect(logged(helper)).toEqual([3, 4]);
+  });
+
+  it("lists a missed one's result once its icons are learned from a later match", async () => {
+    const helper = await started();
+    await see(killed(3, "110"));
+    await nextMatch();
+    await see(killed(2, "011"));
+    expect(kinds(helper)).toMatchObject({ missed: [undefined] });
+    await helper.scoreboard.answer(out(2, 3), false);
+    expect(kinds(helper)).toEqual({ offer: null, missed: ["3 kills"] });
+  });
+
+  it("isn't put off by an older saved picture being read", async () => {
+    const helper = await missedOne();
+    const old = killed(0, "011");
+    const width = Math.round(old.height * KEEP);
+    const size = { width, height: old.height, across: old.width };
+    const pixels = Uint8Array.from(part(old, 0, width).data);
+    helper.scoreboard.fates.readPixels("scoreboard-2026-12-21-200000.png", size, pixels);
+    expect(kinds(helper)).toEqual({ offer: "3 kills", missed: [] });
+  });
+
+  it("keeps each match's hooks apart", async () => {
+    const helper = await missedOne();
+    for (let i = 0; i < 5; i++) press("hook");
+    await nextMatch();
+    // The first hook of the next match, with this one's result still to enter.
+    press("hook");
+    expect(helper.announcement).toBe("Hooks: 1. The last match keeps its 5.");
+    press("hook");
+    helper.scoreboard.enter();
+    expect(helper.recent[0]!.details).toMatchObject({ kills: 3, hooks: 5 });
+    expect(helper.results.hooks).toBe(2);
+    // Taken back, they go back to their own match.
+    helper.results.undo();
+    expect(helper.results.hooks).toBe(2);
+    helper.scoreboard.enter();
+    expect(helper.recent[0]!.details.hooks).toBe(5);
+    await nextMatch();
+    await see(killed(2, "011"));
+    helper.scoreboard.enter();
+    expect(helper.recent[0]!.details).toMatchObject({ kills: 2, hooks: 2 });
+    expect(helper.results.hooks).toBe(0);
+  });
+
+  it("counts hooks forgotten until a result was taken back", async () => {
+    const helper = await missedOne();
+    helper.scoreboard.enter();
+    expect(helper.recent[0]!.details.hooks).toBeUndefined();
+    helper.results.undo();
+    press("hook");
+    press("hook");
+    await vi.advanceTimersByTimeAsync(5000);
+    helper.scoreboard.enter();
+    expect(helper.recent[0]!.details).toMatchObject({ kills: 3, hooks: 2 });
+    expect(helper.results.hooks).toBe(0);
+  });
+
+  it("doesn't ask twice for a death entered while the others played on", async () => {
+    const helper = await missedOne();
+    helper.setRole("survivor");
+    await nextMatch();
+    press("loss");
+    await vi.advanceTimersByTimeAsync(8 * MINUTE);
+    await see(board([SKULL, RUN, RUN, RUN], { me: 0, scores: alike(5, "011") }));
+    expect(helper.scoreboard.offer).toMatchObject({ label: "you died", likely: true });
+    expect(helper.overlay.notice?.text).toBe("Scoreboard seen: looks already entered");
+    // The next match, a short one, isn't taken for that: its own result was entered in time.
+    helper.scoreboard.decline();
+    await nextMatch();
+    await see(board([SKULL, SKULL, RUN, RUN], { me: 0, scores: alike(5, "101") }));
+    press("loss");
+    await vi.advanceTimersByTimeAsync(6 * MINUTE);
+    await see(board([RUN, SKULL, RUN, RUN], { me: 0, scores: alike(5, "001") }));
+    expect(helper.scoreboard.offer).toMatchObject({ label: "you escaped", likely: false });
   });
 });
 
@@ -956,8 +1133,8 @@ describe("a survivor rule of you or the team", () => {
     helper.setRules(EITHER);
     helper.setRole("survivor");
     await see(board(FOUR, { me: null }));
-    // Two rows ticked: enough of the team for a win, whichever survivor was you.
-    await helper.scoreboard.answer([1, 2], false);
+    // Two escaped: enough of the team for a win, whichever survivor was you.
+    await helper.scoreboard.answer(out(1, 2), false);
     expect(helper.recent[0]).toMatchObject({ result: "win", details: { escapes: 2 } });
     expect(helper.recent[0]!.details.escaped).toBeUndefined();
     // Nobody got out, or everybody did: that includes you.
@@ -979,9 +1156,9 @@ describe("a survivor's scoreboard", () => {
     helper.setRole("survivor");
     await see(board(FOUR, { me: 1 }));
     expect(helper.scoreboard.offer).toEqual({ kind: "unnamed", likely: false });
-    expect(helper.scoreboard.impliedBy([0])).toMatchObject({ entry: "your death" });
-    expect(helper.scoreboard.impliedBy([1, 2])).toMatchObject({ entry: "your escape" });
-    await helper.scoreboard.answer([1, 2], false);
+    expect(helper.scoreboard.impliedBy(out(0))).toMatchObject({ entry: "your death" });
+    expect(helper.scoreboard.impliedBy(out(1, 2))).toMatchObject({ entry: "your escape" });
+    await helper.scoreboard.answer(out(1, 2), false);
     const details = { side: "survivor", escaped: true };
     expect(helper.recent[0]).toMatchObject({ result: "win", details });
 
@@ -1009,7 +1186,7 @@ describe("a survivor's scoreboard", () => {
     expect(helper.announcement).toContain("That was a survivor match. If it counts, choose");
     helper.setRole("survivor");
     expect(helper.scoreboard.offer).toEqual({ kind: "unnamed", likely: false });
-    await helper.scoreboard.answer([0], false);
+    await helper.scoreboard.answer(out(0), false);
     // For no loadout: the one on show then was a killer's, and this one came after.
     expect(helper.recent[0]).toMatchObject({ result: "win", loadout: null });
     expect(helper.shown!.character.role).toBe("survivor");

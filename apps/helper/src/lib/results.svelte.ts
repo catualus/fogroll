@@ -10,6 +10,7 @@ import {
   ironmanLeft,
   MAX_HOOKS,
   record,
+  recordEarlier,
   removeMatch,
   reset,
   setLoadout,
@@ -25,6 +26,7 @@ import {
 } from "@fogroll/streak";
 import type { Helper } from "./helper.svelte.ts";
 import { missedBy, RESULT_WORD } from "./labels.ts";
+import type { SeenFor, SeenMatch } from "./offer.ts";
 import { dayName } from "./recover.ts";
 
 /** No two matches end this close together (ms): a second result by then is a second press. */
@@ -42,6 +44,7 @@ type Uses = Pick<
   | "killers"
   | "recent"
   | "roller"
+  | "scoreboard"
   | "setStreak"
   | "shown"
   | "side"
@@ -59,8 +62,10 @@ export class Results {
   /** The last result, for the overlay to show off; its id goes up with every one. */
   last = $state.raw<CardView["last"]>(null);
   #count = 0;
-  /** The streak before the last fix from History, so it can be taken back. */
+  /** The streak before the last fix from History, or a missed match put in: to be taken back. */
   fixedFrom = $state.raw<StreakState | null>(null);
+  /** The result of the missed match put in, when that's what `fixedFrom` takes back. */
+  #missed: Result | null = null;
 
   constructor(helper: Uses) {
     this.#helper = helper;
@@ -98,27 +103,58 @@ export class Results {
       return;
     }
     const what = "outcome" in input ? input.outcome : `count-${input.count}`;
-    this.record(details, streak.loadout, what, ago);
+    const by = this.#helper.scoreboard.matchFor(details);
+    this.record(details, streak.loadout, what, by, ago);
   }
 
   /**
    * Records a match played with `loadout`, `ago` ms ago. `what` was entered: the action of the
-   * hotkey for it, so that and a button for the same count as one result pressed twice.
+   * hotkey for it, so that and a button for the same count as one result pressed twice. `by`: the
+   * match whose scoreboard was seen that it's for, if any.
    */
-  record(details: MatchDetails, loadout: string | null, what: string, ago = 0) {
+  record(details: MatchDetails, loadout: string | null, what: string, by: SeenFor | null, ago = 0) {
     if (this.#tooSoon(what, ago)) return;
-    const { hooksNeeded, streak } = this.#helper;
-    // Kept when the rules need it or some were counted, so a count of 0 isn't noise.
-    const hooked = details.kills !== undefined && (hooksNeeded || this.hooks > 0);
-    const full = hooked ? { ...details, hooks: this.hooks } : details;
+    const { streak } = this.#helper;
+    const full = this.#withHooks(details, by?.match.hooks ?? this.hooks);
     const next = record({ ...streak, loadout }, full, Date.now() - ago);
-    if (next) this.#after({ ...next, loadout: streak.loadout });
+    if (next) this.#after({ ...next, loadout: streak.loadout }, by);
+  }
+
+  /** `details` with the hooks counted, if any: kept when the rules need it, so 0 isn't noise. */
+  #withHooks(details: MatchDetails, hooks: number): MatchDetails {
+    const hooked = details.kills !== undefined && (this.#helper.hooksNeeded || hooks > 0);
+    return hooked ? { ...details, hooks } : details;
+  }
+
+  /**
+   * Records a match missed before the last one, in its own place in the log. A change to the past,
+   * as a fix is: the match being played keeps its loadout and hooks, and nothing new is rolled.
+   */
+  recordMissed(details: MatchDetails, match: SeenMatch, time: string) {
+    if (this.#tooSoon(`missed-${match.at}`, 0)) return;
+    const helper = this.#helper;
+    const before = helper.streak;
+    const full = this.#withHooks(details, match.hooks ?? 0);
+    const added = recordEarlier({ ...before, loadout: match.loadout }, full, match.at);
+    if (!added) return;
+    helper.setStreak({ ...added.state, loadout: before.loadout });
+    helper.scoreboard.link({ match, sure: true }, added.entry.at);
+    this.last = null;
+    const { result } = added.entry;
+    const note = `${RESULT_WORD[result]} recorded for the match from ${time}. Streak ${helper.summary.current}.`;
+    helper.announcement = note;
+    if (this.#entered) this.#entered.said = note;
+    // Won with the killer on show already, it turns out.
+    if (helper.streak.mode === "ironman") this.#ironmanOn();
+    this.fixedFrom = before;
+    this.#missed = result;
   }
 
   voidMatch(ago = 0) {
     if (this.#tooSoon("void", ago)) return;
-    const { side, streak } = this.#helper;
-    this.#after(voidMatch(streak, side, Date.now() - ago));
+    const { scoreboard, side, streak } = this.#helper;
+    const by = scoreboard.matchFor({ side });
+    this.#after(voidMatch(streak, side, Date.now() - ago), by);
   }
 
   /**
@@ -182,6 +218,10 @@ export class Results {
   /** Adds a hook to the count for the match being played, or takes one off. */
   countHook(change: 1 | -1) {
     const helper = this.#helper;
+    // The first hook of the next match, with the last one's result still to enter.
+    const last = change > 0 ? helper.scoreboard.keepHooks(this.hooks) : null;
+    if (last !== null) this.hooks = 0;
+    const kept = last ? ` The last match keeps its ${last}.` : "";
     const hooks = Math.max(0, Math.min(MAX_HOOKS, this.hooks + change));
     if (hooks === this.hooks) {
       helper.announcement =
@@ -190,17 +230,19 @@ export class Results {
     }
     this.hooks = hooks;
     const need = helper.hooksNeeded;
-    helper.announcement = need ? `Hooks: ${hooks} of ${need}.` : `Hooks: ${hooks}.`;
+    helper.announcement = `${need ? `Hooks: ${hooks} of ${need}.` : `Hooks: ${hooks}.`}${kept}`;
   }
 
-  #after(next: StreakState) {
+  #after(next: StreakState, by: SeenFor | null) {
     const helper = this.#helper;
     const entry = next.log.at(-1) as MatchEntry;
     const { current: before, livesLeft: livesBefore } = helper.summary;
+    if (by) helper.scoreboard.link(by, entry.at);
     helper.setStreak(next);
     this.last = { result: entry.result, id: ++this.#count };
-    // The count was for the match just entered; the next one starts from nothing.
-    this.hooks = 0;
+    // The count was for the match just entered, unless the next one's was begun; that one starts
+    // from nothing.
+    if ((by?.match.hooks ?? null) === null) this.hooks = 0;
     const { current, livesLeft } = helper.summary;
     const { mode, rules } = helper.streak;
     const lives = rules?.lives ?? 0;
@@ -281,6 +323,7 @@ export class Results {
     }
     // After any new loadout, which is a change of its own: taking the fix back undoes both.
     this.fixedFrom = before;
+    this.#missed = null;
   }
 
   /** Puts back the streak a daily copy holds; undoFix takes that back too. */
@@ -289,6 +332,7 @@ export class Results {
     const before = helper.streak;
     helper.setStreak(copy);
     this.fixedFrom = before;
+    this.#missed = null;
     this.last = null;
     helper.announcement = `The streak from the start of ${dayName(day)} is back. Streak ${helper.summary.current}.`;
   }
@@ -303,6 +347,13 @@ export class Results {
 
   undo() {
     const helper = this.#helper;
+    // The last thing entered was a missed match, which isn't the last one in the log.
+    if (this.fixedFrom && this.#missed) {
+      this.#entered = null;
+      helper.setStreak(this.fixedFrom);
+      helper.announcement = `Took back the ${lower(this.#missed)}. Streak ${helper.summary.current}.`;
+      return;
+    }
     const result = undo(helper.streak);
     if (!result) {
       helper.announcement =
@@ -322,8 +373,11 @@ export class Results {
     helper.setStreak(next);
     this.last = null;
     // Bring back the hook count it was entered with, so it can be fixed and entered again.
-    if (undone.kind === "match" && undone.details.hooks !== undefined) {
-      this.hooks = undone.details.hooks;
+    // With the next match's being counted already, it goes back to its own.
+    if (undone.kind === "match") {
+      const { hooks } = undone.details;
+      const kept = helper.scoreboard.hooksBack(undone.at, hooks ?? 0);
+      if (!kept && hooks !== undefined) this.hooks = hooks;
     }
     const what =
       undone.kind === "match"

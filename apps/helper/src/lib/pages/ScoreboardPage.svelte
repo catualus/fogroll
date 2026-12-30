@@ -28,9 +28,20 @@
       dot: "bg-win",
     },
     refused: { title: "Windows won't let it watch", more: "", dot: "bg-stain" },
+    /** Watching, but the game's own settings say Windows can't show it to other programs. */
+    unseen: {
+      title: "It may not see the game",
+      more: "Dead by Daylight is set to exclusive fullscreen, where Windows gives a black picture. Switch its display mode to borderless (windowed fullscreen).",
+      dot: "bg-stain",
+    },
   } as const;
 
   const scoreboard = $derived(helper.scoreboard);
+  const watch = $derived(
+    scoreboard.status.state === "watching" && helper.game.fullscreenMode === 0
+      ? "unseen"
+      : scoreboard.status.state,
+  );
   const fates = $derived(scoreboard.fates);
   const board = $derived(fates.board);
   const learned = $derived(counts(fates.samples));
@@ -67,7 +78,7 @@
     try {
       const read = await fates.read();
       helper.announcement = !read
-        ? "No pictures saved yet."
+        ? (fates.problem ?? "No pictures saved yet.")
         : read.scoreboard
           ? "Read the newest picture."
           : "The newest picture isn't the end scoreboard.";
@@ -112,7 +123,7 @@
     <p class="mt-1.5 max-w-prose text-quiet">
       At the end of a match, press {keys ? formatKeys(keys) : "the scoreboard hotkey"} on the scoreboard.
       The helper reads what happened to each survivor, and which of them was you. Icons it hasn't seen
-      yet are asked about once: on the Run page, by ticking who escaped, or here, by naming each one.
+      yet are asked about once, on the Run page or here.
     </p>
   </header>
 
@@ -221,7 +232,7 @@
             </p>
           {/if}
           {#if scoreboard.watching}
-            {const now = $derived(WATCH_SAYS[scoreboard.status.state])}
+            {const now = $derived(WATCH_SAYS[watch])}
             <p class="flex items-baseline gap-2.5">
               <span
                 aria-hidden="true"

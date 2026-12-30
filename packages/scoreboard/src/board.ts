@@ -15,7 +15,7 @@ import {
   FATE,
   fateSample,
   readFate,
-  whiteness,
+  relief,
   type Fate,
   type FateRead,
   type FateSample,
@@ -81,11 +81,22 @@ const LEAST_ENDS = 1;
  */
 const OWN = { white: 0.65, ahead: 1.25 } as const;
 /**
- * A score's mark: its grid, fine enough to keep digits apart, and how alike the same score is.
- * On two real matches, resized, dimmed and compressed, one score was at least 0.91 alike and two
- * different ones at most 0.85.
+ * Where each digit of a score is, left to right: five, with a gap for the thousands. A shorter
+ * score leaves the first ones empty, as no score reaches six digits.
  */
-const MARK = { across: 45, down: 17, alike: 0.88 } as const;
+const DIGITS: readonly InRow[] = [1056.5, 1084, 1122.5, 1150, 1177.5].map((x) => ({
+  x,
+  below: 59,
+  w: 26,
+  h: 40,
+}));
+/**
+ * A digit's mark: its grid, how alike the same digit is, and how strongly it stands out against the
+ * strongest of its score (less, and the place is empty). On two real matches, resized, dimmed and
+ * compressed, a score's own digits were at least 0.80 alike, and two different ones at most 0.80,
+ * but for 3 and 8 (0.86). Digits stood out by 0.72 or more, and empty places by 0.37 at most.
+ */
+const MARK = { across: 8, down: 12, alike: 0.8, shown: 0.55 } as const;
 /**
  * Where a fate icon's white starts, as taken: its brightest pixels are 248–254, the row behind it
  * under 90. Set low between them, as a dimmed picture loses more of its white than of the title's
@@ -440,36 +451,49 @@ export function fateStrip(
  * two matches don't, as their scores differ.
  */
 export function boardMark(image: Rgba, { layout }: FoundBoard): number[] {
-  return PLAYERS.flatMap((row) =>
-    Array.from(whiteness(image, scoreBox(layout, row), MARK.across, MARK.down)),
-  );
+  return PLAYERS.flatMap((row) => {
+    const digits = DIGITS.map((at) =>
+      Array.from(relief(image, scoreBox(layout, row, at), MARK.across, MARK.down)),
+    );
+    // Against the score's strongest digit, so a dimmed picture's mark is the same.
+    const most = Math.max(...digits.map(lengthOf), 1e-9);
+    return digits.flatMap((digit) => digit.map((v) => v / most));
+  });
 }
 
 /**
  * Whether two marks are of one match's scoreboard, judged by `rows`: while others still play,
- * only the scores of survivors who are out have stopped changing.
+ * only the scores of survivors who are out have stopped changing. Scores are compared digit by
+ * digit, as two matches' can differ in just one: with one score to go by, all must be the same,
+ * and each further one leaves room for a digit misread over a bright background.
  */
 export function sameBoard(
   a: readonly number[],
   b: readonly number[],
   rows: readonly number[] = PLAYERS,
 ): boolean {
-  return a.length === b.length && rows.length > 0 && likeness(a, b, rows) >= MARK.alike;
+  if (a.length !== b.length || rows.length === 0) return false;
+  const size = MARK.across * MARK.down;
+  let differing = 0;
+  for (const row of rows) {
+    for (let digit = 0; digit < DIGITS.length; digit++) {
+      const from = (row * DIGITS.length + digit) * size;
+      if (!sameDigit(a.slice(from, from + size), b.slice(from, from + size))) differing++;
+    }
+  }
+  return differing < rows.length;
 }
 
-/** How alike the scores of `rows` are in two marks, on average: 1 for the same. */
-export function likeness(
-  a: readonly number[],
-  b: readonly number[],
-  rows: readonly number[] = PLAYERS,
-): number {
-  const size = MARK.across * MARK.down;
-  let sum = 0;
-  for (const row of rows) {
-    for (let i = row * size; i < (row + 1) * size; i++) sum += (a[i] ?? 0) * (b[i] ?? 0);
-  }
-  return sum / rows.length;
+/** Whether two places of a score hold the same digit, or are both empty. */
+function sameDigit(a: readonly number[], b: readonly number[]): boolean {
+  const lengths = lengthOf(a) * lengthOf(b);
+  const shown = lengthOf(a) >= MARK.shown;
+  if (shown !== lengthOf(b) >= MARK.shown) return false;
+  return !shown || a.reduce((sum, v, i) => sum + v * b[i]!, 0) >= MARK.alike * lengths;
 }
+
+const lengthOf = (values: readonly number[]) =>
+  Math.sqrt(values.reduce((sum, v) => sum + v * v, 0));
 
 /** The sample naming `row`'s icon `fate` makes, to keep with the others. */
 export function nameFate(image: Rgba, row: FateRow, fate: Fate): FateSample {

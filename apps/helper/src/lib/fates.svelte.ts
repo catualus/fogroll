@@ -28,7 +28,14 @@ import {
   scoreboardPicture,
   type SeenScoreboard,
 } from "./bridge.ts";
-import { fits, parseSamples, serializeSamples, withSample } from "./fate-samples.ts";
+import {
+  asSaid,
+  fits,
+  parseSamples,
+  serializeSamples,
+  withSample,
+  type Answers,
+} from "./fate-samples.ts";
 import { readChecked, withRetries } from "./recover.ts";
 
 export * from "./fate-samples.ts";
@@ -51,6 +58,8 @@ export interface Board {
   readonly mark: readonly number[];
   /** The player's own row: a survivor's (0–3) or the killer's (4); null when it isn't clear. */
   readonly me: number | null;
+  /** What's kept of the picture: the strip its rows' boxes are in, to name and read again. */
+  readonly icons: Rgba | null;
 }
 
 export class Fates {
@@ -67,8 +76,6 @@ export class Fates {
   problem = $state<string | null>(null);
   /** True while a picture is being opened and read. */
   reading = $state(false);
-  /** What's kept of the last picture: the strip its rows' boxes are in, to name and read again. */
-  #icons: Rgba | null = null;
 
   /** True once fates.json is read: before that, saving would write over the icons in it. */
   #loaded = false;
@@ -167,13 +174,13 @@ export class Fates {
   #open(name: string, image: Rgba, area: Box): Board {
     const found = findBoard(image, area);
     const strip = found && fateStrip(image, readFates(image, found, this.samples));
-    this.#icons = strip?.image ?? null;
     this.board = {
       name,
       scoreboard: found !== null,
       rows: strip ? withCrops(strip.image, strip.rows) : [],
       mark: found ? boardMark(image, found) : [],
       me: found?.me ?? null,
+      icons: strip?.image ?? null,
     };
     if (found) this.#seen(this.board);
     return this.board;
@@ -181,32 +188,46 @@ export class Fates {
 
   /** Names survivor `row`'s icon on the last picture as `fate`, and reads the rows again. */
   async name(row: number, fate: Fate) {
-    const shown = this.board?.rows.find((r) => r.row === row);
-    if (!shown || !this.#icons) return;
-    const others = withoutRivals(this.#icons, shown.box, fate, this.samples);
-    await this.#save(withSample(others, nameFate(this.#icons, shown, fate)));
+    const { icons, rows } = this.board ?? {};
+    const shown = rows?.find((r) => r.row === row);
+    if (!shown || !icons) return;
+    const others = withoutRivals(icons, shown.box, fate, this.samples);
+    await this.#save(withSample(others, nameFate(icons, shown, fate)));
   }
 
-  /**
-   * Learns the last picture's icons from who escaped (`escaped`: row numbers), as "escaped" or
-   * "died"; an icon already read that way teaches nothing new. False, with nothing learned, when
-   * the answer can't be right: two rows with the same icon ticked differently.
-   */
-  async learnEscapes(escaped: readonly number[]): Promise<boolean> {
-    const icons = this.#icons;
-    if (!icons || !this.board) return false;
-    const rows = this.board.rows.filter((r) => r.marked);
+  /** A picture's rows, by the names there are now: it may have been read before some were given. */
+  rowsOf({ icons, rows }: Board, samples: readonly FateSample[] = this.samples): ShownRow[] {
+    return icons ? rereadFates(icons, rows, samples) : [...rows];
+  }
+
+  /** The samples there'd be with what's `said` of a picture's icons learned. */
+  #taught({ icons, rows }: Board, said: Answers): FateSample[] {
     let samples: FateSample[] = this.samples;
     for (const row of rows) {
+      const fate = said.get(row.row);
+      if (!icons || !row.marked || !fate) continue;
       // Read again each time: rows often share an icon, and one sample of it is enough.
-      const now = { ...row, read: readFate(icons, row.box, samples) };
-      if (fits(now, escaped)) continue;
-      const fate = escaped.includes(row.row) ? "escaped" : "died";
+      if (fits({ ...row, read: readFate(icons, row.box, samples) }, fate)) continue;
       const others = withoutRivals(icons, row.box, fate, samples);
       samples = withSample(others, nameFate(icons, row, fate));
     }
-    const after = rereadFates(icons, rows, samples);
-    if (after.some((r) => r.read && !fits(r, escaped))) return false;
+    return samples;
+  }
+
+  /** A picture's rows as they'd read with what's `said` learned: the same icon goes for all. */
+  suppose(board: Board, said: Answers): ShownRow[] {
+    return asSaid(this.rowsOf(board, this.#taught(board, said)), said);
+  }
+
+  /**
+   * Learns a picture's icons from what's `said` of them; one that reads so already teaches nothing
+   * new. False, with nothing learned, when it can't be right: two rows with the same icon, said to
+   * mean different things.
+   */
+  async learn(board: Board, said: Answers): Promise<boolean> {
+    const samples = this.#taught(board, said);
+    const after = this.rowsOf(board, samples);
+    if (after.some((r) => r.read && said.has(r.row) && !fits(r, said.get(r.row)!))) return false;
     if (samples !== this.samples) await this.#save(samples);
     return true;
   }
@@ -218,11 +239,7 @@ export class Fates {
 
   /** Reads the last picture's icons again, by the names there are now. */
   #reread() {
-    if (!this.#icons || !this.board) return;
-    this.board = {
-      ...this.board,
-      rows: rereadFates(this.#icons, this.board.rows, this.samples),
-    };
+    if (this.board) this.board = { ...this.board, rows: this.rowsOf(this.board) };
   }
 }
 

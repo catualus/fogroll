@@ -6,7 +6,7 @@ import type { Fate, FateRow, FateSample } from "@fogroll/scoreboard";
 
 /** The fates an icon can be named, one icon each. */
 export const FATES: readonly Fate[] = ["escaped", "sacrificed", "killed", "disconnected"];
-/** Every fate a sample can have: "died" comes from ticking who escaped, which doesn't say how. */
+/** Every fate a sample can have: "died" comes from the Run page, which doesn't ask how. */
 export const LEARNED: readonly Fate[] = [...FATES, "died"];
 
 /** How a fate is named to the player. */
@@ -23,7 +23,7 @@ export const FATE_HINT: Record<Fate, string> = {
   sacrificed: "a screaming skull with a spike, from the hook",
   killed: "a plain skull, from a mori or bleeding out",
   disconnected: "left the match",
-  died: "you said they didn't escape, not how they died",
+  died: "you said they died, not how",
 };
 
 /** The most samples kept for one fate; naming another drops its oldest. */
@@ -88,23 +88,30 @@ export function boardTime(name: string): number | null {
   return new Date(y!, mo! - 1, d!, h!, mi!, s!).getTime();
 }
 
-/** Whether a row's read fits the player saying who escaped (`escaped`: row numbers). */
-export const fits = (row: FateRow, escaped: readonly number[]) =>
-  row.read !== undefined && (row.read.fate === "escaped") === escaped.includes(row.row);
+/** What the player can say an icon means on the Run page, which is all a result needs. */
+export const ANSWERS = ["escaped", "died", "disconnected"] as const;
+export type Answer = (typeof ANSWERS)[number];
+/** What was said of the icons, by row number. Those left out are still to be asked about. */
+export type Answers = ReadonlyMap<number, Answer>;
+
+/** The answer a fate comes to: "sacrificed" and "killed" say how they died. */
+export const answerOf = (fate: Fate): Answer =>
+  fate === "escaped" || fate === "disconnected" ? fate : "died";
+
+/** Whether a row's read fits what the player said of it. */
+export const fits = (row: FateRow, said: Answer) =>
+  row.read !== undefined && answerOf(row.read.fate) === said;
 
 /**
- * The rows as the player says they are, having ticked who escaped: a read that fits is kept, as
- * it can say more (a disconnect isn't a kill), and any other becomes escaped or died.
+ * The rows as the player says they are: a read that fits is kept, as it can say more (how they
+ * died), and any other gives way. Rows nothing was said of stay as they are.
  */
-export function asTicked(rows: readonly FateRow[], escaped: readonly number[]): FateRow[] {
-  return rows.map((row) =>
-    !row.marked || fits(row, escaped)
-      ? row
-      : {
-          ...row,
-          read: { fate: escaped.includes(row.row) ? "escaped" : "died", score: 1, lead: 1 },
-        },
-  );
+export function asSaid<Row extends FateRow>(rows: readonly Row[], said: Answers): Row[] {
+  return rows.map((row) => {
+    const fate = said.get(row.row);
+    if (!row.marked || !fate || fits(row, fate)) return row;
+    return { ...row, read: { fate, score: 1, lead: 1 } };
+  });
 }
 
 /** How many samples each fate has. */

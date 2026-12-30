@@ -147,6 +147,17 @@ describe("boardMark", () => {
     expect(sameBoard(...marks, [1, 3])).toBe(false);
     expect(sameBoard(...marks, [])).toBe(false);
   });
+
+  it("tells one score from another by its first digit alone", () => {
+    const scores = (first: string) => [first, ...alike(4, "01010")];
+    const marks = ["01010", "11010", "1010"].map((s) => mark(board(FOUR, { scores: scores(s) })));
+    const [a, b, short] = marks as [number[], number[], number[]];
+    expect(sameBoard(a, a, [0])).toBe(true);
+    expect(sameBoard(a, b, [0])).toBe(false);
+    expect(sameBoard(a, short, [0])).toBe(false);
+    // With all five to go by, one digit may be misread.
+    expect(sameBoard(a, b)).toBe(true);
+  });
 });
 
 describe("withoutRivals", () => {

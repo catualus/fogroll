@@ -1,13 +1,21 @@
 <!--
-  What the last end scoreboard comes to, above the result buttons: its result to enter, or the one
-  thing missing before there is one (who escaped, win rules, or the side you played). Nothing when
-  only the player can say, as when it isn't clear which survivor was you: the buttons below are for
-  that.
+  What the end scoreboards seen come to, above the result buttons: matches whose results were missed,
+  then the last one's result to enter, or the one thing missing before there is one (what its icons
+  mean, win rules, or the side you played). Nothing when only the player can say, as when it isn't
+  clear which survivor was you: the buttons below are for that.
 -->
 <script lang="ts">
-  import { FATE_WORD, type ShownRow } from "./fates.svelte.ts";
+  import {
+    answerOf,
+    ANSWERS,
+    FATE_WORD,
+    type Answer,
+    type Answers,
+    type ShownRow,
+  } from "./fates.svelte.ts";
   import type { Helper } from "./helper.svelte.ts";
   import type { Page } from "./Rail.svelte";
+  import { CLOCK } from "./scoreboard.svelte.ts";
 
   let { helper, ongo }: { helper: Helper; ongo: (page: Page) => void } = $props();
 
@@ -19,31 +27,40 @@
     "mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2.5";
   /** What a box says: beside its buttons, or above them where that leaves it too narrow to read. */
   const words = "min-w-0 grow basis-56";
-  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
   const scoreboard = $derived(helper.scoreboard);
   const offer = $derived(scoreboard.offer);
-  const board = $derived(scoreboard.fates.board);
-  /** The survivors whose fate shows. Your own can be the only one, while the others play on. */
-  const rows = $derived(board?.rows.filter((r) => r.marked) ?? []);
-  const from = $derived(scoreboard.seenAt ? ` from ${clock.format(scoreboard.seenAt)}` : "");
+  const last = $derived(scoreboard.last);
+  const at = $derived(last?.at ?? null);
+  const from = $derived(at === null ? "" : ` from ${CLOCK.format(at)}`);
 
-  /** The rows ticked as escaped: those read so already, until the player says otherwise. */
-  let escaped = $derived(rows.filter((r) => r.read?.fate === "escaped").map((r) => r.row));
-  const answer = $derived(scoreboard.impliedBy(escaped));
+  /** What the player said of the last match's icons: nothing yet, for each new match. */
+  let said: Answers = $derived.by(() => {
+    void at;
+    return new Map();
+  });
+  /** The survivors whose fate shows, as they read with that. Your own can be the only one. */
+  const rows = $derived(
+    offer?.kind === "unnamed" ? scoreboard.suppose(said).filter((r) => r.marked) : [],
+  );
+  const answer = $derived(scoreboard.impliedBy(said));
+  /** Whether what was said can only be kept: the match is in, or its result is yours to enter. */
+  const only = $derived(
+    offer?.kind === "unnamed" && (offer.likely || (!answer && rows.every((r) => r.read))),
+  );
   let busy = $state(false);
 
-  function tick(row: number, on: boolean) {
-    escaped = on ? [...escaped, row] : escaped.filter((r) => r !== row);
+  function say(row: number, fate: Answer) {
+    said = new Map([...said, [row, fate]]);
   }
 
   /** Whose row it is: "You", or "Survivor 3" counted from the top. */
-  const who = (row: ShownRow) => (row.row === board?.me ? "You" : `Survivor ${row.row + 1}`);
+  const who = (row: ShownRow) => (row.row === last?.me ? "You" : `Survivor ${row.row + 1}`);
 
   async function submit(entered: boolean) {
     busy = true;
     try {
-      await scoreboard.answer(escaped, entered);
+      await scoreboard.answer(said, entered);
     } finally {
       busy = false;
     }
@@ -56,6 +73,31 @@
   </button>
 {/snippet}
 
+{#each scoreboard.missed as missed (missed.match.at)}
+  {const time = $derived(CLOCK.format(missed.match.at))}
+  <div class={box}>
+    <p class={words}>
+      {#if missed.result}
+        The match from {time} isn't entered yet. Its scoreboard showed
+        <span class="font-display font-semibold">{missed.result.label}</span>.
+        {#if missed.result.note}
+          <span class="text-sm text-quiet">{missed.result.note}</span>
+        {/if}
+      {:else}
+        The match from {time} isn't entered yet. Its result shows here once the helper knows its icons.
+      {/if}
+    </p>
+    {#if missed.result}
+      <button type="button" class={main} onclick={() => scoreboard.enterMissed(missed)}>
+        Enter {missed.result.entry}<span class="sr-only">{` for the match from ${time}`}</span>
+      </button>
+    {/if}
+    <button type="button" class={quiet} onclick={() => scoreboard.decline(missed.match)}>
+      Not this<span class="sr-only">{` match from ${time}`}</span>
+    </button>
+  </div>
+{/each}
+
 {#if offer?.kind === "enter"}
   <div class={box}>
     <p class={words}>
@@ -65,6 +107,13 @@
       {#if offer.likely}
         <span class="text-sm text-quiet">It looks like the match you just entered.</span>
       {/if}
+      <button
+        type="button"
+        class="text-sm text-quiet underline decoration-rule underline-offset-4 hover:text-ink"
+        onclick={() => ongo("scoreboard")}
+      >
+        Read wrong?
+      </button>
     </p>
     <button type="button" class={offer.likely ? quiet : main} onclick={() => scoreboard.enter()}>
       {offer.likely ? "Enter it anyway" : `Enter ${offer.entry}`}
@@ -73,8 +122,8 @@
   </div>
 {:else if offer?.kind === "unnamed"}
   <div class={[box, "py-3.5"]}>
-    <fieldset class="w-full" disabled={busy}>
-      <legend class="font-display text-xl font-semibold">Tick who escaped</legend>
+    <fieldset class="@container w-full" disabled={busy}>
+      <legend class="font-display text-xl font-semibold">What happened to each survivor?</legend>
       <p class="mt-0.5 text-sm text-quiet">
         {#if offer.likely}
           The scoreboard{from} looks like the match you just entered. Say what its icons mean, and the
@@ -84,20 +133,17 @@
           only asked once.
         {/if}
       </p>
-      <ul class="mt-3 grid grid-cols-2 gap-2 @md:grid-cols-4">
+      <ul class="mt-3 grid grid-cols-1 gap-2 @md:grid-cols-2">
         {#each rows as row (row.row)}
-          {const on = $derived(escaped.includes(row.row))}
-          <li>
-            <label
-              class={[
-                "flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-                on ? "border-accent bg-accent/15" : "border-rule bg-sunk/60 hover:border-quiet",
-              ]}
-            >
-              <span
-                aria-hidden="true"
-                class={["text-sm", who(row) === "You" ? "font-semibold" : "text-quiet"]}
-              >
+          {const now = $derived(row.read ? answerOf(row.read.fate) : null)}
+          <li
+            class={[
+              "flex items-center gap-2 rounded-lg border p-2 transition-colors duration-150",
+              now ? "border-accent/60 bg-accent/10" : "border-rule bg-sunk/60",
+            ]}
+          >
+            <div aria-hidden="true" class="flex w-18 shrink-0 flex-col items-center gap-1.5">
+              <span class={["text-sm", who(row) === "You" ? "font-semibold" : "text-quiet"]}>
                 {who(row)}
               </span>
               <img
@@ -107,41 +153,46 @@
                 height="56"
                 class="size-14 rounded-md bg-sunk"
               />
-              <span class="flex items-center gap-1.5 text-sm">
-                <input
-                  type="checkbox"
-                  class="size-4 accent-[var(--accent)]"
-                  checked={on}
-                  aria-label={`${who(row)} escaped`}
-                  onchange={(event) => tick(row.row, event.currentTarget.checked)}
-                />
-                <span aria-hidden="true">
-                  {on
-                    ? "Escaped"
-                    : row.read && row.read.fate !== "escaped"
-                      ? FATE_WORD[row.read.fate]
-                      : "Died"}
-                </span>
-              </span>
-            </label>
+            </div>
+            <div role="radiogroup" aria-label={who(row)} class="min-w-0 grow">
+              {#each ANSWERS as fate (fate)}
+                <label
+                  class={[
+                    "flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-sm transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                    now === fate ? "font-semibold text-ink" : "text-quiet hover:text-ink",
+                  ]}
+                >
+                  <input
+                    type="radio"
+                    name={`fate-${row.row}`}
+                    class="size-3.5 shrink-0 accent-[var(--accent)]"
+                    checked={now === fate}
+                    onchange={() => say(row.row, fate)}
+                  />
+                  {FATE_WORD[fate]}
+                </label>
+              {/each}
+            </div>
           </li>
         {/each}
       </ul>
     </fieldset>
     <div class="flex w-full flex-wrap items-center gap-2">
-      {#if offer.likely || !answer}
-        <button type="button" class={main} disabled={busy} onclick={() => submit(true)}>
+      {#if only}
+        <button
+          type="button"
+          class={main}
+          disabled={busy || said.size === 0}
+          onclick={() => submit(true)}
+        >
           Save what they mean
         </button>
       {:else}
-        <button type="button" class={main} disabled={busy} onclick={() => submit(false)}>
-          Enter {answer.entry}
+        <button type="button" class={main} disabled={busy || !answer} onclick={() => submit(false)}>
+          {answer ? `Enter ${answer.entry}` : "Enter the result"}
         </button>
       {/if}
       {@render dismiss()}
-      <button type="button" class={[quiet, "ml-auto"]} onclick={() => ongo("scoreboard")}>
-        Someone disconnected?
-      </button>
     </div>
   </div>
 {:else if offer?.kind === "rules"}

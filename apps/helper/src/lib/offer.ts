@@ -19,16 +19,29 @@ export interface Playing {
   readonly loadout: string | null;
 }
 
-/** A match whose scoreboard was seen. */
-export interface SeenMatch extends Playing {
+/** What's read of a scoreboard, as far as an offer goes. */
+export interface SeenBoard {
   readonly mark: readonly number[];
-  /** The survivors (0–3) who were out of the match when `mark` was taken. */
-  readonly out: readonly number[];
+  readonly rows: readonly FateRow[];
+  readonly me: number | null;
+}
+
+/** A match whose scoreboard was seen. */
+export interface SeenMatch<B extends SeenBoard = SeenBoard> extends Playing {
+  /** Its scoreboard, as seen with the most survivors out of the match. */
+  readonly board: B;
   /** Your row, a survivor's (0–3) or the killer's (4), which says your side; null if not clear. */
   readonly me: number | null;
-  /** When its scoreboard was first seen. */
+  /** When its scoreboard was first seen. No two matches' are the same. */
   readonly at: number;
   readonly declined: boolean;
+  /** Its hooks, once those of the next match are being counted; null while they still are its. */
+  readonly hooks: number | null;
+  /**
+   * The log's entry (its `at`) that's known to be this match's. `sure`: it can't be the next
+   * match's either, entered before that one's scoreboard was seen.
+   */
+  readonly entry: { readonly at: number; readonly sure: boolean } | null;
 }
 
 /** A result the scoreboard shows, offered to enter. */
@@ -49,7 +62,7 @@ export interface Implied {
 export type Offer =
   /** A result to enter. `likely`: one entered just before it was seen is probably this match's. */
   | ({ readonly kind: "enter"; readonly likely: boolean } & Implied)
-  /** Some icons aren't known yet: the player says who escaped, and that settles the result. */
+  /** Some icons aren't known yet: the player says what they mean, and that settles the result. */
   | { readonly kind: "unnamed"; readonly likely: boolean }
   /** No win rules picked, or the side isn't known: nothing to judge a result by. */
   | { readonly kind: "rules" }
@@ -65,10 +78,16 @@ export type Offer =
 /** How long a scoreboard's result stays on offer. */
 export const OFFER_FOR = 3 * 60 * 60 * 1000;
 /**
- * A result entered this shortly before a scoreboard was first seen is probably its own: entered
- * by hotkey as the match ended. Hardly any match is played from start to end in that time.
+ * A result entered this shortly before a scoreboard was first seen is probably its own: entered by
+ * hotkey as you died, with the others played on and watched. A match can be over in that time, but
+ * then its result only takes a second press, where asking for one twice would count it twice.
  */
-export const JUST_ENTERED = 3 * 60 * 1000;
+export const JUST_ENTERED = 10 * 60 * 1000;
+/**
+ * For this long after a scoreboard, what's entered or counted is still for its match: no other can
+ * have been found, played and lost by then.
+ */
+export const SAME_MATCH = 3 * 60 * 1000;
 /** How many matches are remembered: only the last few can still be on screen. */
 const REMEMBERED = 5;
 
@@ -81,38 +100,63 @@ function playedAs({ side, rules, loadout }: Playing, me: number | null): Playing
 }
 
 /**
- * `matches` (newest first) with the scoreboard just read at the front. One seen before keeps the
- * time it was first seen and what was being played then.
+ * `matches` (the last one played first) with the scoreboard just read among them, by when it was
+ * seen: a picture saved before goes behind the matches since. One seen before keeps the time it was
+ * first seen and what was being played then.
  */
-export function noteBoard(
-  matches: readonly SeenMatch[],
-  board: Pick<SeenMatch, "mark" | "me"> & { readonly rows: readonly FateRow[] },
+export function noteBoard<B extends SeenBoard>(
+  matches: readonly SeenMatch<B>[],
+  board: B,
   playing: Playing,
   at: number,
-): SeenMatch[] {
+): SeenMatch<B>[] {
   const out = outOf(board.rows);
   const known = matches.find((m) => {
     if (m.me !== null && board.me !== null && m.me !== board.me) return false;
-    const both = out.filter((row) => m.out.includes(row));
+    const before = outOf(m.board.rows);
+    const both = out.filter((row) => before.includes(row));
     // The killer's score is final once every survivor is out.
-    return sameBoard(m.mark, board.mark, both.length === 4 ? undefined : both);
+    return sameBoard(m.board.mark, board.mark, both.length === 4 ? undefined : both);
   });
   const me = board.me ?? known?.me ?? null;
-  const fuller = !known || out.length >= known.out.length;
-  const match: SeenMatch = {
+  const others = matches.filter((m) => m !== known);
+  let first = Math.min(known?.at ?? at, at);
+  while (others.some((m) => m.at === first)) first++;
+  const match: SeenMatch<B> = {
     ...playedAs(known ?? playing, me),
-    mark: fuller ? board.mark : known.mark,
-    out: fuller ? out : known.out,
+    board: !known || out.length >= outOf(known.board.rows).length ? board : known.board,
     me,
-    at: Math.min(known?.at ?? at, at),
+    at: first,
     declined: known?.declined ?? false,
+    hooks: known?.hooks ?? null,
+    entry: known?.entry ?? null,
   };
-  return [match, ...matches.filter((m) => m !== known)].slice(0, REMEMBERED);
+  return [match, ...others].sort((a, b) => b.at - a.at).slice(0, REMEMBERED);
 }
 
-/** When the last match was entered (a void included); 0 with none. A reset isn't a match. */
-export function lastMatchAt(streak: StreakState): number {
-  return streak.log.findLast((entry) => entry.kind === "match")?.at ?? 0;
+/**
+ * Whether `match`'s result is in the log: the entry known to be its own, or else one made after its
+ * scoreboard and before the next match's, that isn't known to be another's.
+ */
+function isEntered(match: SeenMatch, matches: readonly SeenMatch[], { log }: StreakState) {
+  const next = matches.findLast((m) => m.at > match.at)?.at ?? Infinity;
+  return log.some(
+    ({ kind, at }) =>
+      kind === "match" &&
+      (at === match.entry?.at ||
+        (at >= match.at && at < next && !matches.some((m) => m.entry?.at === at))),
+  );
+}
+
+/** Whether a result entered shortly before `match`'s scoreboard is probably its own. */
+function isLikelyEntered(match: SeenMatch, matches: readonly SeenMatch[], { log }: StreakState) {
+  return log.some(
+    ({ kind, at }) =>
+      kind === "match" &&
+      at < match.at &&
+      match.at - at < JUST_ENTERED &&
+      !matches.some((m) => m !== match && m.entry?.sure && m.entry.at === at),
+  );
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -179,8 +223,8 @@ function settle(
 }
 
 /**
- * What to offer for `match`, whose rows now read `rows`; null when there's nothing left to do:
- * its result was entered since, it was turned down, or it's too old.
+ * What to offer for `match`, one of `matches`, whose rows now read `rows`; null when there's
+ * nothing left to do: its result was entered since, it was turned down, or it's too old.
  */
 export function offerFor(
   match: SeenMatch | undefined,
@@ -188,10 +232,10 @@ export function offerFor(
   streak: StreakState,
   side: Role | null,
   now: number,
+  matches: readonly SeenMatch[] = match ? [match] : [],
 ): Offer | null {
   if (!match || match.declined || now - match.at > OFFER_FOR) return null;
-  const last = lastMatchAt(streak);
-  if (last >= match.at) return null;
+  if (isEntered(match, matches, streak)) return null;
   // What the player is asked for next is always something that brings the result closer: the
   // icons last, once everything else about the match can be judged.
   const { rules, mode } = streak;
@@ -206,8 +250,69 @@ export function offerFor(
   }
   const result = settle(rows, ask, match.me, rules.survivor.minEscapes);
   if (result === "playing" || result === "yours") return { kind: result };
-  const likely = last > 0 && match.at - last < JUST_ENTERED;
+  const likely = isLikelyEntered(match, matches, streak);
   return result === "unnamed" ? { kind: result, likely } : { kind: "enter", likely, ...result };
+}
+
+/** A match before the last one whose result still isn't in, and that result; null if not known. */
+export interface Missed<B extends SeenBoard = SeenBoard> {
+  readonly match: SeenMatch<B>;
+  readonly result: Implied | null;
+}
+
+/**
+ * The matches before the last one that nothing was entered for, oldest first. They're judged by the
+ * side they were played as, whichever is chosen by now. Those only the player can settle are left
+ * out, as that was said when they were seen. `rowsOf` reads a scoreboard's rows as of now.
+ */
+export function missedOf<B extends SeenBoard>(
+  matches: readonly SeenMatch<B>[],
+  rowsOf: (board: B) => readonly FateRow[],
+  streak: StreakState,
+  side: Role | null,
+  now: number,
+): Missed<B>[] {
+  return matches
+    .slice(1)
+    .reverse()
+    .flatMap((match) => {
+      const played = match.side ?? side;
+      // Played in another mode, or not part of an Ironman run: it isn't this streak's.
+      if (streak.log.some((e) => e.kind === "reset" && e.reason === "mode" && e.at > match.at)) {
+        return [];
+      }
+      if (streak.mode === "ironman" && played !== "killer") return [];
+      const offer = offerFor(match, rowsOf(match.board), streak, played, now, matches);
+      if ((offer?.kind !== "enter" && offer?.kind !== "unnamed") || offer.likely) return [];
+      return [{ match, result: offer.kind === "enter" ? offer : null }];
+    });
+}
+
+/** The match a result is for; `sure` as in SeenMatch's `entry`. */
+export interface SeenFor<B extends SeenBoard = SeenBoard> {
+  readonly match: SeenMatch<B>;
+  readonly sure: boolean;
+}
+
+/**
+ * Which match a result entered by hand is for: the last one, or a missed one if it's that one's
+ * result and not the last one's. None when the last one is in already: it's probably the match
+ * being played.
+ */
+export function matchFor<B extends SeenBoard>(
+  details: MatchDetails,
+  last: SeenMatch<B> | undefined,
+  offer: Offer | null,
+  missed: readonly Missed<B>[],
+  now: number,
+): SeenFor<B> | null {
+  if (!last) return null;
+  const sure = now - last.at < SAME_MATCH;
+  if (!offer && !sure) return null;
+  const fits = offer?.kind === "enter" && same(offer.details, details);
+  const earlier = missed.find(({ result }) => result && same(result.details, details));
+  if (earlier && !fits) return { match: earlier.match, sure };
+  return offer ? { match: last, sure } : null;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -231,12 +336,12 @@ export function offerWords(offer: Offer, keys?: string | null): { said: string; 
     case "unnamed":
       return offer.likely
         ? {
-            said: "It looks like the match you just entered. Tick who escaped on the Run page, and the helper reads the next one by itself.",
+            said: "It looks like the match you just entered. Say what its icons mean on the Run page, and the helper reads the next one by itself.",
             notice: "Scoreboard seen: looks already entered",
           }
         : {
-            said: "Tick who escaped on the Run page to enter the result.",
-            notice: "Scoreboard seen: tick who escaped in the helper",
+            said: "Say who escaped on the Run page to enter the result.",
+            notice: "Scoreboard seen: say who escaped in the helper",
           };
     case "rules":
       return {

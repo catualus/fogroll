@@ -76,8 +76,8 @@ export class Helper {
   /** Achievements from the player's public Steam profile. */
   readonly steam = new Steam(this);
   readonly roller = new Roller(this);
-  readonly results = new Results(this);
-  readonly scoreboard = new Scoreboard(this);
+  readonly results: Results = new Results(this);
+  readonly scoreboard: Scoreboard = new Scoreboard(this);
   /** The streamer's Twitch channel, and its chat's votes. */
   readonly twitch: Twitch = new Twitch(this);
   readonly vote: ChatVote = new ChatVote(this);

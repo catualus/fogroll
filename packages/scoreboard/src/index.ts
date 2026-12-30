@@ -5,7 +5,6 @@ export {
   findBoard,
   gameArea,
   KEEP,
-  likeness,
   nameFate,
   readFates,
   rereadFates,

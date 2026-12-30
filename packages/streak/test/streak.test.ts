@@ -13,6 +13,7 @@ import {
   readsState,
   recentMatches,
   record,
+  recordEarlier,
   removeMatch,
   reset,
   serializeState,
@@ -42,6 +43,43 @@ const play = (state: StreakState, outcomes: string) =>
   );
 
 const killer = (kills: number, hatch = false): MatchDetails => ({ side: "killer", kills, hatch });
+
+describe("recordEarlier", () => {
+  it("puts a match in its own place, judged by the rules, and counts everything again", () => {
+    const state = [
+      [4, 10],
+      [4, 20],
+      [0, 30],
+    ].reduce(
+      (s, [kills, at]) => record(s, killer(kills!), at!)!,
+      setRules(initialState(), COMMUNITY, 0),
+    );
+    const { state: next, entry } = recordEarlier(state, killer(3), 25)!;
+    expect(entry).toMatchObject({ result: "win", at: 25 });
+    const matches = next.log.flatMap((e) => (e.kind === "match" ? [e.details.kills] : []));
+    expect(matches).toEqual([4, 4, 3, 0]);
+    expect(summarize(next)).toMatchObject({ current: 0, best: 3, wins: 3, losses: 1 });
+    // A loss before two wins leaves them standing.
+    expect(summarize(recordEarlier(state, killer(0), 5)!.state)).toMatchObject({ best: 2 });
+  });
+
+  it("gives it a time of its own", () => {
+    const state = record(initialState(), { side: null, judged: "win" }, 10)!;
+    expect(recordEarlier(state, { side: null, judged: "win" }, 10)!.entry.at).toBe(11);
+  });
+
+  it("is null for a result the rules can't judge", () => {
+    expect(recordEarlier(initialState(), killer(3), 10)).toBeNull();
+  });
+
+  it("keeps the log to its limit, with the totals right", () => {
+    const full = play(initialState(), "W".repeat(LOG_LIMIT));
+    const { state } = recordEarlier(full, { side: null, judged: "loss" }, LOG_LIMIT - 2.5)!;
+    expect(state.log).toHaveLength(LOG_LIMIT);
+    // The win the log let go of still counts for the best streak.
+    expect(summarize(state)).toMatchObject({ current: 2, best: LOG_LIMIT - 2, losses: 1 });
+  });
+});
 
 describe("goesOnFrom", () => {
   it("tells a streak played on from one that went another way", () => {

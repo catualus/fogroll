@@ -55,7 +55,14 @@ function made({ loaded = true, flags }: { loaded?: boolean; flags?: HelperFlags 
 const PAUSED: HelperFlags = { capture: false, note: "An update broke it." };
 const PICTURE = { path: "C:\\Fogroll\\scoreboards\\2026-12-24-201500.png", width: 80, height: 45 };
 /** A picture that isn't the end scoreboard. */
-const OTHER = { name: "", scoreboard: false, rows: [], mark: [], me: null } satisfies Board;
+const OTHER: Board = {
+  name: "",
+  scoreboard: false,
+  rows: [],
+  mark: [],
+  me: null,
+  icons: null,
+};
 
 beforeEach(() => {
   rust.watching = [];
@@ -71,6 +78,18 @@ describe("saving a picture of the scoreboard", () => {
     await scoreboard.save();
     expect(read).toHaveBeenCalledWith("2026-12-24-201500.png");
     expect(helper.announcement).toMatch(/^Saved a picture of the game \(80 × 45\)\. It isn't/);
+  });
+
+  it("doesn't call a picture it can't open something else", async () => {
+    const { helper, scoreboard } = made();
+    vi.spyOn(scoreboard.fates, "read").mockImplementation(async () => {
+      scoreboard.fates.problem = "Couldn't read that picture. It's damaged.";
+      return null;
+    });
+    await scoreboard.save();
+    expect(helper.announcement).toBe(
+      "Saved a picture of the game (80 × 45). Couldn't read that picture. It's damaged.",
+    );
   });
 
   it("does it once, however often it's asked while that goes on", async () => {

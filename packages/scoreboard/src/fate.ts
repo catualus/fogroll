@@ -105,12 +105,17 @@ export function withoutRivals(
   return samples.filter((s) => s.fate === fate || !readFate(image, box, [s]));
 }
 
+/** The icon in `box` as numbers to compare: its `relief`, made unit length. */
 function signature(image: Rgba, box: Box): Float32Array {
-  return whiteness(image, box, GRID, GRID);
+  const out = relief(image, box, GRID, GRID);
+  let norm = 0;
+  for (const v of out) norm += v ** 2;
+  const k = norm > 1e-9 ? 1 / Math.sqrt(norm) : 0;
+  return out.map((v) => v * k);
 }
 
-/** How white each pixel of `box` is, as an `across` × `down` grid of zero mean and unit length. */
-export function whiteness(image: Rgba, box: Box, across: number, down: number): Float32Array {
+/** How white each pixel of `box` is, as an `across` × `down` grid of zero mean. */
+export function relief(image: Rgba, box: Box, across: number, down: number): Float32Array {
   const small = resample(image, box, across, down);
   const out = new Float32Array(across * down);
   let mean = 0;
@@ -120,14 +125,7 @@ export function whiteness(image: Rgba, box: Box, across: number, down: number): 
     mean += out[i]!;
   }
   mean /= out.length;
-  let norm = 0;
-  for (let i = 0; i < out.length; i++) {
-    out[i]! -= mean;
-    norm += out[i]! ** 2;
-  }
-  const k = norm > 1e-9 ? 1 / Math.sqrt(norm) : 0;
-  for (let i = 0; i < out.length; i++) out[i]! *= k;
-  return out;
+  return out.map((v) => v - mean);
 }
 
 /** The correlation of two signatures, both already of zero mean and unit length. */

@@ -5,19 +5,24 @@ import {
   PRESETS,
   record,
   reset,
+  setMode,
   setRules,
   undo,
   voidMatch,
+  type MatchDetails,
   type Rules,
   type StreakState,
 } from "@fogroll/streak";
 import { describe, expect, it } from "vitest";
 import {
   JUST_ENTERED,
+  matchFor,
+  missedOf,
   noteBoard,
   OFFER_FOR,
   offerFor,
   offerWords,
+  SAME_MATCH,
   type Playing,
   type SeenMatch,
 } from "../src/lib/offer.ts";
@@ -27,8 +32,8 @@ const MINUTE = 60_000;
 /** When the scoreboard under test is first seen: long after the epoch the log starts from. */
 const T = 100 * MINUTE;
 
-/** Five scores as marks: each row's score `n` is its own direction, so only equal ones match. */
-const SIZE = 45 * 17;
+/** Five scores as marks: five digits of 96 numbers each. A score `n` differs in its first digit. */
+const SIZE = 5 * 96;
 const mark = (...scores: number[]) =>
   scores.flatMap((n) => Array.from({ length: SIZE }, (_, i) => (i === n ? 1 : 0)));
 
@@ -58,7 +63,15 @@ const seen = (shown = board(), at = T, before: readonly SeenMatch[] = []) =>
   noteBoard(before, shown, killer, at);
 
 const offer = (matches: readonly SeenMatch[], state = ready(), now = T, read = THREE_KILLS) =>
-  offerFor(matches[0], read, state, "killer", now);
+  offerFor(matches[0], read, state, "killer", now, matches);
+const missed = (matches: readonly SeenMatch[], state = ready(), now = matches[0]!.at) =>
+  missedOf(matches, (b) => b.rows, state, "killer", now).map((m) => [m.match.at, m.result?.label]);
+/** Three matches with 3, 2 and 1 kills, 20 minutes apart, the last one first. */
+const TWO_KILLS = rows("sacrificed", "sacrificed", "escaped", "escaped");
+const ONE_KILL = rows("sacrificed", "escaped", "escaped", "escaped");
+const [T2, T3] = [T + 20 * MINUTE, T + 40 * MINUTE];
+const second = seen(board(TWO_KILLS, mark(6, 7, 8, 9, 10)), T2, seen());
+const third = seen(board(ONE_KILL, mark(11, 12, 13, 14, 15)), T3, second);
 
 /** Rules by which a survivor's match is judged on `need`: two of the team, if it's a count. */
 const needing = (need: Rules["survivor"]["need"]): Rules => ({
@@ -187,12 +200,12 @@ describe("a scoreboard's offer", () => {
     const first = seen(board(half));
     const full = seen(board(undefined, mark(1, 22, 3, 44, 55)), T + 5 * MINUTE, first);
     expect(full).toHaveLength(1);
-    expect(full[0]).toMatchObject({ at: T, out: [0, 1, 2, 3] });
+    expect(full[0]).toMatchObject({ at: T, board: { rows: THREE_KILLS } });
     // Entered by hand meanwhile: not offered again once everyone is out.
     expect(offer(full, kills(ready(), 3, T + MINUTE), T + 5 * MINUTE)).toBeNull();
     // Seen half-filled again (a passing frame) keeps the full one's scores.
     const back = seen(board(half), T + 6 * MINUTE, full);
-    expect(back[0]!.mark).toEqual(full[0]!.mark);
+    expect(back[0]!.board).toBe(full[0]!.board);
   });
 
   it("isn't judged by rules changed since", () => {
@@ -205,6 +218,74 @@ describe("a scoreboard's offer", () => {
     const matches = noteBoard([], board(), none, T);
     expect(offer(matches, initialState())).toEqual({ kind: "rules" });
     expect(offer(matches, ready())).toMatchObject({ kind: "enter" });
+  });
+});
+
+describe("the matches before the last one", () => {
+  it("are missed until each has a result of its own", () => {
+    expect(missed(third)).toEqual([
+      [T, "3 kills"],
+      [T2, "2 kills"],
+    ]);
+    // Entered before the next one's scoreboard, so it's the first one's; the last one's is no
+    // answer for either.
+    const first = kills(ready(), 3, T + MINUTE);
+    expect(missed(third, first)).toEqual([[T2, "2 kills"]]);
+    expect(missed(third, kills(first, 1, T3 + MINUTE), T3 + MINUTE)).toEqual([[T2, "2 kills"]]);
+  });
+
+  it("aren't once turned down, or their result is probably in, or it's too late", () => {
+    const declined = third.map((m) => (m.at === T ? { ...m, declined: true } : m));
+    expect(missed(declined)).toEqual([[T2, "2 kills"]]);
+    expect(missed(third, kills(ready(), 3, T - MINUTE))).toEqual([[T2, "2 kills"]]);
+    expect(missed(third, ready(), T + OFFER_FOR + 1)).toEqual([[T2, "2 kills"]]);
+  });
+
+  it("wait for their icons to be known, and leave out what only the player can say", () => {
+    const unnamed = seen(board(rows("sacrificed", "unnamed", "escaped", "escaped")));
+    expect(missed(seen(board(TWO_KILLS, mark(6, 7, 8, 9, 10)), T2, unnamed))).toEqual([
+      [T, undefined],
+    ]);
+    const half = seen(board(rows("sacrificed", "playing", "escaped", "escaped")));
+    expect(missed(seen(board(TWO_KILLS, mark(6, 7, 8, 9, 10)), T2, half))).toEqual([]);
+  });
+
+  it("aren't part of a run begun since, in another mode", () => {
+    const before = kills(ready(), 4, T - 30 * MINUTE);
+    expect(missed(second, before)).toEqual([[T, "3 kills"]]);
+    expect(missed(second, setMode(before, "ironman", T + MINUTE))).toEqual([]);
+  });
+
+  it("go behind the one on show when an older picture is read", () => {
+    const late = seen(board(ONE_KILL, mark(11, 12, 13, 14, 15)), T - 60 * MINUTE, seen());
+    expect(late.map((m) => m.at)).toEqual([T, T - 60 * MINUTE]);
+    expect(offer(late)).toMatchObject({ label: "3 kills" });
+  });
+});
+
+describe("a result entered by hand", () => {
+  const byHand = (details: MatchDetails, now: number, state = ready(), matches = second) => {
+    const rowsOf = (b: SeenMatch["board"]) => b.rows;
+    const earlier = missedOf(matches, rowsOf, state, "killer", now);
+    const now0 = offerFor(matches[0], matches[0]!.board.rows, state, "killer", now, matches);
+    const found = matchFor(details, matches[0], now0, earlier, now);
+    return found && [found.match.at, found.sure];
+  };
+  const count = (n: number): MatchDetails => ({ side: "killer", kills: n });
+
+  it("is the last match's, or a missed one's that it fits better", () => {
+    expect(byHand(count(2), T2 + MINUTE)).toEqual([T2, true]);
+    expect(byHand(count(3), T2 + MINUTE)).toEqual([T, true]);
+    // It fits neither: the last one is what's on the player's mind.
+    expect(byHand(count(4), T2 + MINUTE)).toEqual([T2, true]);
+    expect(byHand(count(2), T2 + SAME_MATCH)).toEqual([T2, false]);
+  });
+
+  it("is the match being played when the last one's is in, or none was seen", () => {
+    const state = kills(ready(), 2, T2 + MINUTE);
+    expect(byHand(count(3), T2 + 10 * MINUTE, state)).toBeNull();
+    expect(byHand(count(3), T2 + 2 * MINUTE, state)).toEqual([T, true]);
+    expect(matchFor(count(3), undefined, null, [], T)).toBeNull();
   });
 });
 
@@ -225,7 +306,7 @@ describe("a survivor's offer", () => {
       label: "you died",
       entry: "your death",
     });
-    // Ticked as not having escaped, which doesn't say how.
+    // Said to have died, which doesn't say how.
     expect(asSurvivor("me", 0, "died", "escaped", "escaped", "escaped")).toMatchObject({
       action: "loss",
     });

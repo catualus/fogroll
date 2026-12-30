@@ -337,6 +337,29 @@ export function record(state: StreakState, details: MatchDetails, at: number): S
   });
 }
 
+/**
+ * Records a match that ended at `at`, before others that are in the log already, such as one
+ * forgotten: it goes in its own place, and the streak is counted as if it had been entered then.
+ * Null when the rules can't judge it. `entry` can be a little later than `at`, as no two are at one
+ * time.
+ */
+export function recordEarlier(
+  state: StreakState,
+  details: MatchDetails,
+  at: number,
+): { state: StreakState; entry: MatchEntry } | null {
+  let free = at;
+  while (state.log.some((entry) => entry.at === free)) free++;
+  const recorded = record({ ...state, log: [] }, details, free);
+  if (!recorded) return null;
+  const entry = recorded.log[0] as MatchEntry;
+  const place = state.log.findLastIndex((other) => other.at < free) + 1;
+  const log = state.log.toSpliced(place, 0, entry);
+  let carry = state.carry;
+  while (log.length > LOG_LIMIT) carry = step(carry, log.shift()!);
+  return { state: { ...state, carry, log }, entry };
+}
+
 /** Records a match that shouldn't count either way (a disconnect, a crash). */
 export function voidMatch(state: StreakState, side: Role | null, at: number): StreakState {
   return withEntry(state, {
