@@ -48,13 +48,17 @@ pub struct HotkeyStatus {
     /// The keys also type a character on one of the player's keyboard layouts, so they only
     /// work while the game is in front.
     typing: bool,
+    /// What's on the key on the player's keyboard, for the punctuation keys, which differ.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign: Option<char>,
 }
 
 struct Binding {
     action: &'static str,
     keys: Option<Shortcut>,
-    /// See HotkeyStatus.
+    /// See HotkeyStatus, for both.
     typing: bool,
+    sign: Option<char>,
     /// Whether Windows gives the helper these keys now.
     claimed: bool,
     /// Another program had them when they were last asked for.
@@ -101,6 +105,12 @@ const FUNCTION_KEYS: [Code; 24] = [
     Code::F17, Code::F18, Code::F19, Code::F20, Code::F21, Code::F22, Code::F23, Code::F24,
 ];
 
+/// The numpad's keys that Windows takes for others (End, Down, Delete) while Shift is held.
+const NUMPAD_NUMBERS: [Code; 11] = [
+    Code::Numpad0, Code::Numpad1, Code::Numpad2, Code::Numpad3, Code::Numpad4, Code::Numpad5,
+    Code::Numpad6, Code::Numpad7, Code::Numpad8, Code::Numpad9, Code::NumpadDecimal,
+];
+
 const MODIFIER_KEYS: [Code; 8] = [
     Code::ControlLeft, Code::ControlRight, Code::AltLeft, Code::AltRight,
     Code::ShiftLeft, Code::ShiftRight, Code::MetaLeft, Code::MetaRight,
@@ -114,6 +124,9 @@ fn check(keys: &Shortcut) -> Result<(), String> {
     }
     if MODIFIER_KEYS.contains(&keys.key) {
         return Err("Add a key to the Ctrl, Alt or Shift.".into());
+    }
+    if keys.mods.contains(Modifiers::SHIFT) && NUMPAD_NUMBERS.contains(&keys.key) {
+        return Err("With Shift held, Windows takes that for another key. Leave out Shift.".into());
     }
     let function_key = FUNCTION_KEYS.contains(&keys.key);
     if !function_key && !keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT) {
@@ -172,9 +185,13 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
 mod typing {
     use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, GetKeyboardLayoutList, ToUnicodeEx, HKL, VK_CONTROL, VK_MENU, VK_OEM_1,
-        VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS,
-        VK_OEM_PERIOD, VK_OEM_PLUS, VK_RMENU, VK_SHIFT, VK_SPACE,
+        GetAsyncKeyState, GetKeyboardLayout, GetKeyboardLayoutList, MapVirtualKeyExW, ToUnicodeEx,
+        HKL, MAPVK_VK_TO_CHAR, VK_CONTROL, VK_MENU, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4,
+        VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
+        VK_RMENU, VK_SHIFT, VK_SPACE,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
     };
 
     /// The key Windows is asked for, as the shortcut library maps it; None for keys that never
@@ -249,6 +266,39 @@ mod typing {
         })
     }
 
+    /// The keyboard layout being typed on: the window's in front, which is the helper's own while a
+    /// key is picked.
+    fn layout_in_use() -> HKL {
+        // SAFETY: asks for a window, its thread and that thread's layout. With no window in front
+        // that's thread 0, which means this one.
+        let layout = unsafe {
+            let thread = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+            GetKeyboardLayout(thread)
+        };
+        if layout.is_null() { layouts().first().copied().unwrap_or(layout) } else { layout }
+    }
+
+    /// What's on this key for whoever types on it, if it's one of the punctuation keys: they're
+    /// named after a US keyboard, and its ";" is Ü on a German one. None for every other key.
+    pub fn sign(keys: &Shortcut) -> Option<char> {
+        sign_on(keys.key, layout_in_use())
+    }
+
+    pub(super) fn sign_on(code: Code, layout: HKL) -> Option<char> {
+        // Windows numbers them all after the letters, digits and space.
+        let key = virtual_key(code).filter(|&key| key >= VK_OEM_1)?;
+        // SAFETY: looks one key up in a layout.
+        let found = unsafe { MapVirtualKeyExW(key.into(), MAPVK_VK_TO_CHAR, layout) };
+        // The top bit marks an accent that waits for its letter.
+        let sign = char::from_u32(found & 0xFFFF)?;
+        if sign.is_control() || sign.is_whitespace() {
+            return None;
+        }
+        // As on the key: Ü, but ß has no capital of one letter.
+        let mut capital = sign.to_uppercase();
+        if capital.len() == 1 { capital.next() } else { Some(sign) }
+    }
+
     /// Whether the right Alt key, which is AltGr, is down now.
     pub fn alt_gr_down() -> bool {
         // SAFETY: asks about one key.
@@ -260,6 +310,9 @@ mod typing {
 mod typing {
     pub fn types_character(_keys: &tauri_plugin_global_shortcut::Shortcut) -> bool {
         false
+    }
+    pub fn sign(_keys: &tauri_plugin_global_shortcut::Shortcut) -> Option<char> {
+        None
     }
     pub fn alt_gr_down() -> bool {
         false
@@ -276,6 +329,7 @@ impl Hotkeys {
                 action,
                 keys,
                 typing: false,
+                sign: None,
                 claimed: false,
                 taken: false,
             })
@@ -291,6 +345,7 @@ impl Hotkeys {
                 keys: b.keys.map(|k| k.into_string()),
                 registered: b.keys.is_some() && !b.taken,
                 typing: b.typing,
+                sign: b.sign,
             })
             .collect()
     }
@@ -319,6 +374,7 @@ impl Hotkeys {
         self.paused = false;
         for b in &mut self.bindings {
             b.typing = b.keys.is_some_and(|k| typing::types_character(&k));
+            b.sign = b.keys.and_then(|k| typing::sign(&k));
             b.claim(app, self.playing);
         }
     }
@@ -429,6 +485,7 @@ mod tests {
                 action: "loss",
                 keys: Some(keys("control+alt+KeyL")),
                 typing,
+                sign: None,
                 claimed,
                 taken: false,
             }],
@@ -448,6 +505,25 @@ mod tests {
     fn keys_that_never_type_are_told_apart_on_any_layout() {
         for text in ["control+alt+Numpad1", "control+alt+F5", "control+shift+KeyL", "alt+Digit1"] {
             assert!(!typing::types_character(&keys(text)), "{text}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_punctuation_keys_are_named_after_the_keyboard() {
+        // Whatever the layout: letters and digits are asked for by what's on them already.
+        for text in ["control+KeyZ", "control+Digit1", "alt+Numpad1", "alt+Space", "F9"] {
+            assert_eq!(typing::sign(&keys(text)), None, "{text}");
+        }
+    }
+
+    /// Lists what's on the punctuation keys on this PC's keyboard.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "the answer depends on this PC's keyboard layouts"]
+    fn shows_the_signs_here() {
+        for text in ["BracketLeft", "Semicolon", "Quote", "Backquote", "Equal", "Slash"] {
+            println!("{text}: {:?}", typing::sign(&keys(&format!("control+{text}"))));
         }
     }
 
@@ -502,7 +578,7 @@ mod tests {
         let mut hotkeys = Hotkeys { bindings: Vec::new(), paused: false, playing: false };
         for (action, keys) in parse_saved(None).into_iter().filter(|(_, keys)| keys.is_some()) {
             let (typing, claimed, taken) = (false, false, false);
-            hotkeys.bindings.push(Binding { action, keys, typing, claimed, taken });
+            hotkeys.bindings.push(Binding { action, keys, typing, sign: None, claimed, taken });
         }
         let defaults: Vec<_> = hotkeys.bindings.iter().map(|b| (b.action, b.keys.unwrap())).collect();
         let typed: Vec<_> =
@@ -594,6 +670,9 @@ mod tests {
         assert!(check(&keys("KeyW")).is_err());
         assert!(check(&keys("shift+KeyW")).is_err());
         assert!(check(&keys("super+KeyW")).is_err());
+        // Windows never sends these.
+        assert!(check(&keys("control+shift+Numpad1")).is_err());
+        assert!(check(&keys("control+shift+NumpadAdd")).is_ok());
         // The parser refuses these itself; the check covers keys built another way.
         assert!(check(&Shortcut::new(Some(Modifiers::CONTROL), Code::ShiftLeft)).is_err());
     }

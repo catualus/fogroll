@@ -1,14 +1,17 @@
 /**
- * The player's public Steam profile: its achievements, read when they ask and again at a start
- * once the last read is old. The Rust side fetches Steam's page, steam-profile.ts reads it.
+ * The player's public Steam profile: its achievements, read when they ask, after the game closes,
+ * and now and then once the last read is old. The Rust side fetches Steam's page, steam-profile.ts
+ * reads it.
  */
 import { steamAchievements } from "./bridge.ts";
 import type { Helper } from "./helper.svelte.ts";
 import type { SteamSaved } from "./settings.ts";
 import { readSteamStats } from "./steam-profile.ts";
 
-/** How old a read may get before starting the helper reads the profile again. */
+/** How old a read may get before the profile is read again (ms). */
 const STALE = 6 * 60 * 60 * 1000;
+/** The same once the game has closed, as there may be a new Adept: closing it twice asks once. */
+const STALE_AFTER_PLAYING = 10 * 60 * 1000;
 
 type Uses = Pick<Helper, "data" | "saveSettings">;
 
@@ -23,9 +26,16 @@ export class Steam {
     this.#helper = helper;
   }
 
-  /** Characters the Adept challenge leaves out while others remain, as theirs is earned. */
-  get skipped(): readonly string[] {
-    return this.saved?.skipAdepts ? this.saved.achievements.adepts : [];
+  /**
+   * Characters the Adept challenge leaves out while others remain: those Steam has no Adept for,
+   * then those whose Adept is earned, who come back first when nobody else is left.
+   */
+  get skipped(): readonly ReadonlySet<string>[] {
+    if (!this.saved?.skipAdepts) return [];
+    const { adepts, adeptsListed } = this.saved.achievements;
+    const listed = new Set(adeptsListed);
+    const all = Object.keys(this.#helper.data?.index.snapshot.characters ?? {});
+    return [new Set(all.filter((id) => !listed.has(id))), new Set(adepts)];
   }
 
   /**
@@ -56,9 +66,14 @@ export class Steam {
     }
   }
 
-  /** New Adepts since last time; quietly, keeping the last read if Steam doesn't answer. */
-  refresh() {
-    if (this.saved && Date.now() - this.saved.checkedAt > STALE) void this.read(this.saved.profile);
+  /**
+   * New Adepts since last time, once that's long enough ago; `played`: the game has just closed.
+   * Quietly, keeping the last read if Steam doesn't answer: the next time tries again.
+   */
+  refresh(played = false) {
+    if (!this.saved || this.busy) return;
+    const age = Date.now() - this.saved.checkedAt;
+    if (age > (played ? STALE_AFTER_PLAYING : STALE)) void this.read(this.saved.profile);
   }
 
   setSkipAdepts(on: boolean) {

@@ -4,7 +4,7 @@
   import { counts, FATE_HINT, FATE_WORD, FATES, LEARNED, type ShownRow } from "../fates.svelte.ts";
   import { captureCapabilities } from "../bridge.ts";
   import type { Helper } from "../helper.svelte.ts";
-  import { formatKeys } from "../keys.ts";
+  import { shownKeys } from "../keys.ts";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -45,7 +45,9 @@
   const fates = $derived(scoreboard.fates);
   const board = $derived(fates.board);
   const learned = $derived(counts(fates.samples));
-  const keys = $derived(helper.hotkeys.find((h) => h.action === "scoreboard")?.keys ?? null);
+  const keys = $derived(
+    shownKeys(helper.hotkeys.find((h) => h.action === "scoreboard")) ?? "the scoreboard hotkey",
+  );
   /** The rows whose read the player wants to correct. */
   let correcting = $state<number[]>([]);
   let busy = $state(false);
@@ -121,9 +123,8 @@
   <header>
     <h1 class="font-display text-4xl leading-none font-bold">Scoreboard</h1>
     <p class="mt-1.5 max-w-prose text-quiet">
-      At the end of a match, press {keys ? formatKeys(keys) : "the scoreboard hotkey"} on the scoreboard.
-      The helper reads what happened to each survivor, and which of them was you. Icons it hasn't seen
-      yet are asked about once, on the Run page or here.
+      At the end of a match, press {keys} on the scoreboard. The helper reads what happened to each survivor,
+      and which of them was you. Icons it hasn't seen yet are asked about once, on the Run page or here.
     </p>
   </header>
 
@@ -151,8 +152,7 @@
         </p>
       {:else if !board}
         <p class="rounded-xl border border-dashed border-rule px-5 py-10 text-center text-quiet">
-          No pictures yet. Press {keys ? formatKeys(keys) : "the scoreboard hotkey"} when the end-of-match
-          scoreboard is on screen.
+          No pictures yet. Press {keys} when the end-of-match scoreboard is on screen.
         </p>
       {:else if !board.scoreboard}
         <p class="rounded-xl border border-dashed border-rule px-5 py-10 text-center text-quiet">

@@ -129,7 +129,8 @@
       <span>
         <span class="font-display text-lg">Adept challenge: roll Adepts you haven't earned</span>
         <span id="skip-adepts-hint" class="block text-sm text-quiet">
-          Characters whose Adept you have are left out while anyone else is left.
+          Characters whose Adept you have, or who have none on Steam, are left out while anyone else
+          is left.
         </span>
       </span>
     </label>
@@ -137,7 +138,7 @@
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p class="mr-auto text-sm text-quiet">
         From <span class="wrap-anywhere" translate="no">{saved.profile}</span>, read
-        {when.format(saved.checkedAt)}. Fogroll reads it again when it starts.
+        {when.format(saved.checkedAt)}. Fogroll reads it again after you play.
       </p>
       <button type="button" class={button} disabled={steam.busy} onclick={() => read()}>
         {steam.busy ? "Reading…" : "Read again"}

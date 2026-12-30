@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { captureCapabilities, type HotkeyAction } from "./bridge.ts";
   import type { Helper } from "./helper.svelte.ts";
-  import { formatKeys, keysFromEvent } from "./keys.ts";
+  import { keysFromEvent, numpadIsOff, shownKeys } from "./keys.ts";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -57,9 +57,7 @@
   );
 
   /** Keys that also type a character on the player's keyboard, so they wait for the game. */
-  const typing = $derived(
-    helper.hotkeys.filter((h) => h.typing).map((h) => formatKeys(h.keys ?? "")),
-  );
+  const typing = $derived(helper.hotkeys.filter((h) => h.typing).map((h) => shownKeys(h) ?? ""));
   const list = new Intl.ListFormat("en", { type: "conjunction" });
 
   /** Each row's Change button, so focus can go back to it after listening. */
@@ -108,8 +106,9 @@
       fail(action, why);
     } else {
       problem = null;
-      helper.announcement = keys
-        ? `${name(action)} is now ${formatKeys(keys)}.`
+      const now = shownKeys(helper.hotkeys.find((h) => h.action === action));
+      helper.announcement = now
+        ? `${name(action)} is now ${now}.`
         : `${name(action)} has no hotkey now.`;
     }
   }
@@ -127,8 +126,11 @@
     if (!keys) return; // Only modifiers so far: wait for the key.
     listening = null;
     const other = helper.hotkeys.find((h) => h.action !== action && h.keys === keys);
-    if (other) {
-      fail(action, `${formatKeys(keys)} is already used for “${name(other.action)}”.`);
+    const why = numpadIsOff(event)
+      ? "With Num Lock off or Shift held, Windows takes that for another key. Turn Num Lock on and leave out Shift."
+      : other && `${shownKeys(other)} is already used for “${name(other.action)}”.`;
+    if (why) {
+      fail(action, why);
       void refocus(action);
       void helper.resumeHotkeys();
       return;
@@ -177,7 +179,7 @@
         <kbd
           class="rounded-md border border-rule border-b-2 bg-lifted px-2 py-0.5 font-display text-base font-medium"
         >
-          {formatKeys(keys)}
+          {keys}
         </kbd>
       {:else}
         <span class="font-display text-base text-quiet">Off</span>
@@ -235,7 +237,7 @@
   {:else if keys && !registered}
     <tr>
       <td colspan="3" class="px-4 pb-2.5 text-right text-sm text-stain-text">
-        Another program already uses {formatKeys(keys)}. Close it, or pick different keys.
+        Another program already uses {keys}. Close it, or pick different keys.
       </td>
     </tr>
   {/if}
@@ -261,7 +263,7 @@
           <!-- The count keys sit in their own row group, under a heading for the group. -->
           <tbody>
             {#each results as hotkey (hotkey.action)}
-              {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+              {@render row(hotkey.action, shownKeys(hotkey), hotkey.registered)}
             {/each}
           </tbody>
           {#if counts.length > 0}<tbody>
@@ -275,7 +277,7 @@
                 </th>
               </tr>
               {#each counts as hotkey (hotkey.action)}
-                {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+                {@render row(hotkey.action, shownKeys(hotkey), hotkey.registered)}
               {/each}
             </tbody>{/if}
         </table>
@@ -291,7 +293,7 @@
           {@render columns()}
           <tbody>
             {#each others as hotkey (hotkey.action)}
-              {@render row(hotkey.action, hotkey.keys, hotkey.registered)}
+              {@render row(hotkey.action, shownKeys(hotkey), hotkey.registered)}
             {/each}
           </tbody>
         </table>

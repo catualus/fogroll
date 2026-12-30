@@ -41,6 +41,8 @@ export interface HotkeyStatus {
    * out of Ctrl+Alt), so they only work while the game is in front.
    */
   typing: boolean;
+  /** What's on a punctuation key on the player's own keyboard ("Ü"), as that differs so much. */
+  sign?: string;
 }
 
 export interface GameStatus {

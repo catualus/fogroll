@@ -5,6 +5,17 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- Picking a hotkey takes the key you press on a German, French or other keyboard, and shows it as
+  it's printed there. If one of yours never worked, pick it again.
+- Numpad hotkeys with Shift held are refused, as Windows never passes them on.
+- New Adepts are noticed after you play, not only when the helper starts, and it tries again when
+  Steam couldn't be reached.
+- The Adept challenge leaves out characters who have no Adept on Steam, while anyone else is left.
+- The box for starting with Windows shows when Task Manager has it switched off, and ticking it
+  switches it on again.
+
 ## 0.2.18
 
 - The History page opens again when the PC's clock was wrong over midnight, or two synced PCs' clocks

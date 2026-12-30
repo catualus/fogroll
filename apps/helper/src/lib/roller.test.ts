@@ -16,7 +16,7 @@ function rolling(role: RoleChoice, prefs: Partial<RollPrefs> = {}) {
     ironman: null,
     prefs: { ...DEFAULT_PREFS, ...prefs } as RollPrefs,
     shown: null as ShownLoadout | null,
-    steam: { skipped: [] as string[] },
+    steam: { skipped: [] as Set<string>[] },
     streak: { ...initialState(), role } as StreakState,
     setPrefs(next: RollPrefs) {
       helper.prefs = next;
@@ -176,13 +176,17 @@ describe("what a roll leaves out", () => {
     expect(met(60)).toEqual(KILLERS.filter((k) => k !== id));
   });
 
-  it("is whoever's Adept is earned, in the Adept challenge and while there's anyone else", () => {
+  it("is whoever has no Adept to earn, in the Adept challenge and while there's anyone else", () => {
     const { helper, met } = rolling("killer", { challenge: "adept" });
-    helper.steam.skipped = ["k0", "k1"];
+    const without = new Set(["k0"]);
+    helper.steam.skipped = [without, new Set(["k1"])];
     expect(met()).toEqual(["k2"]);
-    helper.steam.skipped = KILLERS;
+    // All earned: those come back, and whoever has no Adept at all still doesn't.
+    helper.steam.skipped = [without, new Set(["k1", "k2"])];
+    expect(met(60)).toEqual(["k1", "k2"]);
+    helper.steam.skipped = [new Set(KILLERS), new Set()];
     expect(met(60)).toEqual(KILLERS);
-    helper.steam.skipped = ["k0", "k1"];
+    helper.steam.skipped = [without, new Set(["k1"])];
     helper.setPrefs(DEFAULT_PREFS);
     expect(met(60)).toEqual(KILLERS);
   });

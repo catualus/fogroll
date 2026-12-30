@@ -2,7 +2,7 @@
   import { judge, MAX_HOOKS, type MatchDetails, type Result } from "@fogroll/streak";
   import type { HotkeyAction } from "./bridge.ts";
   import type { Helper } from "./helper.svelte.ts";
-  import { formatKeys } from "./keys.ts";
+  import { shownKeys } from "./keys.ts";
   import { ruleLabel } from "./labels.ts";
   import type { Page } from "./Rail.svelte";
   import ScoreboardOffer from "./ScoreboardOffer.svelte";
@@ -31,14 +31,13 @@
   const COUNTS = [0, 1, 2, 3, 4];
 
   /** The keys bound to an action, as shown on its button; null when it's turned off. */
-  function keysFor(action: HotkeyAction): string | null {
-    const keys = helper.hotkeys.find((h) => h.action === action)?.keys;
-    return keys ? formatKeys(keys) : null;
-  }
+  const keysFor = (action: HotkeyAction) =>
+    shownKeys(helper.hotkeys.find((h) => h.action === action));
   const countKeys = $derived.by(() => {
     const first = keysFor("count-0");
     const last = keysFor("count-4");
-    return first && last ? `${first} to ${last.split("+").at(-1)}` : null;
+    // Only the last one's key; the key itself can be a "+".
+    return first && last ? `${first} to ${last.split("+").at(-1) || "+"}` : null;
   });
 </script>
 

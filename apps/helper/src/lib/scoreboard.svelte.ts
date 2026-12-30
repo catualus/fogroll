@@ -26,7 +26,7 @@ import {
   type ShownRow,
 } from "./fates.svelte.ts";
 import type { Helper } from "./helper.svelte.ts";
-import { formatKeys } from "./keys.ts";
+import { shownKeys } from "./keys.ts";
 import {
   matchFor,
   missedOf,
@@ -337,6 +337,6 @@ export class Scoreboard {
   #keysFor(offer: Offer): string | null {
     if (offer.kind !== "enter") return null;
     const key = this.#helper.hotkeys.find((h) => h.action === offer.action);
-    return key?.keys && key.registered ? formatKeys(key.keys) : null;
+    return key?.registered ? shownKeys(key) : null;
   }
 }

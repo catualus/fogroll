@@ -39,7 +39,12 @@ describe("reading a Steam profile", () => {
     expect(await reading).toBeNull();
     expect(steam.busy).toBe(false);
     expect(steam.saved).toMatchObject({ profile: "someone", checkedAt: Date.now() });
-    expect(steam.skipped).toEqual(["k0", "s2"]);
+    const [without, earned] = steam.skipped;
+    expect(earned).toEqual(new Set(["k0", "s2"]));
+    // Everyone Steam's page has no Adept for, and nobody it has one for.
+    expect(without).toContain("k2");
+    expect(["k0", "k1", "s2"].filter((id) => without!.has(id))).toEqual([]);
+    expect(without!.size).toBe(Object.keys(DATA.index.snapshot.characters).length - 3);
     expect(saveSettings).toHaveBeenCalledOnce();
 
     steam.setSkipAdepts(false);
@@ -74,7 +79,36 @@ describe("reading a Steam profile", () => {
     expect(steamPage).not.toHaveBeenCalled();
   });
 
-  it("happens again at a start only once the last read is six hours old", async () => {
+  it("happens again sooner once the game has closed, and never twice at once", async () => {
+    steamPage.mockResolvedValue(page({ k0: true }));
+    const { steam } = made();
+    await steam.read("someone");
+    vi.advanceTimersByTime(HOUR / 6);
+    steam.refresh(true);
+    expect(steamPage).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+    steam.refresh();
+    expect(steamPage).toHaveBeenCalledOnce();
+    steam.refresh(true);
+    steam.refresh(true);
+    expect(steamPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("is tried again after one that failed", async () => {
+    steamPage.mockResolvedValue(page({ k0: true }));
+    const { steam } = made();
+    await steam.read("someone");
+    vi.advanceTimersByTime(7 * HOUR);
+    steamPage.mockRejectedValue("No connection.");
+    steam.refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    steamPage.mockResolvedValue(page({ k0: true, k1: true }));
+    steam.refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(steam.saved!.achievements.adepts).toEqual(["k0", "k1"]);
+  });
+
+  it("happens again otherwise only once the last read is six hours old", async () => {
     steamPage.mockResolvedValue(page({ k0: true }));
     const { steam } = made();
     steam.refresh();

@@ -183,8 +183,11 @@ export class Helper {
       ...(await Promise.all([
         onGame((status) => {
           heard = true;
+          const { running } = this.game;
           this.game = status;
           this.language.follow();
+          // Its Adepts matter from here, or there may be a new one.
+          if (running !== status.running) this.steam.refresh(running);
         }),
         onHotkeys((hotkeys) => (this.hotkeys = hotkeys)),
       ])),
@@ -258,7 +261,10 @@ export class Helper {
       this.#every(60_000, () => this.scoreboard.tick());
       // A helper left running for days still hears of new data and of a pause the site asks for.
       // Cheap: only the small pointer file is fetched unless the data changed.
-      this.#every(DATA_RECHECK, () => void this.reloadData());
+      this.#every(DATA_RECHECK, () => {
+        void this.reloadData();
+        this.steam.refresh();
+      });
       this.#every(TWITCH_CHECK, () => void this.twitch.check());
       this.steam.refresh();
     }

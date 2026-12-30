@@ -4,7 +4,7 @@
   import { tick } from "svelte";
   import { iconUrl } from "./data.ts";
   import type { Helper } from "./helper.svelte.ts";
-  import { formatKeys } from "./keys.ts";
+  import { shownKeys } from "./keys.ts";
 
   let { helper }: { helper: Helper } = $props();
 
@@ -13,7 +13,7 @@
   const running = $derived(vote.on ? vote.now : null);
   const perks = $derived(helper.shown?.perks ?? []);
   const icons = $derived(helper.data?.icons);
-  const keys = $derived(helper.hotkeys.find((hotkey) => hotkey.action === "vote")?.keys);
+  const keys = $derived(shownKeys(helper.hotkeys.find((hotkey) => hotkey.action === "vote")));
 
   /** Starts a vote and ends it: the same button, so the keyboard stays on it. */
   let main = $state<HTMLButtonElement>();
@@ -119,7 +119,7 @@
     {:else}
       <p class="max-w-prose text-sm text-quiet">
         Viewers type a perk's number in your chat, and the one with the most votes is rolled again.
-        {#if keys}In game: <span class="font-display leading-none">{formatKeys(keys)}</span>.{/if}
+        {#if keys}In game: <span class="font-display leading-none">{keys}</span>.{/if}
       </p>
     {/if}
   </div>

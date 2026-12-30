@@ -1,14 +1,12 @@
 <script lang="ts">
   import type { Helper } from "./helper.svelte.ts";
-  import { formatKeys } from "./keys.ts";
+  import { shownKeys } from "./keys.ts";
   import type { Page } from "./Rail.svelte";
 
   let { helper, ongo }: { helper: Helper; ongo: (page: Page) => void } = $props();
 
-  const keys = (action: "win" | "loss") => {
-    const bound = helper.hotkeys.find((h) => h.action === action)?.keys;
-    return bound ? formatKeys(bound) : null;
-  };
+  const keys = (action: "win" | "loss") =>
+    shownKeys(helper.hotkeys.find((h) => h.action === action));
   const win = $derived(keys("win"));
   const loss = $derived(keys("loss"));
 

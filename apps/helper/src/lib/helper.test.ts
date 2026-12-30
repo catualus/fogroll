@@ -1082,6 +1082,23 @@ describe("hotkeys pressed while the helper starts", () => {
   });
 });
 
+describe("the Steam profile", () => {
+  it("is looked at when the game opens and closes, and every few hours", async () => {
+    const helper = await started();
+    const looked = vi.spyOn(helper.steam, "refresh").mockReturnValue();
+    const game = { running: true, store: "steam", fullscreenMode: 1, language: null };
+    rust.game({ ...game, inFront: true });
+    expect(looked.mock.calls).toEqual([[false]]);
+    // Not when it only goes behind another window.
+    rust.game({ ...game, inFront: false });
+    expect(looked).toHaveBeenCalledOnce();
+    rust.game({ ...game, running: false, inFront: false });
+    expect(looked).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(3 * 60 * MINUTE);
+    expect(looked).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("keys another program has", () => {
   const key = { action: "win", keys: "control+alt+KeyW", typing: false } as const;
   const [theirs, ours] = [[{ ...key, registered: false }], [{ ...key, registered: true }]];

@@ -147,8 +147,9 @@ export class Roller {
   }
 
   /**
-   * The roll settings for a side and challenge: the synced preferences, plus what's skipped, whose
-   * Adept is earned and what's recent. When too little else is left those give way, from the last.
+   * The roll settings for a side and challenge: the synced preferences, plus what's skipped, who
+   * has no Adept to earn and what's recent. When too little else is left those give way, from the
+   * last.
    */
   #settingsFor(role: RoleChoice, challenge = this.#helper.prefs.challenge): RollSettings {
     const { prefs, steam, streak } = this.#helper;
@@ -156,7 +157,7 @@ export class Roller {
       prefs.noRepeats ? recentIds(codes.map((c) => (c ? decodeLoadout(c) : null))) : [];
     return rollSettingsFrom({ ...prefs, challenge }, role, [
       this.avoided,
-      new Set(challenge === "adept" ? steam.skipped : []),
+      ...(challenge === "adept" ? steam.skipped : []),
       ...idsOf([streak.loadout, ...this.#recent]),
       ...idsOf(this.#tuned),
     ]);

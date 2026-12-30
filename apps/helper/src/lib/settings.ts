@@ -39,7 +39,7 @@ export interface SteamSaved {
   achievements: SteamAchievements;
   /** When it was read, in ms. */
   checkedAt: number;
-  /** In the Adept challenge, leave out characters whose Adept is earned while others remain. */
+  /** In the Adept challenge, leave out characters with no Adept left to earn while others remain. */
   skipAdepts: boolean;
 }
 

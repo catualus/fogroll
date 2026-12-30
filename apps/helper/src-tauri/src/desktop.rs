@@ -114,7 +114,9 @@ pub fn status(app: &AppHandle) -> DesktopStatus {
     let desktop = app.state::<DesktopState>().0.lock().unwrap().clone();
     DesktopStatus {
         close_to_tray: desktop.close_to_tray,
-        start_with_windows: desktop.start_with_windows && run_key::get().is_some(),
+        start_with_windows: desktop.start_with_windows
+            && run_key::get().is_some()
+            && !run_key::switched_off(),
     }
 }
 
@@ -125,6 +127,9 @@ pub fn set_close_to_tray(app: &AppHandle, on: bool) -> DesktopStatus {
 
 pub fn set_start_with_windows(app: &AppHandle, on: bool) -> Result<DesktopStatus, String> {
     run_key::set(if on { Some(run_command()?) } else { None })?;
+    if on {
+        run_key::switch_on()?;
+    }
     change(app, |desktop| desktop.start_with_windows = on);
     Ok(status(app))
 }
@@ -136,7 +141,8 @@ fn run_command() -> Result<String, String> {
 }
 
 /// At start: the Run key follows what the person chose, and points at this copy of the helper
-/// (an update or a move to another folder changes the path).
+/// (an update or a move to another folder changes the path). Switched off in Task Manager, it
+/// stays off: only ticking the box in the window switches it on again.
 pub fn check_run_key(desktop: &Desktop) {
     if !desktop.start_with_windows {
         return;
@@ -354,11 +360,14 @@ mod run_key {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{
         RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
-        RRF_RT_REG_SZ,
+        RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
     };
 
     const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const NAME: &str = "Fogroll Helper";
+    /// Where Task Manager and Windows' settings keep which of those are switched off.
+    const APPROVED: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
@@ -415,6 +424,78 @@ mod run_key {
             Err(format!("Windows wouldn't change the startup list (error {result})."))
         }
     }
+
+    /// Whether the person switched it off in Task Manager or Windows' settings, which leave the
+    /// Run key as it is.
+    pub fn switched_off() -> bool {
+        off_in(APPROVED)
+    }
+
+    /// Takes that back.
+    pub fn switch_on() -> Result<(), String> {
+        on_in(APPROVED)
+    }
+
+    /// Windows notes a few bytes for each program once it was switched: the first is even for on
+    /// and odd for off. One it has no note on is on.
+    pub(super) fn off_in(approved: &str) -> bool {
+        let (key, name) = (wide(approved), wide(NAME));
+        let mut note = [0u8; 64];
+        let mut bytes = note.len() as u32;
+        // SAFETY: reads one binary value into a buffer whose size is passed with it.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_BINARY,
+                std::ptr::null_mut(),
+                note.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        result == ERROR_SUCCESS && bytes > 0 && note[0] % 2 == 1
+    }
+
+    pub(super) fn on_in(approved: &str) -> Result<(), String> {
+        if !off_in(approved) {
+            return Ok(());
+        }
+        let (key, name) = (wide(approved), wide(NAME));
+        // SAFETY: deletes one value under the current user's keys.
+        let result = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        if result == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err("It's switched off in Task Manager, under Startup apps. Switch it on there.".into())
+        }
+    }
+
+    /// Windows' note as it leaves one, in a key of the test's own.
+    #[cfg(test)]
+    pub(super) fn note_in(approved: &str, note: &[u8]) {
+        use windows_sys::Win32::System::Registry::REG_BINARY;
+        let (key, name) = (wide(approved), wide(NAME));
+        // SAFETY: writes one binary value, its size passed with it.
+        let result = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_BINARY,
+                note.as_ptr().cast(),
+                note.len() as u32,
+            )
+        };
+        assert_eq!(result, ERROR_SUCCESS);
+    }
+
+    #[cfg(test)]
+    pub(super) fn drop_key(key: &str) {
+        use windows_sys::Win32::System::Registry::RegDeleteTreeW;
+        // SAFETY: deletes the test's own key.
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).as_ptr()) };
+    }
 }
 
 #[cfg(not(windows))]
@@ -424,6 +505,12 @@ mod run_key {
     }
     pub fn set(_command: Option<String>) -> Result<(), String> {
         Err("Starting with the system is only offered on Windows.".into())
+    }
+    pub fn switched_off() -> bool {
+        false
+    }
+    pub fn switch_on() -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -470,6 +557,35 @@ mod tests {
         assert_eq!(opens((-1920, 40, 1920, 992), 2.25), Some(filling));
         let lower = Place { x: 152, y: 0, width: 960, height: 633, maximized: false };
         assert_eq!(opens((0, 0, 1280, 672), 1.0), Some(lower));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn knows_when_windows_has_it_switched_off() {
+        use run_key::{drop_key, note_in, off_in, on_in};
+        // Not the list Windows goes by: a key of this test's own, gone after it.
+        const LIST: &str = "Software\\Fogroll Helper tests\\StartupApproved";
+        struct Gone;
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                drop_key("Software\\Fogroll Helper tests");
+            }
+        }
+        let _gone = Gone;
+        assert!(!off_in(LIST), "never switched");
+        assert_eq!(on_in(LIST), Ok(()));
+        // On since it was switched, as Task Manager and as the settings write it.
+        for on in [2, 6] {
+            note_in(LIST, &[on, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            assert!(!off_in(LIST), "{on}");
+        }
+        // Off, with when.
+        for off in [3, 7] {
+            note_in(LIST, &[off, 0, 0, 0, 0x5A, 0xC1, 0x0E, 0x7B, 0x21, 0xD4, 0xDB, 0x01]);
+            assert!(off_in(LIST), "{off}");
+            assert_eq!(on_in(LIST), Ok(()));
+            assert!(!off_in(LIST), "switched on again");
+        }
     }
 
     #[test]
