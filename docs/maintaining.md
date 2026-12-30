@@ -20,8 +20,11 @@ asks for the rest only if one of those changed. Otherwise it uses the answers it
 `.cache/raw/`. It sends one request at a time and backs off when rate limited.
 
 It **fails closed**. If upstream data looks broken (a missing field, a character without three
-perks, a killer without a power, a collection that shrank by more than 5%), it writes the report
-but keeps the previous snapshot.
+perks, a killer without a power, a collection that shrank by more than 5% since the committed lock),
+it writes the report but keeps the previous snapshot. An add-on, item or offering with a rarity, role
+or killer it doesn't know yet is only left out, with a warning, so that it doesn't hold up the rest.
+If the game really has lost that many entries, set their counts in `data/lock.json` to the new ones
+by hand, then run `pnpm sync`.
 
 | Command             | Use                                                                    |
 | ------------------- | ---------------------------------------------------------------------- |
@@ -102,13 +105,19 @@ The daily sync opens a PR titled like "Data 10.4.0: +2 characters, +6 perks, 3 i
 Its description is the sync report, with a checklist; the warnings say what needs a hand. To fix
 something, check out the `sync/data` branch, change the overrides, run `pnpm sync`, and push the
 new `data/lock.json`. From then on the sync leaves the branch alone and comments when the data
-changes again. Merging deploys; closing the PR instead means that data isn't proposed again. All
-fixes go in [`packages/sync/overrides/`](../packages/sync/overrides):
+changes again. Merging deploys; closing the PR instead means that data isn't proposed again. If
+upstream takes the change back first, the sync closes the PR itself. All fixes go in
+[`packages/sync/overrides/`](../packages/sync/overrides):
 
 - **`licensing.json`**: add each new DLC to `licensedDlc` (third-party IP) or `originalDlc`
   (Behaviour's own). Until then its characters are treated as licensed.
 - **`text.json`**: fill in perk numbers that upstream doesn't provide (shown as "?" until then).
   Check them in-game or on the wiki; never guess.
+- **`perks.json`**: give each new perk a category under `categories`, as upstream has none for the
+  newer ones: themed builds and the perk list's filter go by them. Pick from those in use, by what
+  the perk does. And when a licensed chapter leaves the stores, add its perks' new names under
+  `generalNames`: everyone without the character has them as general perks from then on. Take the
+  names from the wiki; never guess.
 - **`words.json`**: for a new status effect or key prompt, add the game's word in each language
   (English until then). Take it from the game's own texts in that language, such as an add-on's
   that names the effect; never translate it yourself.
@@ -123,17 +132,20 @@ Editing any of these but `images.json` triggers a rebuild on the next `pnpm sync
 
 ## Automation
 
-| Workflow                                                  | When                                                                  | What it does                                                                                                                                                                                     |
-| --------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Check](../.github/workflows/check.yml)                   | Every push and PR                                                     | `pnpm check`, with no game data                                                                                                                                                                  |
-| [Helper (Rust)](../.github/workflows/helper-rust.yml)     | Pushes and PRs that change the helper's Rust code, and every release  | Clippy and the Rust tests, on Windows                                                                                                                                                            |
-| [Data sync](../.github/workflows/sync.yml)                | Daily, 05:23 UTC                                                      | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue after three failed runs in a row.                 |
-| [Deploy](../.github/workflows/deploy.yml)                 | Every push to `main`, and Tuesdays 15:20 and 18:30 UTC for the shrine | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons and the shrine, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev) |
-| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag, or by hand as a rehearsal                          | Builds the helper's installers as a draft release (below)                                                                                                                                        |
+| Workflow                                                  | When                                                                 | What it does                                                                                                                                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Check](../.github/workflows/check.yml)                   | Every push and PR                                                    | `pnpm check`, with no game data                                                                                                                                                                                |
+| [Helper (Rust)](../.github/workflows/helper-rust.yml)     | Pushes and PRs that change the helper's Rust code, and every release | Clippy and the Rust tests, on Windows                                                                                                                                                                          |
+| [Data sync](../.github/workflows/sync.yml)                | Daily, 05:23 UTC                                                     | `pnpm sync`; when the data changed, fetches icons and opens a PR updating `data/lock.json`, with the report as its description. Opens an issue when it refuses the data, and after three failed runs in a row. |
+| [Deploy](../.github/workflows/deploy.yml)                 | Every push to `main`, and when the shrine has changed                | Rebuilds the data the lock names (and stops if it doesn't match), fetches icons and the shrine, runs `pnpm check`, builds, and publishes to [fogroll.catualus.dev](https://fogroll.catualus.dev)               |
+| [Shrine of Secrets](../.github/workflows/shrine.yml)      | Hourly on Tuesdays                                                   | Starts a deploy once the week's new shrine is out, and nothing once it's on the site                                                                                                                           |
+| [Helper release](../.github/workflows/helper-release.yml) | A `helper-v*` tag, or by hand as a rehearsal                         | Builds the helper's installers as a draft release (below)                                                                                                                                                      |
 
 The shrine API doesn't allow browsers to ask it directly, so the deploy fetches the Shrine of
 Secrets and bakes it into the site, and runs again each Tuesday after the shrine changes at
-15:00 UTC.
+15:00 UTC. GitHub often starts scheduled runs five to nine hours late, so the checks for it are planned
+from the morning on, and one of them should land soon after. To have the shrine at once, run Deploy by
+hand after 15:00 UTC.
 
 ## Share links and pictures
 

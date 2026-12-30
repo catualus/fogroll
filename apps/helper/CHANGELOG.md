@@ -7,6 +7,8 @@ released yet goes under "Next", which becomes the version's number when it is
 
 ## Next
 
+- The perks of the Halloween, Hellraiser and Chucky characters are rolled as general ones, under the
+  names the game gives them, for players without those characters.
 - Picking a hotkey takes the key you press on a German, French or other keyboard, and shows it as
   it's printed there. If one of yours never worked, pick it again.
 - Numpad hotkeys with Shift held are refused, as Windows never passes them on.

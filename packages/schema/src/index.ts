@@ -46,6 +46,11 @@ export const Perk = z.object({
   role: Role,
   /** Null for general perks that every character of the role can use. */
   ownerId: Id.nullable(),
+  /**
+   * What the game calls it for those without its character, once the character is no longer sold:
+   * they have it as a general perk (the engine's `asOwned`). In English only.
+   */
+  generalName: Name.optional(),
   categories: z.array(z.string()),
   /** Upstream's `teachable` value for the perk, kept as provided. */
   teachableLevel: z.number().int().nullable(),

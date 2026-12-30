@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeSnapshot } from "../../../../packages/engine/test/fixture.ts";
+import type { Icons } from "./data.svelte.ts";
 
 // Made when the site is built. This one names files of the test's own.
 vi.mock("./generated/data.json", () => ({
@@ -56,5 +58,19 @@ describe("the game data", () => {
     connected = true;
     expect((await siteData()).english).toEqual({ gameVersion: "1.0" });
     expect([language.picked, language.shown]).toEqual(["de", "de"]);
+  });
+
+  it("has the perks of a character no longer sold as general ones for who's without them", async () => {
+    const { SiteData } = await visit();
+    const { owned } = await import("./owned.svelte.ts");
+    const english = makeSnapshot();
+    english.perks["sps0_0"]!.generalName = "Its Other Name";
+    const site = new SiteData(english, {} as Icons);
+    const perk = () => site.index.snapshot.perks["sps0_0"];
+    expect(perk()).toEqual(english.perks["sps0_0"]);
+    owned.read = () => new Set(["s1"]);
+    expect(perk()).toMatchObject({ name: "Its Other Name", ownerId: null });
+    owned.read = () => new Set(["s0"]);
+    expect(perk()).toEqual(english.perks["sps0_0"]);
   });
 });

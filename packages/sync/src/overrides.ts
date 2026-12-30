@@ -36,6 +36,14 @@ export const OfferingOverrides = z.looseObject({
 });
 export type OfferingOverrides = z.infer<typeof OfferingOverrides>;
 
+export const PerkOverrides = z.looseObject({
+  /** Perk id → its name as a general perk, for those without its character, which left the stores. */
+  generalNames: z.record(z.string(), z.string().min(1)),
+  /** Perk id → its categories, for those upstream gives none. */
+  categories: z.record(z.string(), z.array(z.string().min(1)).min(1)),
+});
+export type PerkOverrides = z.infer<typeof PerkOverrides>;
+
 /** What the game calls a status effect or a key in one language, for its perk texts. */
 export const LanguageWords = z.object({
   /** The mark this language's texts write decimals with. */
@@ -55,6 +63,7 @@ export interface Overrides {
   text: TextOverrides;
   licensing: LicensingOverrides;
   offerings: OfferingOverrides;
+  perks: PerkOverrides;
   words: Readonly<Record<string, LanguageWords>>;
 }
 
@@ -64,6 +73,7 @@ export const OVERRIDE_FILES = [
   "licensing.json",
   "words.json",
   "offerings.json",
+  "perks.json",
 ] as const;
 
 async function readJson(path: string): Promise<unknown> {
@@ -71,13 +81,14 @@ async function readJson(path: string): Promise<unknown> {
 }
 
 export async function loadOverrides(dir: string): Promise<Overrides> {
-  const [text, licensing, words, offerings] = await Promise.all(
+  const [text, licensing, words, offerings, perks] = await Promise.all(
     OVERRIDE_FILES.map((file) => readJson(join(dir, file))),
   );
   return {
     text: TextOverrides.parse(text),
     licensing: LicensingOverrides.parse(licensing),
     offerings: OfferingOverrides.parse(offerings),
+    perks: PerkOverrides.parse(perks),
     words: WordOverrides.parse(words).languages,
   };
 }

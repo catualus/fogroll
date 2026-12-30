@@ -92,14 +92,14 @@ describe("the game data", () => {
 
   it("has names in another language, and what they're called in English", async () => {
     const data = await loadGameData();
-    const inGerman = named(data, GERMAN);
+    const inGerman = named(data, GERMAN, "");
     expect(inGerman.index.snapshot.characters["k0"]!.name).toBe("Fräulein Dr. k0");
     expect(inGerman.english.characters["k0"]!.name).toBe("Character k0");
     // What there's no translation for stays as it is, and what's rolled from is the same.
     expect(inGerman.index.snapshot.items["medkit"]!.name).toBe("Item medkit");
     const ids = (d: typeof data) => d.index.characters.killer.map((c) => c.id);
     expect(ids(inGerman)).toEqual(ids(data));
-    expect(named(data, null)).toBe(data);
+    expect(named(data, null, "")).toBe(data);
   });
 
   it("says where it couldn't be downloaded from when there's no copy either", async () => {

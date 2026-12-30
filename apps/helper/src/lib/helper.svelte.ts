@@ -7,7 +7,7 @@
  * its own beside this one: the roller, results, scoreboard, Steam, overlay window, phone, sync,
  * language, news, Twitch, chat votes and the streak's own files.
  */
-import { DEFAULT_PREFS, type RoleChoice, type RollPrefs } from "@fogroll/engine";
+import { DEFAULT_PREFS, generalOwners, type RoleChoice, type RollPrefs } from "@fogroll/engine";
 import type { RemotePad } from "@fogroll/remote";
 import type { Role } from "@fogroll/schema";
 import {
@@ -97,8 +97,14 @@ export class Helper {
   readonly news = new News(this);
   /** The game data as it came, in English. */
   #data = $state.raw<GameData | null>(null);
-  /** The game data, with the names in the player's language. */
-  readonly data: GameData | null = $derived(this.#data && named(this.#data, this.language.words));
+  /** On its own, as most changes to the preferences leave it as it is. */
+  readonly #general = $derived(
+    this.#data ? generalOwners(this.#data.english, this.prefs.owned) : "",
+  );
+  /** The game data, with the names in the player's language and the perks as they have them. */
+  readonly data: GameData | null = $derived(
+    this.#data && named(this.#data, this.language.words, this.#general),
+  );
   dataError = $state<string | null>(null);
   /** The helper's own version; null until the start has asked. */
   version = $state<string | null>(null);

@@ -75,6 +75,7 @@ export function pullRequestBody(report: string, icons: { text: string }): string
     "",
     "- [ ] New DLC added to `licensedDlc` or `originalDlc` in `packages/sync/overrides/licensing.json`",
     "- [ ] Perk numbers upstream left out filled in `packages/sync/overrides/text.json`",
+    "- [ ] New perks given a category in `packages/sync/overrides/perks.json`, if upstream has none",
     "- [ ] New status effects given their word in each language in `packages/sync/overrides/words.json`",
     "- [ ] Missing icons added to `packages/sync/overrides/images.json`",
     "",

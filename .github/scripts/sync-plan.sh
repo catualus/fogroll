@@ -4,7 +4,8 @@
 # .github/workflows/sync.yml from the repository root, with GH_TOKEN set.
 #
 # Writes to GITHUB_OUTPUT:
-#   action  none, comment (someone's commits are on the branch), or propose
+#   action  none, propose, comment (someone's commits are on the branch), or withdraw (the data is
+#           main's again, so what the open pull request proposes is out of date)
 #   pr      the open pull request's number, or empty
 #   seen    the commit the branch is at, or empty
 #
@@ -23,14 +24,17 @@ decide() {
   exit 0
 }
 
-if git diff --quiet HEAD -- "$LOCK"; then
-  decide none "The data matches main; nothing to propose."
-fi
+main=false
+if git diff --quiet HEAD -- "$LOCK"; then main=true; fi
 
 seen=$(git ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)
 # Not a fork's branch of the same name.
 pr=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
   -q 'map(select(.isCrossRepository | not))[0].number // empty')
+
+if [ "$main" = true ] && [ -z "$pr" ]; then
+  decide none "The data matches main; nothing to propose."
+fi
 
 same=false
 if [ -n "$seen" ]; then
@@ -48,6 +52,9 @@ if [ -n "$pr" ]; then
     --jq '.[] | select(.parents | length == 1) | .commit.author.email')
   if [ "$(grep -cvxF "$BOT_EMAIL" <<<"$authors" || true)" -gt 0 ]; then
     decide comment "The pull request has commits from a person; it gets a comment instead."
+  fi
+  if [ "$main" = true ]; then
+    decide withdraw "The data matches main again; the open pull request is out of date."
   fi
   decide propose "The open pull request needs the new data."
 fi

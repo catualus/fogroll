@@ -75,7 +75,7 @@ describe("how it's said", () => {
     expect(withoutPerks("Nothing to undo.", null)).toBe("Nothing to undo.");
 
     // Names with full stops and commas of their own.
-    const german = lookUp(named(DATA, GERMAN), "c=k0&p=kg0.kg1")!;
+    const german = lookUp(named(DATA, GERMAN, ""), "c=k0&p=kg0.kg1")!;
     expect(loadoutWords(german)).toBe(
       "New loadout: Fräulein Dr. k0, with K. o., Stufe kg0, K. o., Stufe kg1.",
     );

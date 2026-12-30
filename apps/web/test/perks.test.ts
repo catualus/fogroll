@@ -60,6 +60,20 @@ describe("the perk browser", () => {
     expect(entries.map((e) => e.owner?.name)).toEqual([undefined, undefined, "Zoë Vasquez"]);
   });
 
+  it("finds a perk by both its names, when those without its character have it under another", () => {
+    const sprint = { ...snapshot.perks["sprint"]!, generalName: "Quick Start" };
+    const data = { ...snapshot, perks: { ...snapshot.perks, sprint } };
+    const general = { ...sprint, name: "Quick Start", ownerId: null };
+    const without = { ...data, perks: { ...data.perks, sprint: general } };
+    for (const shown of [data, without]) {
+      const list = perkEntries(shown, "survivor", data);
+      for (const query of ["sprint burst", "quick start"]) {
+        const found = filterPerks(list, { ...none, query });
+        expect(found.map((e) => e.perk)).toEqual([shown.perks["sprint"]]);
+      }
+    }
+  });
+
   it("finds perks by name, owner or effect, whatever the case or accents", () => {
     expect(names({ query: "sprint" })).toEqual(["Sprint Burst"]);
     expect(names({ query: "zoe" })).toEqual(["Sprint Burst"]);

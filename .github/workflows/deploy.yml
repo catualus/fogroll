@@ -2,10 +2,10 @@ name: Deploy
 
 # Every push to main: rebuild the game data that data/lock.json names, check that it matches the
 # lock, fetch icons and this week's Shrine of Secrets, then check and build side by side, and
-# publish to fogroll.catualus.dev. Also every Tuesday after the shrine changes.
+# publish to fogroll.catualus.dev. Also every Tuesday after the shrine changes (shrine.yml).
 # Server setup and the secrets this needs are in deploy/README.md.
 #
-#   prepare ──┬── check ──┬── publish
+#   prepare ──┬── check ──┬── publish ── shrine
 #             └── build ──┘
 #
 # Only publish can read the deploy secrets, and it runs none of the project's code or packages:
@@ -27,12 +27,9 @@ on:
       - .github/workflows/check.yml
       - .github/workflows/helper-release.yml
       - .github/workflows/helper-rust.yml
+      - .github/workflows/shrine.yml
       - .github/workflows/sync.yml
-  # The Shrine of Secrets changes on Tuesdays at 15:00 UTC: rebuild with the new one, and again a
-  # few hours later in case upstream hadn't caught up yet.
-  schedule:
-    - cron: "20 15 * * 2"
-    - cron: "30 18 * * 2"
+  # By hand, or from shrine.yml when the Shrine of Secrets has changed.
   workflow_dispatch:
 
 permissions:
@@ -51,6 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     # With no icon cache, downloading every image takes about 7 minutes.
     timeout-minutes: 30
+    outputs:
+      shrine: ${{ steps.shrine.outputs.ends }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +96,7 @@ jobs:
           LOCKED_HIT: ${{ steps.locked.outputs.cache-hit }}
         run: |
           if [ "$LOCKED_HIT" = "true" ]; then
-            # From the saved responses, with no baseline: the cached snapshot may be newer.
+            # From the saved responses, without the cached snapshot, which may be newer.
             rm -rf generated/snapshot.json generated/manifest.json
             pnpm sync:offline
           else
@@ -111,7 +110,12 @@ jobs:
 
       # Never fails the deploy: without a current shrine the site just leaves it out.
       - name: Shrine of Secrets
-        run: pnpm shrine
+        id: shrine
+        run: |
+          pnpm shrine
+          if [ -f generated/shrine.json ]; then
+            echo "ends=$(jq -r '.end[0:10]' generated/shrine.json)" >>"$GITHUB_OUTPUT"
+          fi
 
       # With the wiki down, the images from earlier runs are used. A new chapter's few missing
       # icons only warn (exit code 1): the site shows those without one. With many of a kind
@@ -280,3 +284,28 @@ jobs:
           done
           echo "::error::The server isn't serving this build (looked for $ENTRY and $DATA)."
           exit 1
+
+  # Marks that the site has this week's shrine, by the day it closes. The mark is a cache entry with
+  # nothing in it, which shrine-check.sh looks for: once it's there, Tuesday's checks stop deploying.
+  shrine:
+    name: Note the shrine
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.shrine != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: touch shrine-is-live
+
+      - name: Look for this week's mark
+        id: mark
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: shrine-is-live
+          key: shrine-${{ needs.prepare.outputs.shrine }}
+          lookup-only: true
+
+      - if: steps.mark.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: shrine-is-live
+          key: shrine-${{ needs.prepare.outputs.shrine }}

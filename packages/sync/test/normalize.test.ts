@@ -126,13 +126,55 @@ describe("normalize", () => {
     expect(snapshot.offerings["Off_Both"]?.unavailableFor).toEqual([]);
   });
 
-  it("errors when an offering's tag names an unknown killer", () => {
+  it("leaves out an offering whose tag names an unknown killer, and warns", () => {
     const raw = makeRaw();
     raw.offerings["Off_Both"] = {
       ...raw.offerings["Off_Both"]!,
       tags: ["not_available_for_ghost"],
     };
-    expect(codes(build(raw).log)).toContain("offering.unknown-killer");
+    const { snapshot, log } = build(raw);
+    expect(Object.keys(snapshot.offerings)).toEqual(["Off_Killer"]);
+    expect(log.errors).toEqual([]);
+    expect(log.warnings.map((w) => w.code)).toContain("offering.unknown-killer");
+  });
+
+  it("leaves out only the add-on, item or offering with a rarity or role it doesn't know", () => {
+    const raw = makeRaw();
+    raw.items["Item_Toolbox"]!.rarity = "mythic";
+    raw.addons["Addon_Snare_1"]!.rarity = "mythic";
+    raw.addons["Addon_Toolbox_1"]!.role = "spectator";
+    raw.offerings["Off_Both"]!.rarity = "mythic";
+    raw.offerings["Off_Killer"]!.role = "spectator";
+    const { snapshot, log } = build(raw);
+    expect([snapshot.items, snapshot.addons, snapshot.offerings]).toEqual([{}, {}, {}]);
+    expect(Object.keys(snapshot.perks)).toEqual(Object.keys(build().snapshot.perks));
+    expect(log.errors).toEqual([]);
+    expect(codes(log).filter((code) => code === "rarity.new")).toHaveLength(3);
+    expect(codes(log).filter((code) => code === "role.new")).toHaveLength(2);
+  });
+
+  it("gives a perk its general name, unless it's a general one already", () => {
+    const overrides = makeOverrides();
+    overrides.perks.generalNames = { Borrowed: "On Loan", Luck: "Chance", Gone: "Nothing" };
+    const { snapshot, log } = build(makeRaw(), overrides);
+    expect(snapshot.perks["Borrowed"]).toMatchObject({ name: "Borrowed", generalName: "On Loan" });
+    expect(snapshot.perks["Luck"]).not.toHaveProperty("generalName");
+    expect(log.warnings.filter((w) => w.code === "perk.unknown-listed")).toHaveLength(1);
+    expect(() => Snapshot.parse(snapshot)).not.toThrow();
+  });
+
+  it("takes a perk's categories from the overrides only while upstream has none", () => {
+    const raw = makeRaw();
+    raw.perks["Hide"]!.categories = null;
+    raw.perks["Mend"]!.categories = [];
+    const overrides = makeOverrides();
+    overrides.perks.categories = { Hide: ["concealment"], Sprint: ["navigation"] };
+    const { snapshot, log } = build(raw, overrides);
+    expect(snapshot.perks["Hide"]?.categories).toEqual(["concealment"]);
+    expect(snapshot.perks["Sprint"]?.categories).toEqual(["support"]);
+    expect(snapshot.perks["Mend"]?.categories).toEqual([]);
+    const without = log.warnings.filter((w) => w.code === "perk.no-category");
+    expect(without.map((w) => w.message)).toEqual([expect.stringContaining("perk Mend")]);
   });
 
   it("keeps DLC with unlocalized names, with a null name", () => {

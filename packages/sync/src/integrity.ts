@@ -14,7 +14,17 @@ export const PERKS_PER_CHARACTER = 3;
 /** A loadout needs four distinct perks, so each role needs at least that many. */
 export const MIN_PERKS_PER_ROLE = 4;
 
-export function checkIntegrity(snapshot: Snapshot, previous: Snapshot | null, log: IssueLog): void {
+/** How many entries each collection has. */
+export function countEntries(snapshot: Snapshot): Record<string, number> {
+  return Object.fromEntries(COLLECTIONS.map((name) => [name, Object.keys(snapshot[name]).length]));
+}
+
+/** `before` is how many entries each collection had, or null when nothing says. */
+export function checkIntegrity(
+  snapshot: Snapshot,
+  before: Readonly<Record<string, number>> | null,
+  log: IssueLog,
+): void {
   const parsed = Snapshot.safeParse(snapshot);
   if (!parsed.success) {
     for (const issue of parsed.error.issues.slice(0, 50)) {
@@ -110,14 +120,13 @@ export function checkIntegrity(snapshot: Snapshot, previous: Snapshot | null, lo
     }
   }
 
-  if (previous !== null) {
-    for (const name of COLLECTIONS) {
-      const before = Object.keys(previous[name]).length;
-      const after = Object.keys(snapshot[name]).length;
-      if (after < before * (1 - MAX_SHRINK)) {
+  if (before !== null) {
+    for (const [name, now] of Object.entries(countEntries(snapshot))) {
+      const last = before[name] ?? 0;
+      if (now < last * (1 - MAX_SHRINK)) {
         log.error(
           "count.drop",
-          `${name} shrank from ${before} to ${after} (more than ${MAX_SHRINK * 100}%); upstream may be broken`,
+          `${name} shrank from ${last} to ${now} (more than ${MAX_SHRINK * 100}%); upstream may be broken`,
         );
       }
     }

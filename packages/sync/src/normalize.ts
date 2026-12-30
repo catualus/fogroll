@@ -47,12 +47,16 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/**
+ * The versions of the lists the snapshot is made from. Upstream has more (cosmetics, the rift), and
+ * those changing alone is nothing new here.
+ */
 export function normalizeVersions(raw: RawData["versions"]): Snapshot["upstreamVersions"] {
   return sortedRecord(
-    Object.entries(raw).map(([name, v]) => [
-      name,
-      { version: v.version, lastUpdate: v.lastupdate },
-    ]),
+    VERSIONED_DATASETS.flatMap((name) => {
+      const v = raw[name];
+      return v ? [[name, { version: v.version, lastUpdate: v.lastupdate }] as const] : [];
+    }),
   );
 }
 
@@ -72,11 +76,24 @@ export function normalize(
     log.error("role.unknown", `${context}: unknown role "${value}"`);
     return null;
   };
-  const parseRarity = (value: string, context: string): Rarity => {
-    const parsed = Rarity.safeParse(value);
-    if (parsed.success) return parsed.data;
-    log.error("rarity.unknown", `${context}: unknown rarity "${value}"`);
-    return "none";
+  /**
+   * The role and rarity of an add-on, item or offering; null when upstream has a word for one that
+   * isn't known here. Nothing else needs that entry, so only it is left out, and the rest of the
+   * update goes on. If upstream renames one that many have, the collection shrinks too much to pass
+   * the integrity checks.
+   */
+  const parseKind = (
+    { role, rarity }: { role: string | null; rarity: string },
+    context: string,
+  ): { role: Role | null; rarity: Rarity } | null => {
+    const kind = { role: Role.nullable().safeParse(role), rarity: Rarity.safeParse(rarity) };
+    if (kind.role.success && kind.rarity.success) {
+      return { role: kind.role.data, rarity: kind.rarity.data };
+    }
+    if (!kind.role.success) log.warn("role.new", `${context}: unknown role "${role}"; left out`);
+    if (!kind.rarity.success)
+      log.warn("rarity.new", `${context}: unknown rarity "${rarity}"; left out`);
+    return null;
   };
 
   // DLC ids are referenced with inconsistent letter case upstream (e.g. "SUSHI_CHPTR40" vs
@@ -151,6 +168,12 @@ export function normalize(
 
   // --- Perks ---------------------------------------------------------------------------------
   const perks = new Map<string, Perk>();
+  const { generalNames, categories } = overrides.perks;
+  for (const listed of new Set([...Object.keys(generalNames), ...Object.keys(categories)])) {
+    if (!Object.hasOwn(raw.perks, listed)) {
+      log.warn("perk.unknown-listed", `overrides/perks.json lists unknown perk "${listed}"`);
+    }
+  }
   for (const [id, p] of Object.entries(raw.perks)) {
     const context = `perk ${id} (${p.name})`;
     const role = parseRole(p.role, context);
@@ -174,12 +197,22 @@ export function normalize(
       );
     }
 
+    const sorted = p.categories?.length ? p.categories : (categories[id] ?? []);
+    if (sorted.length === 0) {
+      log.warn(
+        "perk.no-category",
+        `${context}: no category, so no themed build has it; add one to overrides/perks.json`,
+      );
+    }
+
+    const generalName = ownerId === null ? undefined : generalNames[id];
     perks.set(id, {
       id,
       name,
       role,
       ownerId,
-      categories: p.categories ?? [],
+      ...(generalName !== undefined && { generalName }),
+      categories: sorted,
       teachableLevel: Number.isInteger(p.teachable) ? p.teachable : null,
       descriptionHtml: html,
       iconAsset: p.image,
@@ -223,11 +256,13 @@ export function normalize(
       log.warn("item.not-survivor", `${context}: role "${i.role}" for a loadout item; left out`);
       continue;
     }
+    const kind = parseKind(i, context);
+    if (kind === null) continue;
     items.set(id, {
       id,
       name,
       itemType: i.item_type,
-      rarity: parseRarity(i.rarity, context),
+      rarity: kind.rarity,
       inBloodweb: i.bloodweb !== 0,
       event: i.event,
       iconAsset: i.image,
@@ -243,8 +278,12 @@ export function normalize(
       log.warn("addon.no-name", `${context}: no usable name; left out`);
       continue;
     }
-    const role = parseRole(a.role, context);
-    if (role === null) continue;
+    const known = parseKind(a, context);
+    if (known === null) continue;
+    if (known.role === null) {
+      log.warn("addon.no-role", `${context}: no role; left out`);
+      continue;
+    }
 
     let kind: Addon["kind"];
     if (a.type === "itemaddon") kind = "item";
@@ -257,11 +296,11 @@ export function normalize(
     addons.set(id, {
       id,
       name,
-      role,
+      role: known.role,
       kind,
       itemType: a.item_type,
       parentIds: a.parents ?? [],
-      rarity: parseRarity(a.rarity, context),
+      rarity: known.rarity,
       inBloodweb: a.bloodweb !== 0,
       iconAsset: a.image,
     });
@@ -287,27 +326,27 @@ export function normalize(
       log.warn("offering.no-name", `${context}: no usable name; left out`);
       continue;
     }
-    let role: Offering["role"] = "both";
-    if (o.role !== null) {
-      const parsed = parseRole(o.role, context);
-      if (parsed === null) continue;
-      role = parsed;
-    }
+    const kind = parseKind(o, context);
+    if (kind === null) continue;
+    const role: Offering["role"] = kind.role ?? "both";
     const tags = o.tags ?? [];
     const unavailableFor: string[] = [];
+    let unknownKiller = false;
     for (const tag of tags) {
       const codename = /^not_available_for_(.+)$/.exec(tag)?.[1];
       if (codename === undefined) continue;
       const killerId = killerByCodename.get(codename.toLowerCase());
       if (killerId === undefined) {
-        log.error(
+        unknownKiller = true;
+        log.warn(
           "offering.unknown-killer",
-          `${context}: tag "${tag}" names no known killer, so the offering could be rolled for one who can't use it`,
+          `${context}: tag "${tag}" names no known killer, so it could be rolled for one who can't use it; left out`,
         );
       } else {
         unavailableFor.push(killerId);
       }
     }
+    if (unknownKiller) continue;
     // Points for both sides have only ever come with events, but for the permanent ones listed.
     const looksLikeEvent = role === "both" && o.type === "points" && !permanent.has(id);
     if (looksLikeEvent && !ofEvent.has(id) && !retired.has(id)) {
@@ -321,7 +360,7 @@ export function normalize(
       name,
       role,
       category: o.type,
-      rarity: parseRarity(o.rarity, context),
+      rarity: kind.rarity,
       retired: o.retired !== 0 || retired.has(id),
       event: ofEvent.has(id) || looksLikeEvent,
       tags,

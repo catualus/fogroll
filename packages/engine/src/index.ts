@@ -35,6 +35,7 @@ export {
   type RollSettings,
   type Slot,
 } from "./roll.ts";
+export { asOwned, generalOwners } from "./ownership.ts";
 export {
   DEFAULT_PREFS,
   isDefaultPrefs,

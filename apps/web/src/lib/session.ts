@@ -5,6 +5,7 @@
 import type { SlotStore } from "@fogroll/remote";
 import { Forgetful } from "./forgetful.svelte.ts";
 import { HISTORY_KEY, RollHistory } from "./history.svelte.ts";
+import { owned } from "./owned.svelte.ts";
 import { Settings, SETTINGS_KEY } from "./settings.svelte.ts";
 import { SiteSync, SYNC_KEY } from "./sync.svelte.ts";
 
@@ -63,3 +64,4 @@ export class Session {
 }
 
 export const session = new Session();
+owned.read = () => session.settings.owned;

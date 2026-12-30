@@ -1,0 +1,38 @@
+name: Shrine of Secrets
+
+# The Shrine of Secrets changes on Tuesdays at 15:00 UTC, and the site gets the new one from a
+# deploy. GitHub starts scheduled runs whenever it has room, which has been five to nine hours late,
+# so checks are planned all day: whichever comes first after the change starts the deploy, and the
+# others end within seconds.
+
+on:
+  schedule:
+    - cron: "41 6-19 * * 2" # hourly on Tuesdays, off the hour to spread load
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shrine
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Look for the new shrine
+    if: github.repository == 'catualus/fogroll' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # see earlier deploys and their marks, and start one
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/shrine-check.sh

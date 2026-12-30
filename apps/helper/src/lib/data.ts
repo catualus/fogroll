@@ -5,7 +5,7 @@
  * The site publishes /helper/latest.json (not cached) naming the current snapshot file, whose
  * name is its content hash; only a new name means new data.
  */
-import { createIndex, translate, type EngineIndex } from "@fogroll/engine";
+import { asOwned, createIndex, translate, type EngineIndex } from "@fogroll/engine";
 import type { Shrine, Snapshot, Translation } from "@fogroll/schema";
 import { loadText, saveText } from "./bridge.ts";
 
@@ -66,7 +66,7 @@ export interface GameData {
   meta: DataMeta;
   /** The data as it comes, in English. */
   english: Snapshot;
-  /** What's rolled from and shown, with the names in the player's language. */
+  /** What's rolled from and shown: the names in the player's language, the perks as they have them. */
   index: EngineIndex;
   icons: Icons;
   /** live: fetched now. cache: the site couldn't be reached, so the saved copy. */
@@ -112,9 +112,14 @@ function build(meta: DataMeta, text: string, source: GameData["source"]): GameDa
   };
 }
 
-/** The same data with the names in the language of `words`; as it comes without any. */
-export function named(data: GameData, words: Translation | null): GameData {
-  return words ? { ...data, index: createIndex(translate(data.english, words)) } : data;
+/**
+ * The same data with the names in the language of `words` (as they come without any), and with the
+ * perks of `general`, the engine's `generalOwners`, as the general ones this player has.
+ */
+export function named(data: GameData, words: Translation | null, general: string): GameData {
+  if (!words && general === "") return data;
+  const translated = words ? translate(data.english, words) : data.english;
+  return { ...data, index: createIndex(asOwned(translated, general)) };
 }
 
 /**

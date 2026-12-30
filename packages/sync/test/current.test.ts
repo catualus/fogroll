@@ -36,6 +36,12 @@ describe("isCurrent", () => {
     expect(isCurrent(updated(), built())).toBe(false);
   });
 
+  it("holds when only lists the snapshot doesn't use changed", () => {
+    const raw = makeRaw();
+    raw.versions["archives"]!.lastupdate = 99;
+    expect(isCurrent(raw, built())).toBe(true);
+  });
+
   it("doesn't hold for anything else than those two datasets", () => {
     expect(isCurrent({ versions: null, killswitch: null }, built())).toBe(false);
   });

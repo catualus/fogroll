@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opens or updates the daily sync's pull request, as sync-plan.sh decided. This job may write to
+# Opens, updates or closes the daily sync's pull request, as sync-plan.sh decided. This job may write to
 # the repository, so it runs git and gh only, no packages, and takes what the sync made as plain
 # files. Run by .github/workflows/sync.yml from the repository root.
 #
@@ -25,6 +25,15 @@ if [ "$ACTION" = comment ]; then
     exit 0
   fi
   gh pr comment "$PR" --body "The game data changed again upstream (now game $version, \`${hash:0:12}\`). This branch has commits from a person, so the sync won't overwrite it: run \`pnpm sync\` on this branch and push the new \`$LOCK\`."
+  exit 0
+fi
+
+if [ "$ACTION" = withdraw ]; then
+  # GitHub closes a pull request whose branch goes. The branch must: a closed one that's still there
+  # means a person turned that data down, and it wouldn't be proposed again (sync-plan.sh).
+  gh auth setup-git
+  git push --quiet --force-with-lease="$BRANCH:$SEEN" origin ":$BRANCH"
+  gh pr comment "$PR" --body "Closed by the daily data sync: upstream has gone back to the data the site already has, so there's nothing to merge. If it changes again, a new pull request follows."
   exit 0
 fi
 

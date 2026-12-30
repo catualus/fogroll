@@ -210,6 +210,7 @@ export function makeOverrides(): Overrides {
       licensedCharacters: [],
     },
     offerings: { retired: [], event: [], permanent: ["Off_Both"] },
+    perks: { generalNames: {}, categories: {} },
     words: {
       de: {
         decimal: ",",

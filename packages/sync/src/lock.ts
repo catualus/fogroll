@@ -11,6 +11,12 @@
  */
 import { createHash } from "node:crypto";
 import type { Manifest, Snapshot } from "@fogroll/schema";
+import { z } from "zod";
+
+/** What a sync needs of the lock that's there: how many entries each collection had. */
+export const LockCounts = z.looseObject({
+  counts: z.record(z.string(), z.number().int().nonnegative()),
+});
 
 export interface DataLock {
   schemaVersion: number;

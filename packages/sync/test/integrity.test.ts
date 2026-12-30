@@ -1,6 +1,6 @@
 import type { Snapshot } from "@fogroll/schema";
 import { describe, expect, it } from "vitest";
-import { checkIntegrity } from "../src/integrity.ts";
+import { checkIntegrity, countEntries } from "../src/integrity.ts";
 import { IssueLog } from "../src/issues.ts";
 import { normalize } from "../src/normalize.ts";
 import { FIXED_NOW, KILLER_ID, makeOverrides, makeRaw } from "./fixture.ts";
@@ -11,7 +11,7 @@ function goodSnapshot(): Snapshot {
 
 function check(snapshot: Snapshot, previous: Snapshot | null = null) {
   const log = new IssueLog();
-  checkIntegrity(snapshot, previous, log);
+  checkIntegrity(snapshot, previous && countEntries(previous), log);
   return log;
 }
 

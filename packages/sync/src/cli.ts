@@ -13,14 +13,14 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { COLLECTIONS, Manifest, SCHEMA_VERSION, Snapshot } from "@fogroll/schema";
+import { Manifest, SCHEMA_VERSION, Snapshot } from "@fogroll/schema";
 import { readUpstream } from "./current.ts";
 import { fetchJson } from "./fetch.ts";
-import { checkIntegrity } from "./integrity.ts";
+import { checkIntegrity, countEntries } from "./integrity.ts";
 import { readJsonIfExists, toJson, writeFileAtomic } from "./io.ts";
 import { IssueLog } from "./issues.ts";
 import { buildLanguages, readLanguages, type LanguageSource } from "./languages.ts";
-import { buildLock } from "./lock.ts";
+import { buildLock, LockCounts } from "./lock.ts";
 import { normalize } from "./normalize.ts";
 import { loadOverrides, OVERRIDE_FILES } from "./overrides.ts";
 import { buildReport } from "./report.ts";
@@ -59,6 +59,16 @@ async function readPrevious(): Promise<{ snapshot: Snapshot | null; manifest: Ma
     snapshot: snapshot.success ? snapshot.data : null,
     manifest: manifest.success ? manifest.data : null,
   };
+}
+
+/**
+ * How many entries each collection had, for the check that none was cut short. From the lock, as
+ * that is always there and was reviewed, while the last snapshot can be gone from CI's cache.
+ */
+async function readCounts(last: Snapshot | null): Promise<Record<string, number> | null> {
+  const lock = LockCounts.safeParse(await readSaved(LOCK_FILE));
+  if (lock.success) return lock.data.counts;
+  return last && countEntries(last);
 }
 
 /** Asks upstream for one list, with a pause before the next. */
@@ -149,7 +159,7 @@ async function main(): Promise<number> {
   }
 
   const { snapshot } = normalize(parsed.data, overrides, new Date(), issues);
-  checkIntegrity(snapshot, previous.snapshot, issues);
+  checkIntegrity(snapshot, await readCounts(previous.snapshot), issues);
 
   const ok = issues.errors.length === 0;
   const lists = ok
@@ -169,9 +179,7 @@ async function main(): Promise<number> {
       gameVersion: snapshot.gameVersion,
       generatedAt: snapshot.generatedAt,
       upstreamVersions: snapshot.upstreamVersions,
-      counts: Object.fromEntries(
-        COLLECTIONS.map((name) => [name, Object.keys(snapshot[name]).length]),
-      ),
+      counts: countEntries(snapshot),
       overridesHash,
       languages: Object.fromEntries(languages.map((l) => [l.translation.language, l.state])),
       sources: [{ name: "dbd.tricky.lol", url: API_BASE }],

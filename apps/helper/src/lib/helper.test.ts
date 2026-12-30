@@ -3,7 +3,7 @@
  * package's tests are "seen" by the watcher, and what's saved lands in `rust.files`. The game
  * data is the engine tests' made-up one, or none at all, as when offline.
  */
-import { DEFAULT_PREFS, serializePrefs } from "@fogroll/engine";
+import { createIndex, DEFAULT_PREFS, serializePrefs } from "@fogroll/engine";
 import {
   brief,
   deriveKeys,
@@ -985,6 +985,34 @@ describe("names in the language of the game", () => {
     arrive();
     await vi.waitFor(() => expect(helper.view.lang).toBe("de"));
     expect(helper.shown!.character).toMatchObject({ id: inEnglish.id, name: /^Fräulein Dr\. / });
+  });
+
+  it("give way to a perk's other name for a player without its character", async () => {
+    const english = structuredClone(DATA.english);
+    for (const perk of Object.values(english.perks)) {
+      if (perk.ownerId !== null) perk.generalName = `General ${perk.id}`;
+    }
+    rust.data = { ...WITH_GERMAN, english, index: createIndex(english) };
+    rust.language = "de";
+    site();
+    const helper = await started();
+    press("reroll");
+    const build = () => [helper.shown!.character.id, ...helper.shown!.perks.map((p) => p.id)];
+    const rolled = build();
+    const perks = () => Object.values(helper.data!.index.snapshot.perks);
+    expect(perks().some((p) => p.name.startsWith("General "))).toBe(false);
+
+    helper.setPrefs({ ...helper.prefs, owned: ["k0"], perkPool: "owned" });
+    const general = perks().filter((p) => p.name.startsWith("General "));
+    expect(general.length).toBeGreaterThan(0);
+    expect(general.every((p) => p.ownerId === null && p.generalName === p.name)).toBe(true);
+    expect(perks().filter((p) => p.ownerId !== null)).toHaveLength(3);
+    // The same build, only called what this player's game calls it.
+    expect(build()).toEqual(rolled);
+
+    const before = helper.data;
+    helper.setPrefs({ ...helper.prefs, banned: ["k1"] });
+    expect(helper.data).toBe(before);
   });
 });
 

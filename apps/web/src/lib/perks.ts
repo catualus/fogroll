@@ -40,7 +40,8 @@ export function plainText(html: string): string {
 
 /**
  * Every perk of a side, by name. With the names in another language, `english` is the data they
- * were laid over: guides and streams mostly use the English ones, so those are found too.
+ * were laid over: guides and streams mostly use the English ones, so those are found too. A perk
+ * with another name for those without its character is found by both.
  */
 export function perkEntries(snapshot: Snapshot, role: Role, english = snapshot): PerkEntry[] {
   const disabled = new Set(snapshot.disabled.map((d) => d.id));
@@ -53,6 +54,7 @@ export function perkEntries(snapshot: Snapshot, role: Role, english = snapshot):
         owner?.name,
         plainText(perk.descriptionHtml),
         english.perks[perk.id]?.name,
+        perk.generalName,
         owner && english.characters[owner.id]?.name,
       ];
       return {

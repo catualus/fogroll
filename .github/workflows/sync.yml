@@ -2,7 +2,8 @@ name: Data sync
 
 # Once a day, checks dbd.tricky.lol for new game data (two requests when nothing changed). When
 # the data changes, opens a pull request that updates data/lock.json, with the sync report as
-# its description. Merging it deploys the new data (deploy.yml).
+# its description. Merging it deploys the new data (deploy.yml). When the data goes back to what
+# main has before that, the pull request is closed again.
 #
 #   sync ── propose
 #
@@ -35,6 +36,7 @@ jobs:
       action: ${{ steps.plan.outputs.action }}
       pr: ${{ steps.plan.outputs.pr }}
       seen: ${{ steps.plan.outputs.seen }}
+      refused: ${{ steps.sync.outputs.refused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,9 +59,9 @@ jobs:
           path: .cache/raw
           key: lock-${{ hashFiles('data/lock.json') }}
 
-      # The last snapshot lets the sync stop after two requests when nothing changed, and is
-      # the baseline its integrity checks compare against. .cache holds the raw responses and
-      # the original icon images, so icons aren't downloaded again.
+      # The last snapshot lets the sync stop after two requests when nothing changed, and is what
+      # its report compares with. .cache holds the raw responses and the original icon images, so
+      # icons aren't downloaded again.
       - name: Restore the last data
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -83,7 +85,13 @@ jobs:
         id: sync
         run: |
           before=$(sha256sum generated/manifest.json 2>/dev/null || true)
-          pnpm sync
+          code=0
+          pnpm sync || code=$?
+          if [ "$code" != 0 ]; then
+            # 1 when it refused the data, 2 when it couldn't get it (cli.ts).
+            [ "$code" != 1 ] || echo "refused=true" >>"$GITHUB_OUTPUT"
+            exit "$code"
+          fi
           after=$(sha256sum generated/manifest.json 2>/dev/null || true)
           echo "rebuilt=$([ "$before" != "$after" ] && echo true || echo false)" >>"$GITHUB_OUTPUT"
 
@@ -165,13 +173,13 @@ jobs:
           key: data-${{ github.run_id }}
 
   propose:
-    name: Open or update the pull request
+    name: Open, update or close the pull request
     needs: sync
-    if: needs.sync.outputs.action == 'propose' || needs.sync.outputs.action == 'comment'
+    if: contains(fromJSON('["propose", "comment", "withdraw"]'), needs.sync.outputs.action)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # push the sync/data branch
+      contents: write # push or delete the sync/data branch
       pull-requests: write # open, update or comment on its PR
     steps:
       # The token isn't left in .git/config; the script hands it to git just for its push.
@@ -192,7 +200,7 @@ jobs:
         run: bash .github/scripts/sync-pr.sh "$RUNNER_TEMP/pull-request"
 
   alert:
-    name: Raise an issue after 3 failures
+    name: Raise an issue if it's needed
     needs: [sync, propose]
     if: failure()
     runs-on: ubuntu-latest
@@ -209,5 +217,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          REFUSED: ${{ needs.sync.outputs.refused }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash .github/scripts/sync-alert.sh

@@ -2,10 +2,11 @@
  * Loads the game data in the browser. It's a separate, content-hashed file (not bundled into the
  * page) so it can be cached forever and the page itself stays small.
  */
-import { createIndex, translate, type EngineIndex } from "@fogroll/engine";
+import { asOwned, createIndex, generalOwners, translate, type EngineIndex } from "@fogroll/engine";
 import type { Shrine, Snapshot } from "@fogroll/schema";
 import meta from "./generated/data.json";
 import { Language } from "./language.svelte.ts";
+import { owned } from "./owned.svelte.ts";
 import { siteFile } from "./site.ts";
 
 export { meta };
@@ -30,10 +31,18 @@ export class SiteData {
   /** The game data as it comes, in English. Searches look there too. */
   readonly english: Snapshot;
   readonly icons: Icons;
-  /** The same in the language shown: another one picked changes the pages at once. */
-  readonly index: EngineIndex = $derived.by(() =>
-    createIndex(language.words ? translate(this.english, language.words) : this.english),
-  );
+  /** On its own, as most changes to who's owned leave it as it is. */
+  readonly #general = $derived.by(() => generalOwners(this.english, owned.read()));
+  /**
+   * The same in the language shown, with the perks as the visitor has them in the game: another
+   * language or other characters picked change the pages at once.
+   */
+  readonly index: EngineIndex = $derived.by(() => {
+    const { words } = language;
+    return createIndex(
+      asOwned(words ? translate(this.english, words) : this.english, this.#general),
+    );
+  });
 
   constructor(english: Snapshot, icons: Icons) {
     this.english = english;
