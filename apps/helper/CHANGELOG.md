@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.17
 
 - Offerings that are no longer in the game aren't rolled anymore, nor are those that only come with an
   event. With sync on, the website's settings can bring both back.
