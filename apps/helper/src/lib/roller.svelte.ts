@@ -16,10 +16,12 @@ import {
   type Loadout,
   type Locks,
   type RoleChoice,
+  type RollError,
+  type RollPrefs,
   type RollSettings,
   type Slot,
 } from "@fogroll/engine";
-import { ironmanLeft, setLoadout } from "@fogroll/streak";
+import { ironmanLeft, setLoadout, type Mode } from "@fogroll/streak";
 import type { Helper } from "./helper.svelte.ts";
 import { loadoutWords, nameIn } from "./loadout.ts";
 
@@ -38,14 +40,32 @@ type Uses = Pick<
   | "streak"
 >;
 
+/** How something is kept out of rolls: for good, or until the helper closes. */
+type How = "ban" | "skip";
+
 export class Roller {
   readonly #helper: Uses;
-  /** Why the last roll failed, if it did. */
-  problem = $state<string | null>(null);
+  /** The last roll, if it failed: why, and what was asked for. */
+  #failed = $state.raw<{
+    why: string;
+    prefs: RollPrefs;
+    role: RoleChoice;
+    mode: Mode;
+  } | null>(null);
   /** Ids skipped for now: left out while there's anything else, until the helper closes. */
   avoided = $state.raw<ReadonlySet<string>>(new Set());
-  /** What was just banned or skipped from a slot, to offer an undo. */
-  lastDrop = $state<{ id: string; name: string; how: "ban" | "skip" } | null>(null);
+  /**
+   * What was just banned or skipped from a slot, to offer an undo. `was`: how it was kept out
+   * before. `from` and `to`: the loadout it was in, and the one that came of dropping it.
+   */
+  lastDrop = $state.raw<{
+    id: string;
+    name: string;
+    how: How;
+    was: How | null;
+    from: string | null;
+    to: string | null;
+  } | null>(null);
   /** The loadouts rolled before this one this session, newest first, for "no repeats". */
   #recent: string[] = [];
   /** What this one was before its single re-rolls, newest first: left out too, but less strictly. */
@@ -53,6 +73,25 @@ export class Roller {
 
   constructor(helper: Uses) {
     this.#helper = helper;
+  }
+
+  /**
+   * Why the last roll failed, if it did. No longer once something else would be rolled from: a
+   * killer unbanned, here or on the website, or the other side chosen.
+   */
+  get problem(): string | null {
+    const { prefs, streak } = this.#helper;
+    const failed = this.#failed;
+    if (failed?.prefs !== prefs || failed.role !== streak.role || failed.mode !== streak.mode) {
+      return null;
+    }
+    return failed.why;
+  }
+
+  #fail(error: RollError) {
+    const { prefs, streak } = this.#helper;
+    const { role, mode } = streak;
+    this.#failed = { why: describeRollError(error), prefs, role, mode };
   }
 
   /** Rolls a new character and build (in Ironman, the next killer), and says what came of it. */
@@ -103,7 +142,7 @@ export class Roller {
     const settings = this.#settingsFor(current.role, current.challenge?.kind ?? "none");
     const result = rerollSlot(helper.data.index, settings, current, slot, newSeed());
     if (!result.ok) {
-      this.problem = describeRollError(result.error);
+      this.#fail(result.error);
       return;
     }
     const before = nameIn(helper.shown, slot);
@@ -120,30 +159,60 @@ export class Roller {
    * Bans what's in a slot (never rolled again, here or synced to the website), or skips it until
    * the helper closes, and rolls something else in its place.
    */
-  dropFrom(slot: Slot, id: string, name: string, how: "ban" | "skip") {
+  dropFrom(slot: Slot, id: string, name: string, how: How) {
     if (!this.canChange(slot) || id === NO_ITEM) return;
-    const helper = this.#helper;
-    const { prefs } = helper;
-    if (how === "ban") helper.setPrefs({ ...prefs, banned: [...prefs.banned, id] });
-    else this.avoided = new Set([...this.avoided, id]);
+    const { streak } = this.#helper;
+    const was = this.#howOut(id);
+    // It can be on show and banned already, as in a loadout from before the ban: it stays banned.
+    const now = was === "ban" ? was : how;
+    this.#keepOut(id, now);
     this.rerollSlot(slot);
-    // The Bans panel says so, with an undo.
-    this.lastDrop = { id, name, how };
+    // The Bans panel says so, with an undo. Kept out so already, it was only rolled again.
+    const to = this.#helper.streak.loadout;
+    this.lastDrop = now === was ? null : { id, name, how, was, from: streak.loadout, to };
   }
 
-  /** Takes back a ban or skip: the last one, or any from the list. */
+  /** Takes back the last ban or skip, and brings its loadout back if nothing changed that since. */
+  undoDrop() {
+    const helper = this.#helper;
+    if (!this.lastDrop) return;
+    const { id, name, how, was, from, to } = this.lastDrop;
+    this.lastDrop = null;
+    this.#keepOut(id, was);
+    const back = from !== to && helper.streak.loadout === to;
+    if (back) {
+      // As if it had never been re-rolled, for "no repeats" too.
+      this.#tuned = this.#tuned.slice(1);
+      helper.setStreak(setLoadout(helper.streak, from));
+    }
+    helper.announcement = `Took back the ${how}${back ? `, and ${name} is in your loadout again` : ""}.`;
+  }
+
+  /** Lifts a ban or skip from the list. */
   unban(id: string) {
+    this.#keepOut(id, null);
+    if (this.lastDrop?.id === id) this.lastDrop = null;
+  }
+
+  #howOut(id: string): How | null {
+    if (this.#helper.prefs.banned.includes(id)) return "ban";
+    return this.avoided.has(id) ? "skip" : null;
+  }
+
+  /** Bans `id`, skips it, or neither: never both, as a ban goes further. */
+  #keepOut(id: string, how: How | null) {
     const helper = this.#helper;
     const { prefs } = helper;
-    if (prefs.banned.includes(id)) {
-      helper.setPrefs({ ...prefs, banned: prefs.banned.filter((b) => b !== id) });
+    if (prefs.banned.includes(id) !== (how === "ban")) {
+      const others = prefs.banned.filter((b) => b !== id);
+      helper.setPrefs({ ...prefs, banned: how === "ban" ? [...others, id] : others });
     }
-    if (this.avoided.has(id)) {
+    if (this.avoided.has(id) !== (how === "skip")) {
       const next = new Set(this.avoided);
-      next.delete(id);
+      if (how === "skip") next.add(id);
+      else next.delete(id);
       this.avoided = next;
     }
-    if (this.lastDrop?.id === id) this.lastDrop = null;
   }
 
   /**
@@ -168,7 +237,7 @@ export class Roller {
     if (!data) return false;
     const result = roll(data.index, this.#settingsFor(role), newSeed(), locks);
     if (!result.ok) {
-      this.problem = describeRollError(result.error);
+      this.#fail(result.error);
       return false;
     }
     this.#show(result.loadout);
@@ -183,7 +252,7 @@ export class Roller {
     const { killers, shown, streak } = this.#helper;
     const left = ironmanLeft(streak, killers);
     if (left.length === 0) {
-      this.problem = describeRollError({ code: "no-characters", role: "killer" });
+      this.#fail({ code: "no-characters", role: "killer" });
       return false;
     }
     const current = shown?.character.id;
@@ -206,7 +275,7 @@ export class Roller {
       this.#recent = after(this.#recent);
       this.#tuned = [];
     }
-    this.problem = null;
+    this.#failed = null;
     this.#helper.setStreak(setLoadout(streak, encodeLoadout(loadout)));
   }
 

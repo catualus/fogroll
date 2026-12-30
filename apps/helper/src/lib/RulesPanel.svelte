@@ -243,7 +243,11 @@
     <!-- Last, so it shows next to whatever was just changed. -->
     <div class="mt-3 rounded-md border-l-4 border-stain bg-raised px-4 py-3" role="alert">
       <p>
-        Change the rules? Your streak of {helper.summary.current} ends; your best stays.
+        Change the rules?
+        <!-- A result by hotkey can have ended it since this was asked. -->
+        {#if helper.summary.current > 0}
+          Your streak of {helper.summary.current} ends; your best stays.
+        {/if}
       </p>
       <div class="mt-2 flex flex-wrap gap-2">
         <button

@@ -62,10 +62,20 @@ export class Results {
   /** The last result, for the overlay to show off; its id goes up with every one. */
   last = $state.raw<CardView["last"]>(null);
   #count = 0;
-  /** The streak before the last fix from History, or a missed match put in: to be taken back. */
-  fixedFrom = $state.raw<StreakState | null>(null);
-  /** The result of the missed match put in, when that's what `fixedFrom` takes back. */
-  #missed: Result | null = null;
+  /**
+   * The last change to the past: a fix from History, going back to a daily copy, or a missed match
+   * put in. To be taken back until the streak changes in another way.
+   */
+  fixed = $state.raw<{
+    /** The streak before it. */
+    from: StreakState;
+    /** What was said of it. */
+    said: string;
+    /** The day of the copy gone back to. */
+    day?: string;
+    /** The result of the missed match put in. */
+    missed?: Result;
+  } | null>(null);
   /** The match (its `at`) entered with another loadout on show, which stayed: undo leaves it too. */
   #left: number | null = null;
   /**
@@ -154,8 +164,7 @@ export class Results {
     if (this.#entered) this.#entered.said = note;
     // Won with the killer on show already, it turns out.
     if (helper.streak.mode === "ironman") this.#ironmanOn();
-    this.fixedFrom = before;
-    this.#missed = result;
+    this.fixed = { from: before, said: helper.announcement, missed: result };
   }
 
   voidMatch(ago = 0) {
@@ -352,8 +361,7 @@ export class Results {
       if (kept && was.loadout === before.loadout) helper.announcement += ` ${helper.roller.next()}`;
     }
     // After any new loadout, which is a change of its own: taking the fix back undoes both.
-    this.fixedFrom = before;
-    this.#missed = null;
+    this.fixed = { from: before, said: helper.announcement };
   }
 
   /** Puts back the streak a daily copy holds; undoFix takes that back too. */
@@ -361,27 +369,27 @@ export class Results {
     const helper = this.#helper;
     const before = helper.streak;
     helper.setStreak(copy);
-    this.fixedFrom = before;
-    this.#missed = null;
     this.last = null;
     helper.announcement = `The streak from the start of ${dayName(day)} is back. Streak ${helper.summary.current}.`;
+    this.fixed = { from: before, said: helper.announcement, day };
   }
 
   /** Takes back the last fix, or going back to a daily copy, if nothing was entered since. */
   undoFix() {
     const helper = this.#helper;
-    if (!this.fixedFrom) return;
-    helper.setStreak(this.fixedFrom);
+    if (!this.fixed) return;
+    helper.setStreak(this.fixed.from);
     helper.announcement = `Taken back. Streak ${helper.summary.current}.`;
   }
 
   undo() {
     const helper = this.#helper;
     // The last thing entered was a missed match, which isn't the last one in the log.
-    if (this.fixedFrom && this.#missed) {
+    if (this.fixed?.missed) {
+      const { from, missed } = this.fixed;
       this.#entered = null;
-      helper.setStreak(this.fixedFrom);
-      helper.announcement = `Took back the ${lower(this.#missed)}. Streak ${helper.summary.current}.`;
+      helper.setStreak(from);
+      helper.announcement = `Took back the ${lower(missed)}. Streak ${helper.summary.current}.`;
       return;
     }
     const result = undo(helper.streak);

@@ -25,6 +25,15 @@ describe("ruleLabel", () => {
     expect(ruleLabel(all, "killer")).toBe("4K, all 12 hooks");
     expect(ruleLabel(strict, "survivor")).toBe("You escape");
   });
+
+  it("says how many of the team must escape, and all of them for four", () => {
+    const label = (need: "team" | "either", minEscapes: number) =>
+      ruleLabel({ ...strict, survivor: { need, minEscapes, hatchCounts: true } }, "survivor");
+    expect(label("team", 2)).toBe("2+ escape");
+    expect(label("team", 4)).toBe("All 4 escape");
+    expect(label("either", 2)).toBe("You escape or 2+ escape");
+    expect(label("either", 4)).toBe("You escape or all 4 escape");
+  });
 });
 
 describe("detailLabel", () => {

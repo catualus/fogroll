@@ -141,7 +141,7 @@ describe("fitting a state message", () => {
         current: 999,
         best: 999,
         mode: "randomizer",
-        rule: "You escape or 4+ escape",
+        rule: "You escape or all 4 escape",
         lives: { left: 3, max: 3 },
         ironman: null,
         character: { name: long(0), role: "survivor", portrait: icon },

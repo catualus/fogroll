@@ -94,6 +94,29 @@ export function shownKeys(hotkey: Pick<HotkeyStatus, "keys" | "sign"> | undefine
   return hotkey?.keys ? formatKeys(hotkey.keys, hotkey.sign) : null;
 }
 
+/** Whether `keys` are `others` with Shift held too, as "take a hook off" usually is to counting one. */
+export function withShift(keys: string | null, others: string | null): boolean {
+  return !!keys && !!others && keys === `shift+${others}`;
+}
+
+/**
+ * The keys that enter 0 to 4, in a few words: "Ctrl+Alt+0 to 4" when only the number on them goes
+ * up, or else each one that has keys: "F6 for 0, F8 for 1". Null when none has any.
+ */
+export function countKeysLabel(hotkeys: readonly HotkeyStatus[]): string | null {
+  const counts = [0, 1, 2, 3, 4].map((n) => hotkeys.find((h) => h.action === `count-${n}`));
+  // "control+alt+Digit3": everything before the number, and the number.
+  const parts = counts.map((h) => /^(.*(?:Digit|Numpad|F))(\d+)$/.exec(h?.keys ?? ""));
+  const [, before, from] = parts[0] ?? [];
+  const inRow = parts.every((p, n) => p && p[1] === before && Number(p[2]) === Number(from) + n);
+  if (inRow) return `${shownKeys(counts[0])} to ${keyLabel(split(counts[4]!.keys!).code)}`;
+  const each = counts.flatMap((h, n) => {
+    const keys = shownKeys(h);
+    return keys ? [`${keys} for ${n}`] : [];
+  });
+  return each.join(", ") || null;
+}
+
 /** The parts of a KeyboardEvent a hotkey is made of. */
 export interface KeyPress {
   code: string;

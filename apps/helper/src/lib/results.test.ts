@@ -55,7 +55,7 @@ function playing(side: Role | null, rules: Rules | null, mode: Mode = "classic")
     },
     setStreak(next: StreakState) {
       helper.streak = next;
-      results.fixedFrom = null;
+      results.fixed = null;
     },
   };
   const results: Results = new Results(helper as unknown as Helper);
@@ -195,15 +195,36 @@ describe("putting a past match right", () => {
     expect(helper.announcement).toBe("That match now counts as a win. Streak 3.");
     results.undoFix();
     expect(helper.announcement).toBe("Taken back. Streak 1.");
-    expect(results.fixedFrom).toBeNull();
+    expect(results.fixed).toBeNull();
 
     results.fix(lost, null);
     expect(helper.announcement).toBe("Match removed. Streak 2.");
     expect(helper.streak.log).toHaveLength(2);
     enter({ count: 4 });
-    expect(results.fixedFrom).toBeNull();
+    expect(results.fixed).toBeNull();
     results.undoFix();
     expect(helper.summary.current).toBe(3);
+  });
+
+  it("keeps its own words with the undo, and which copy that takes back", () => {
+    const { helper, results, enter } = playing("killer", COMMUNITY);
+    const copy = helper.streak;
+    enter({ count: 4 });
+    results.restore(copy, "2026-12-22");
+    const { said, day } = results.fixed!;
+    expect(said).toBe(helper.announcement);
+    expect(day).toBe("2026-12-22");
+    // Something else said since has nothing to do with it.
+    helper.announcement = "Copied the phone link.";
+    expect(results.fixed!.said).toBe(said);
+    results.undoFix();
+    // Undo is for the fix now, not for the copy gone back to before.
+    results.restore(helper.streak, "2026-12-22");
+    results.fix(helper.recent[0]!.at, "loss");
+    expect(results.fixed).toMatchObject({
+      said: "That match now counts as a loss. Streak 0.",
+    });
+    expect(results.fixed!.day).toBeUndefined();
   });
 
   it("rolls the next loadout when the last void match counts after all", () => {
@@ -230,7 +251,7 @@ describe("putting a past match right", () => {
     results.fix(1, "loss");
     results.fix(helper.recent[0]!.at, "win");
     expect(helper.streak).toBe(streak);
-    expect(results.fixedFrom).toBeNull();
+    expect(results.fixed).toBeNull();
   });
 });
 

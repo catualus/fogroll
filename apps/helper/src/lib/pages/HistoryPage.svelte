@@ -97,9 +97,9 @@
               {" "}Only the newest {LOG_LIMIT} can be fixed.{/if}
           </p>
         {/if}
-        {#if helper.results.fixedFrom}
+        {#if helper.results.fixed}
           <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-quiet">
-            <span role="status">{helper.announcement}</span>
+            <span role="status">{helper.results.fixed.said}</span>
             <button
               type="button"
               class="rounded-md border border-rule px-2 py-0.5 font-display text-sm text-quiet transition-colors hover:border-quiet hover:text-ink"

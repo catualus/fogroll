@@ -1,8 +1,9 @@
 <script lang="ts">
   import { judge, MAX_HOOKS, type MatchDetails, type Result } from "@fogroll/streak";
+  import { untrack } from "svelte";
   import type { HotkeyAction } from "./bridge.ts";
   import type { Helper } from "./helper.svelte.ts";
-  import { shownKeys } from "./keys.ts";
+  import { countKeysLabel, shownKeys, withShift } from "./keys.ts";
   import { ruleLabel } from "./labels.ts";
   import type { Page } from "./Rail.svelte";
   import ScoreboardOffer from "./ScoreboardOffer.svelte";
@@ -30,15 +31,13 @@
   const preview = (details: MatchDetails): Result => judge(rules, details) ?? "loss";
   const COUNTS = [0, 1, 2, 3, 4];
 
+  const hotkeyFor = (action: HotkeyAction) => helper.hotkeys.find((h) => h.action === action);
   /** The keys bound to an action, as shown on its button; null when it's turned off. */
-  const keysFor = (action: HotkeyAction) =>
-    shownKeys(helper.hotkeys.find((h) => h.action === action));
-  const countKeys = $derived.by(() => {
-    const first = keysFor("count-0");
-    const last = keysFor("count-4");
-    // Only the last one's key; the key itself can be a "+".
-    return first && last ? `${first} to ${last.split("+").at(-1) || "+"}` : null;
-  });
+  const keysFor = (action: HotkeyAction) => shownKeys(hotkeyFor(action));
+  const countKeys = $derived(countKeysLabel(helper.hotkeys));
+
+  /** How many messages there had been when this page opened: those were for the other pages. */
+  const earlier = untrack(() => helper.announced);
 </script>
 
 {#snippet hotkey(keys: string | null)}
@@ -83,9 +82,19 @@
           <span aria-hidden="true">+</span><span class="sr-only">Count a hook</span>
         </button>
       </div>
-      {#if keysFor("hook")}
+      {#if keysFor("hook") || keysFor("hook-minus")}
+        {const add = $derived(hotkeyFor("hook"))}
+        {const off = $derived(hotkeyFor("hook-minus"))}
         <span class="text-sm text-quiet">
-          In game: <span class="font-display">{keysFor("hook")}</span>, with Shift to take one off.
+          In game:
+          {#if shownKeys(add)}
+            <span class="font-display">{shownKeys(add)}</span> to count one{off?.keys ? "," : "."}
+          {/if}
+          {#if add && off && withShift(off.keys, add.keys)}
+            with Shift to take one off.
+          {:else if shownKeys(off)}
+            <span class="font-display">{shownKeys(off)}</span> to take one off.
+          {/if}
         </span>
       {/if}
     </div>
@@ -196,5 +205,7 @@
     </button>
   </div>
   <!-- The same text is read out by the live region in Main.svelte. -->
-  <p class="mt-1 min-h-5 text-sm text-quiet" aria-hidden="true">{helper.announcement}</p>
+  <p class="mt-1 min-h-5 text-sm text-quiet" aria-hidden="true">
+    {helper.announced === earlier ? "" : helper.announcement}
+  </p>
 </section>

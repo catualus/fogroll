@@ -1,11 +1,50 @@
 import { describe, expect, it } from "vitest";
+import type { HotkeyAction, HotkeyStatus } from "../src/lib/bridge.ts";
 import {
+  countKeysLabel,
   formatKeys,
   keysFromEvent,
   numpadIsOff,
   shownKeys,
+  withShift,
   type KeyPress,
 } from "../src/lib/keys.ts";
+
+/** The count hotkeys, from 0 on. */
+const counts = (...keys: (string | null)[]) =>
+  keys.map((k, n): HotkeyStatus => {
+    const action = `count-${n}` as HotkeyAction;
+    return { action, keys: k, registered: true, typing: false };
+  });
+
+describe("the keys on the result buttons", () => {
+  it("are shortened when only the number goes up", () => {
+    const row = (write: (n: number) => string) =>
+      countKeysLabel(counts(...[0, 1, 2, 3, 4].map(write)));
+    expect(row((n) => `control+alt+Digit${n}`)).toBe("Ctrl+Alt+0 to 4");
+    expect(row((n) => `alt+Numpad${n}`)).toBe("Alt+Num 0 to Num 4");
+    expect(row((n) => `F${n + 6}`)).toBe("F6 to F10");
+  });
+
+  it("are each named when they don't go up, and those without any left out", () => {
+    const digits = ["control+Digit0", "control+Digit1", "control+Digit2", "control+Digit3"];
+    expect(countKeysLabel(counts(...digits, "F9"))).toBe(
+      "Ctrl+0 for 0, Ctrl+1 for 1, Ctrl+2 for 2, Ctrl+3 for 3, F9 for 4",
+    );
+    expect(countKeysLabel(counts(...digits, "alt+Digit4"))).toMatch(/, Alt\+4 for 4$/);
+    expect(countKeysLabel(counts("F6", null, "F8", null, null))).toBe("F6 for 0, F8 for 2");
+    expect(countKeysLabel(counts(null, null, null, null, null))).toBeNull();
+    expect(countKeysLabel([])).toBeNull();
+  });
+
+  it("are the same with Shift only when nothing else differs", () => {
+    expect(withShift("shift+control+alt+KeyK", "control+alt+KeyK")).toBe(true);
+    expect(withShift("shift+F7", "F7")).toBe(true);
+    expect(withShift("shift+control+alt+KeyK", "F7")).toBe(false);
+    expect(withShift("shift+F7", null)).toBe(false);
+    expect(withShift(null, "F7")).toBe(false);
+  });
+});
 
 /** A key at the place a US keyboard calls `code`; `keyCode`, Windows' number for what's on it. */
 const press = (code: string, keyCode: number, mods: Partial<KeyPress> = {}): KeyPress => ({

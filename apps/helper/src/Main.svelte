@@ -86,7 +86,7 @@
     const text = helper.announcement;
     // Only a new message shows: going to another page doesn't bring the last one back.
     const ownLine = untrack(
-      () => page === "run" || (page === "history" && helper.results.fixedFrom !== null),
+      () => page === "run" || (page === "history" && helper.results.fixed?.said === text),
     );
     if (!text || ownLine) {
       notice = "";

@@ -48,8 +48,11 @@
   const keys = $derived(
     shownKeys(helper.hotkeys.find((h) => h.action === "scoreboard")) ?? "the scoreboard hotkey",
   );
-  /** The rows whose read the player wants to correct. */
-  let correcting = $state<number[]>([]);
+  /** The rows whose read the player wants to correct, on the picture they're of. */
+  let corrected = $state.raw<{ board: string | undefined; rows: number[] }>();
+  /** None on another match's scoreboard, which can come by itself at any time. */
+  const correcting = $derived(corrected?.board === board?.name ? (corrected?.rows ?? []) : []);
+  const correct = (rows: number[]) => (corrected = { board: board?.name, rows });
   let busy = $state(false);
 
   const pressable =
@@ -76,7 +79,7 @@
 
   async function readLatest() {
     busy = true;
-    correcting = [];
+    correct([]);
     try {
       const read = await fates.read();
       helper.announcement = !read
@@ -93,7 +96,7 @@
     busy = true;
     try {
       await fates.name(row.row, fate);
-      correcting = correcting.filter((r) => r !== row.row);
+      correct(correcting.filter((r) => r !== row.row));
       helper.announcement = `Survivor ${row.row + 1} named ${FATE_WORD[fate].toLowerCase()}. The helper reads that icon from now on.`;
     } catch (error) {
       notSaved(error);
@@ -189,7 +192,7 @@
                   <button
                     type="button"
                     class="mt-1 text-sm text-quiet underline decoration-rule underline-offset-4 hover:text-ink"
-                    onclick={() => (correcting = [...correcting, row.row])}
+                    onclick={() => correct([...correcting, row.row])}
                   >
                     Not right?
                   </button>

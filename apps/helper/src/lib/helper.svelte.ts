@@ -145,10 +145,19 @@ export class Helper {
 
   ask = $derived(askFor(this.streak.rules, this.side));
 
-  /** Whether the hatch can change a result under these rules. */
+  /**
+   * The side the last match was played as, which the hatch and gates are marked on: the next build
+   * can be for the other side. The one being played until there's a match.
+   */
+  #lastSide = $derived.by((): Role | null => {
+    const last = this.streak.log.at(-1);
+    return (last?.kind === "match" && last.details.side) || this.side;
+  });
+
+  /** Whether the hatch can change the last result under these rules. */
   hatchMatters = $derived.by(() => {
     const { rules } = this.streak;
-    const side = this.side;
+    const side = this.#lastSide;
     return (
       !!rules &&
       ((side === "killer" && rules.killer.hatch === "kill") ||
@@ -159,8 +168,8 @@ export class Helper {
   /** Hooks the rules need on top of the kills, when playing killer; 0 when they need none. */
   hooksNeeded = $derived(this.side === "killer" ? (this.streak.rules?.killer.minHooks ?? 0) : 0);
 
-  /** Whether the exit gates being opened can change a result under these rules. */
-  gatesMatter = $derived(this.side === "killer" && !!this.streak.rules?.killer.noGates);
+  /** Whether the exit gates being opened can change the last result under these rules. */
+  gatesMatter = $derived(this.#lastSide === "killer" && !!this.streak.rules?.killer.noGates);
 
   #ironmanKillers = $derived(
     ironmanKillers(this.data?.index.characters.killer.map((c) => c.id) ?? [], this.prefs),
@@ -392,7 +401,7 @@ export class Helper {
     const { loadout } = this.streak;
     if (!this.file.set(next)) return;
     // Any other change makes an earlier fix's "before" out of date.
-    this.results.fixedFrom = null;
+    this.results.fixed = null;
     // The chat's votes were for the perks of the one before. Another add-on changes none of them.
     if (!samePerks(next.loadout, loadout)) this.vote.drop();
     this.sync.soon();
@@ -409,6 +418,8 @@ export class Helper {
     this.prefs = next;
     this.saveSettings();
     this.sync.soon();
+    // With nothing on show for lack of anything to roll, there may be something now.
+    if (this.data) this.roller.first();
   }
 
   setNoRepeats(on: boolean) {
@@ -467,7 +478,7 @@ export class Helper {
       const current = this.shown?.character.id;
       const left = ironmanLeft(this.streak, this.killers);
       if (this.data && (!current || !left.includes(current))) this.roller.reroll();
-    }
+    } else if (this.data) this.roller.first();
   }
 
   setRules(rules: Rules) {
@@ -484,6 +495,7 @@ export class Helper {
     // A loadout from the other side no longer fits the choice.
     const side = this.shown?.character.role;
     if (this.data && role !== before && role !== "any" && side !== role) this.roller.reroll();
+    else if (this.data) this.roller.first();
   }
 
   /**

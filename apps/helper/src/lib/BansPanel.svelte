@@ -19,13 +19,16 @@
     );
   }
 
-  /** Banned and skipped ids by name, banned first. */
+  /**
+   * Banned and skipped ids by name, banned first. Each one once: something skipped here can be
+   * banned on the website.
+   */
   const entries = $derived.by(() => {
-    const list = (ids: Iterable<string>, how: "Banned" | "Skipped") =>
-      [...ids]
-        .map((id) => ({ id, name: nameOf(id), how }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-    return [...list(helper.prefs.banned, "Banned"), ...list(roller.avoided, "Skipped")];
+    const list = (ids: string[], how: "Banned" | "Skipped") =>
+      ids.map((id) => ({ id, name: nameOf(id), how })).sort((a, b) => a.name.localeCompare(b.name));
+    const banned = new Set(helper.prefs.banned);
+    const skipped = [...roller.avoided].filter((id) => !banned.has(id));
+    return [...list([...banned], "Banned"), ...list(skipped, "Skipped")];
   });
 
   const quietButton =
@@ -44,11 +47,7 @@
           ? "is banned and won’t be rolled again."
           : "is skipped until you close the helper."}
       </p>
-      <button
-        type="button"
-        class={quietButton}
-        onclick={() => roller.lastDrop && roller.unban(roller.lastDrop.id)}
-      >
+      <button type="button" class={quietButton} onclick={() => roller.undoDrop()}>
         Undo<span class="sr-only"> {roller.lastDrop.how === "ban" ? "the ban" : "the skip"}</span>
       </button>
     </div>

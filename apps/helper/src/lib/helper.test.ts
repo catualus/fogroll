@@ -1026,7 +1026,33 @@ describe("going back to a daily copy", () => {
     expect(helper.announcement).toMatch(/^The streak from the start of .+ is back\. Streak 0\.$/);
     helper.results.undoFix();
     expect(helper.summary.current).toBe(1);
-    expect(helper.results.fixedFrom).toBeNull();
+    expect(helper.results.fixed).toBeNull();
+  });
+});
+
+describe("marking the last result", () => {
+  it("goes by the side it was played on, whoever is rolled next", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    const mine = { need: "me", minEscapes: 1, hatchCounts: false } as const;
+    const killer = { minKills: 3, hatch: "escape", noGates: true } as const;
+    helper.setRules({ ...COMMUNITY, killer, survivor: mine });
+    const offered = () => ({ hatch: helper.pad.hatch, gates: helper.pad.gates });
+    // Before there's any, by the side on show.
+    expect(offered()).toEqual({ hatch: false, gates: true });
+    press("count-4");
+    await nextMatch();
+    helper.setRole("survivor");
+    expect(helper.side).toBe("survivor");
+    expect(offered()).toEqual({ hatch: false, gates: true });
+    helper.results.toggleGates();
+    expect(helper.recent[0]!.result).toBe("loss");
+    press("win");
+    await nextMatch();
+    helper.setRole("killer");
+    expect(offered()).toEqual({ hatch: true, gates: false });
+    helper.results.toggleHatch();
+    expect(helper.recent[0]!.result).toBe("loss");
   });
 });
 
@@ -1180,6 +1206,14 @@ describe("what's said when a loadout is asked for", () => {
     expect(helper.announcement).toBe("");
     await helper.reloadData();
     expect(helper.announcement).toBe("");
+    // The other side has nobody either, and says so.
+    helper.setRole("killer");
+    helper.setRole("any");
+    expect(helper.roller.problem).toMatch(/can be rolled\./);
+    // Unbanned, here or on the website, someone is rolled at once.
+    helper.roller.unban("k1");
+    expect(helper.shown!.character.id).toBe("k1");
+    expect(helper.roller.problem).toBeNull();
   });
 
   it("is what one part came to, when only that is rolled again", async () => {

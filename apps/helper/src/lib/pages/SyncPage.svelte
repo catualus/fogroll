@@ -103,6 +103,16 @@
     return `You chose ${streak}. It's kept once Fogroll's server can be reached; if ${unless}, you're asked again.`;
   });
 
+  /** How much of the roll settings this PC has, in a few words. Characters are banned too. */
+  const counted = $derived.by(() => {
+    const { owned, banned } = helper.prefs;
+    const parts = [];
+    if (owned)
+      parts.push(`${owned.length} ${owned.length === 1 ? "character" : "characters"} owned`);
+    if (banned.length > 0) parts.push(`${banned.length} ${banned.length === 1 ? "ban" : "bans"}`);
+    return parts.join(", ");
+  });
+
   /** For a code that can't be saved: it isn't used then, as it would be gone after a restart. */
   const unsaved = (error: unknown) =>
     `Couldn't save the code on this PC (${whyNot(error)}), so syncing didn't start. Try again.`;
@@ -427,12 +437,8 @@
           <ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm text-quiet">
             <li>Your streak, rules, mode and every result.</li>
             <li>
-              Owned characters, perk pool, banned perks and filters. Set them on the website; this
-              PC rolls from them{helper.prefs.owned
-                ? ` (${helper.prefs.owned.length} characters owned)`
-                : ""}{helper.prefs.banned.length > 0
-                ? `, ${helper.prefs.banned.length} perks banned`
-                : ""}.
+              Owned characters, perk pool, bans and filters. Set them on the website; this PC rolls
+              from them{counted ? ` (${counted})` : ""}.
             </li>
             <li>The website's roll history.</li>
           </ul>

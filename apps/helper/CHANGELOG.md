@@ -5,6 +5,21 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- The Run page opens again after you skip something and then ban it, or ban the same thing twice;
+  before, it stayed shut until a restart.
+- Undo after a ban or skip brings back the loadout you had, not only what was banned.
+- The hatch and gates buttons go by the side of your last match, also when the next loadout is for
+  the other side.
+- Undo next to a daily copy no longer takes back a match you fixed after going back to it.
+- The Run and History pages no longer show messages that belong to other pages.
+- The note that nobody can be rolled goes away once you unban someone or change sides.
+- The Run page names your own hotkeys for hooks and kills after you change them.
+- Correcting an icon on the Scoreboard page no longer carries over to the next match.
+- The boxes for running in the background go back to how they were when Windows refuses a change.
+- New addresses for OBS stay hidden until you ask to see them.
+
 ## 0.2.19
 
 - The perks of the Halloween, Hellraiser and Chucky characters are rolled as general ones, under the

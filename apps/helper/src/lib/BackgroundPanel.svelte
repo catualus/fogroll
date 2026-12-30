@@ -18,12 +18,14 @@
     );
   });
 
-  async function change(set: (on: boolean) => Promise<DesktopStatus>, on: boolean) {
+  async function change({ key, set }: (typeof options)[number], box: HTMLInputElement) {
     problem = null;
     try {
-      status = await set(on);
+      status = await set(box.checked);
     } catch (error) {
       problem = typeof error === "string" ? error : "That didn’t change. Try again.";
+      // The click ticked it already, and nothing changed that would draw it again.
+      box.checked = status?.[key] ?? false;
     }
   }
 
@@ -57,7 +59,7 @@
           disabled={status === null}
           aria-labelledby={option.id}
           aria-describedby="{option.id}-hint"
-          onchange={(event) => void change(option.set, event.currentTarget.checked)}
+          onchange={(event) => void change(option, event.currentTarget)}
         />
         <span>
           <span id={option.id} class="font-display text-lg">{option.label}</span>

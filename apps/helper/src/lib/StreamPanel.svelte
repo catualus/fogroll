@@ -44,6 +44,8 @@
     busy = true;
     try {
       info = await newStreamToken();
+      // Often made because the old ones were seen on stream, which may still be running.
+      shown = false;
       helper.announcement = "New addresses made. Paste them into your OBS sources.";
     } catch (error) {
       helper.announcement = `Couldn't make a new address: ${String(error)}`;

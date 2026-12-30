@@ -59,6 +59,19 @@ describe("the first loadout", () => {
     roller.reroll();
     expect(roller.problem).toBeNull();
   });
+
+  it("no longer can't be there once a killer is unbanned, or the side changed", () => {
+    const { helper, roller } = rolling("killer", { banned: KILLERS });
+    roller.reroll();
+    expect(roller.problem).not.toBeNull();
+    roller.unban("k1");
+    expect(roller.problem).toBeNull();
+    helper.setPrefs({ ...DEFAULT_PREFS, banned: KILLERS });
+    roller.reroll();
+    expect(roller.problem).not.toBeNull();
+    helper.streak = { ...helper.streak, role: "any" };
+    expect(roller.problem).toBeNull();
+  });
 });
 
 describe("banning and skipping", () => {
@@ -69,7 +82,7 @@ describe("banning and skipping", () => {
     const perks = helper.shown!.perks.map((p) => p.id);
     roller.dropFrom("character", id, name, "ban");
     expect(helper.prefs.banned).toEqual([id]);
-    expect(roller.lastDrop).toEqual({ id, name, how: "ban" });
+    expect(roller.lastDrop).toMatchObject({ id, name, how: "ban" });
     expect(helper.shown!.character.id).not.toBe(id);
     // The rest of the build stays.
     expect(helper.shown!.perks.map((p) => p.id)).toEqual(perks);
@@ -91,6 +104,62 @@ describe("banning and skipping", () => {
     roller.unban("k0");
     expect([...roller.avoided]).toEqual(["k1", "k2"]);
     expect(met()).toEqual(["k0"]);
+  });
+
+  it("brings the loadout back when it's undone", () => {
+    const { helper, roller } = rolling("killer");
+    for (const how of ["ban", "skip"] as const) {
+      roller.reroll();
+      const { loadout } = helper.streak;
+      const { id, name } = helper.shown!.perks[1]!;
+      roller.dropFrom(1, id, name, how);
+      expect(helper.streak.loadout).not.toBe(loadout);
+      roller.undoDrop();
+      expect(helper.streak.loadout).toBe(loadout);
+      expect(helper.announcement).toBe(
+        `Took back the ${how}, and ${name} is in your loadout again.`,
+      );
+      expect(helper.prefs.banned).toEqual([]);
+      expect(roller.avoided.size).toBe(0);
+      expect(roller.lastDrop).toBeNull();
+    }
+  });
+
+  it("leaves a loadout that changed since when it's undone", () => {
+    const { helper, roller } = rolling("killer");
+    roller.reroll();
+    const { id, name } = helper.shown!.perks[1]!;
+    roller.dropFrom(1, id, name, "ban");
+    // As from another device.
+    helper.setStreak({ ...helper.streak, loadout: "c=k1" });
+    roller.undoDrop();
+    expect(helper.streak.loadout).toBe("c=k1");
+    expect(helper.announcement).toBe("Took back the ban.");
+    expect(helper.prefs.banned).toEqual([]);
+  });
+
+  it("is one or the other, and once", () => {
+    const { helper, roller } = rolling("killer");
+    const drop = (how: "ban" | "skip") => {
+      helper.setStreak({ ...helper.streak, loadout: "c=k0&p=kg0.kg1" });
+      roller.dropFrom(0, "kg0", "Perk kg0", how);
+    };
+    drop("skip");
+    drop("ban");
+    expect(helper.prefs.banned).toEqual(["kg0"]);
+    expect(roller.avoided.size).toBe(0);
+    // Taken back, it's skipped as it was.
+    roller.undoDrop();
+    expect(helper.prefs.banned).toEqual([]);
+    expect([...roller.avoided]).toEqual(["kg0"]);
+    drop("ban");
+    // On show again though it's banned, as in an older loadout: nothing new to take back.
+    for (const how of ["ban", "skip"] as const) {
+      drop(how);
+      expect(helper.prefs.banned).toEqual(["kg0"]);
+      expect(roller.avoided.size).toBe(0);
+      expect(roller.lastDrop).toBeNull();
+    }
   });
 
   it("isn't for an empty slot, or the killer Ironman picked", () => {

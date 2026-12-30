@@ -16,9 +16,8 @@
   /** The copies on disk, once the list has been opened. */
   let copies = $state.raw<Copy[] | null>(null);
   let error = $state("");
-  /** The day last gone back to, while that can still be undone. */
-  let restored = $state<string | null>(null);
-  const undoable = $derived(helper.results.fixedFrom ? restored : null);
+  /** The day last gone back to, while that's what Undo takes back. */
+  const undoable = $derived(helper.results.fixed?.day);
 
   async function load() {
     try {
@@ -33,11 +32,6 @@
     } catch (why) {
       error = `The copies couldn't be read. ${String(why)}`;
     }
-  }
-
-  function goBack(copy: Copy) {
-    helper.results.restore(copy.streak, copy.day);
-    restored = copy.day;
   }
 
   const small =
@@ -73,7 +67,11 @@
               Undo<span class="sr-only"> going back to {dayName(copy.day)}</span>
             </button>
           {:else}
-            <button type="button" class={small} onclick={() => goBack(copy)}>
+            <button
+              type="button"
+              class={small}
+              onclick={() => helper.results.restore(copy.streak, copy.day)}
+            >
               Go back<span class="sr-only"> to {dayName(copy.day)}</span>
             </button>
           {/if}

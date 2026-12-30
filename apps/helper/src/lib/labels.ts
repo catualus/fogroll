@@ -40,8 +40,10 @@ export function ruleLabel(rules: Rules | null, side: Role | null): string {
     return parts.join(", ");
   }
   const s = rules.survivor;
-  const team = `${s.minEscapes}+ escape`;
-  return s.need === "me" ? "You escape" : s.need === "team" ? team : `You escape or ${team}`;
+  if (s.need === "me") return "You escape";
+  const all = s.minEscapes === 4;
+  if (s.need === "team") return all ? "All 4 escape" : `${s.minEscapes}+ escape`;
+  return `You escape or ${all ? "all 4" : `${s.minEscapes}+`} escape`;
 }
 
 /** A match's details as a few words, for the results list. */
