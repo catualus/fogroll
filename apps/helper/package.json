@@ -1,6 +1,6 @@
 {
   "name": "@fogroll/helper",
-  "version": "0.2.19",
+  "version": "0.2.20",
   "private": true,
   "type": "module",
   "description": "Fogroll's desktop helper: an in-game streak overlay (Tauri). Never touches the game.",

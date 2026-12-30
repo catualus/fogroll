@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.20
 
 - The Run page opens again after you skip something and then ban it, or ban the same thing twice;
   before, it stayed shut until a restart.
