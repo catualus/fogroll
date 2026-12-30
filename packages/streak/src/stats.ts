@@ -83,11 +83,13 @@ class Mean {
   }
 }
 
-/** The longest run of wins, by the same rules as the streak: lives, and resets ending it. */
-function longest(entries: readonly Entry[]): number {
-  let run = 0;
-  let lost = 0;
-  let best = 0;
+/**
+ * The longest run of wins, by the same rules as the streak: lives, and resets ending it. `from`:
+ * the streak still running where the entries start.
+ */
+function longest(entries: readonly Entry[], from = { run: 0, lost: 0 }): number {
+  let { run, lost } = from;
+  let best = run;
   for (const entry of entries) {
     if (entry.kind === "reset") {
       run = 0;
@@ -110,21 +112,16 @@ export function stats(state: StreakState, options: StatsOptions = {}): Stats {
   const kills = new Mean();
   const escaped = new Mean();
   const byCharacter = new Map<string, { s: CharacterStats; kills: Mean; escaped: Mean }>();
-  const counted: Entry[] = [];
   let unrecorded = 0;
   let from: number | null = null;
 
   const older = options.older ?? [];
   for (const entry of [...older, ...state.log]) {
-    if (entry.kind === "reset") {
-      counted.push(entry);
-      continue;
-    }
+    if (entry.kind === "reset") continue;
     if (options.mode && entry.mode !== options.mode) {
       if (!entry.mode) unrecorded++;
       continue;
     }
-    counted.push(entry);
     from ??= entry.at;
     add(all, entry);
 
@@ -160,7 +157,12 @@ export function stats(state: StreakState, options: StatsOptions = {}): Stats {
     .map(({ s, kills, escaped }) => ({ ...s, kills: kills.value, escaped: escaped.value }))
     .sort((a, b) => b.matches - a.matches || b.last - a.last);
 
-  const carry = state.carry;
+  const { carry, log } = state;
+  /** An entry that says how long a streak got: a match of the mode asked for, or any reset. */
+  const counts = (entry: Entry | undefined) =>
+    !!entry && (entry.kind === "reset" || !options.mode || entry.mode === options.mode);
+  // The streak running where the log starts is of its first match's mode: a change ends it.
+  const goesOn = log[0]?.kind === "match" && counts(log[0]);
 
   return {
     all,
@@ -168,7 +170,11 @@ export function stats(state: StreakState, options: StatsOptions = {}): Stats {
     survivor: { ...survivor, escaped: escaped.value },
     characters,
     // Without a mode, the best streak also counts what was trimmed away.
-    best: options.mode ? longest(counted) : Math.max(carry.best, longest(counted)),
+    best: Math.max(
+      options.mode ? 0 : carry.best,
+      longest(older.filter(counts)),
+      longest(log.filter(counts), goesOn ? carry : undefined),
+    ),
     from,
     trimmed: isTrimmed(state),
     unrecorded,

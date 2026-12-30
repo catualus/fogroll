@@ -79,11 +79,11 @@ export class Scoreboard {
   /** Each survivor's fate, read from saved scoreboards and learned from the player. */
   fates = new Fates((board) => {
     const { results, side, streak } = this.#helper;
-    const { rules, loadout } = streak;
+    const { rules, loadout, mode } = streak;
     this.tick();
     const before = this.#matches[0];
     const at = boardTime(board.name) ?? this.#clock;
-    this.#matches = noteBoard(this.#matches, board, { side, rules, loadout }, at);
+    this.#matches = noteBoard(this.#matches, board, { side, rules, loadout, mode }, at);
     // Another match is over: what's counted for the one before it stays its own.
     const now = this.#matches[0]!;
     if (before && before.hooks === null && now.at > before.at) {
@@ -135,8 +135,8 @@ export class Scoreboard {
 
   /** Enters a result read from the last scoreboard, for the loadout that match was played with. */
   #enter({ details, action, label }: Implied) {
-    const match = this.#matches[0]!;
-    this.#helper.results.record(details, match.loadout, action ?? label, { match, sure: true });
+    const by = { match: this.#matches[0]!, sure: true, fits: true };
+    this.#helper.results.record(details, by.match.loadout, action ?? label, by);
   }
 
   /** Enters a missed match's result, before those entered since. */
@@ -150,7 +150,7 @@ export class Scoreboard {
   }
 
   /** The log's entry made at `at` is this match's result, with the hooks counted until now. */
-  link({ match, sure }: SeenFor, at: number) {
+  link({ match, sure }: Pick<SeenFor, "match" | "sure">, at: number) {
     const hooks = match.at === this.#matches[0]?.at ? this.#helper.results.hooks : 0;
     this.#change(match, { entry: { at, sure }, hooks: match.hooks ?? hooks });
   }

@@ -5,6 +5,19 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- The History page opens again when the PC's clock was wrong over midnight, or two synced PCs' clocks
+  differ. It lists matches by their time.
+- A result entered by hotkey, button or phone after you rolled the next build goes with the character
+  you played, also in Ironman.
+- Randomizer keeps the build you rolled yourself when you enter the match before it.
+- A match from before you changed the mode is no longer offered for the new mode's streak.
+- Undoing a change to Ironman brings back the side and build you had, until the helper is closed.
+- When hatch escapes don't count, marking the hatch now takes one off a team's escapes.
+- Your best streak is right on the History page of a PC that doesn't have your older matches.
+- Randomizer rolls the next build when you change your last match from void to a win or loss.
+
 ## 0.2.17
 
 - Offerings that are no longer in the game aren't rolled anymore, nor are those that only come with an

@@ -56,7 +56,7 @@ export function detailLabel(m: MatchEntry): string {
   }
   if (d.escapes !== undefined) {
     const me = d.escaped === true ? "Escaped" : d.escaped === false ? "Died" : "";
-    return `${me ? `${me}, ` : ""}${d.escapes} escaped`;
+    return `${me ? `${me}, ` : ""}${d.escapes} escaped${hatch}`;
   }
   if (d.escaped !== undefined) return `${d.escaped ? "Escaped" : "Died"}${hatch}`;
   return "";

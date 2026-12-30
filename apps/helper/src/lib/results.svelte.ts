@@ -26,7 +26,7 @@ import {
 } from "@fogroll/streak";
 import type { Helper } from "./helper.svelte.ts";
 import { missedBy, RESULT_WORD } from "./labels.ts";
-import type { SeenFor, SeenMatch } from "./offer.ts";
+import { loadoutFor, type SeenFor, type SeenMatch } from "./offer.ts";
 import { dayName } from "./recover.ts";
 
 /** No two matches end this close together (ms): a second result by then is a second press. */
@@ -66,14 +66,22 @@ export class Results {
   fixedFrom = $state.raw<StreakState | null>(null);
   /** The result of the missed match put in, when that's what `fixedFrom` takes back. */
   #missed: Result | null = null;
+  /** The match (its `at`) entered with another loadout on show, which stayed: undo leaves it too. */
+  #left: number | null = null;
+  /**
+   * What was chosen before going to Ironman, which is killers only: undoing that change (the log's
+   * entry at `at`) brings it back. Not saved, as only the mode and rules are.
+   */
+  #beforeIronman: ({ at: number } & Pick<StreakState, "role" | "loadout">) | null = null;
 
   constructor(helper: Uses) {
     this.#helper = helper;
   }
 
   /**
-   * Records a match from what the player entered, for the loadout on show. `ago`: how long ago
-   * that was (ms), for a hotkey pressed while the helper was starting.
+   * Records a match from what the player entered, for the loadout on show, or the one its match was
+   * played with when its scoreboard was seen. `ago`: how long ago that was (ms), for a hotkey
+   * pressed while the helper was starting.
    */
   enter(input: { outcome: "win" | "loss" } | { count: number }, ago = 0) {
     const { ask, side, streak } = this.#helper;
@@ -104,7 +112,7 @@ export class Results {
     }
     const what = "outcome" in input ? input.outcome : `count-${input.count}`;
     const by = this.#helper.scoreboard.matchFor(details);
-    this.record(details, streak.loadout, what, by, ago);
+    this.record(details, loadoutFor(by, side, streak.loadout), what, by, ago);
   }
 
   /**
@@ -154,7 +162,9 @@ export class Results {
     if (this.#tooSoon("void", ago)) return;
     const { scoreboard, side, streak } = this.#helper;
     const by = scoreboard.matchFor({ side });
-    this.#after(voidMatch(streak, side, Date.now() - ago), by);
+    const loadout = loadoutFor(by, side, streak.loadout);
+    const next = voidMatch({ ...streak, loadout }, side, Date.now() - ago);
+    this.#after({ ...next, loadout: streak.loadout }, by);
   }
 
   /**
@@ -255,11 +265,25 @@ export class Results {
     helper.announcement = note;
     if (this.#entered) this.#entered.said = note;
 
-    // A void match doesn't count, so it's played again with the same loadout.
-    if (entry.result === "void") return;
-    // What was recorded is said first, then the loadout that comes next.
-    if (mode === "randomizer") helper.announcement = `${note} ${helper.roller.next()}`;
-    if (mode === "ironman") this.#ironmanNext(entry);
+    // Something else was rolled since that match: the next loadout is there already.
+    const { loadout } = next;
+    const rolled = entry.loadout !== loadout;
+    // A void match doesn't count, so it's played again with the same loadout. What was recorded is
+    // said first, then the loadout that comes next.
+    if (entry.result !== "void") {
+      if (mode === "randomizer" && !rolled) helper.announcement = `${note} ${helper.roller.next()}`;
+      if (mode === "ironman") this.#ironmanNext(entry);
+    }
+    if (rolled && helper.streak.loadout === loadout) this.#left = entry.at;
+  }
+
+  /** Ironman was chosen, with the streak as it was `before`. */
+  wentIronman({ role, loadout }: StreakState) {
+    const at = this.#helper.streak.log.at(-1)?.at;
+    // Changed again with nothing played since, one undo takes all of it back.
+    if (at !== undefined && at !== this.#beforeIronman?.at) {
+      this.#beforeIronman = { at, role, loadout };
+    }
   }
 
   /** Whether the streak just ended on this entry (a loss with no lives left). */
@@ -321,6 +345,12 @@ export class Results {
       if (result !== null && last?.at === at) this.#ironmanNext(last);
       else this.#ironmanOn();
     }
+    if (helper.streak.mode === "randomizer" && result !== null) {
+      // The last match counts after all, so the loadout kept to play it again has been played.
+      const was = before.log.at(-1);
+      const kept = was?.kind === "match" && was.at === at && was.result === "void";
+      if (kept && was.loadout === before.loadout) helper.announcement += ` ${helper.roller.next()}`;
+    }
     // After any new loadout, which is a change of its own: taking the fix back undoes both.
     this.fixedFrom = before;
     this.#missed = null;
@@ -366,9 +396,13 @@ export class Results {
     const { undone } = result;
     let next = result.state;
     // In modes that roll after each result, taking one back brings back the loadout it was
-    // played with.
+    // played with, unless entering it left the one on show.
     if (undone.kind === "match" && next.mode !== "classic" && undone.loadout) {
-      next = setLoadout(next, undone.loadout);
+      if (undone.at !== this.#left) next = setLoadout(next, undone.loadout);
+    }
+    if (undone.kind === "reset" && undone.at === this.#beforeIronman?.at) {
+      const { role, loadout } = this.#beforeIronman;
+      next = setLoadout(setRole(next, role), loadout);
     }
     helper.setStreak(next);
     this.last = null;

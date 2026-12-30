@@ -112,6 +112,18 @@ describe("stats", () => {
     expect(stats(play(ruled(), kills(4))).trimmed).toBe(false);
   });
 
+  it("counts a streak from before the log starts whole, without the older matches", () => {
+    // As on a second PC, which never had them: a streak of 40 of which the log holds the end.
+    let state = setMode(ruled(), "randomizer", clock++);
+    for (let i = 0; i < 40; i++) state = play(state, kills(4));
+    for (let i = 0; i < LOG_LIMIT - 10; i++) state = play(state, kills(i % 2 ? 4 : 0));
+    expect(state.carry.run).toBe(30);
+    expect(summarize(state).best).toBe(40);
+    expect(stats(state).best).toBe(40);
+    expect(stats(state, { mode: "randomizer" }).best).toBe(40);
+    expect(stats(state, { mode: "classic" }).best).toBe(0);
+  });
+
   it("ends a run at a reset", () => {
     let state = ruled();
     state = play(play(state, kills(4)), kills(4));

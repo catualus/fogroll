@@ -146,7 +146,7 @@ export class Helper {
     return (
       !!rules &&
       ((side === "killer" && rules.killer.hatch === "kill") ||
-        (side === "survivor" && rules.survivor.need !== "team" && !rules.survivor.hatchCounts))
+        (side === "survivor" && !rules.survivor.hatchCounts))
     );
   });
 
@@ -446,8 +446,10 @@ export class Helper {
   settingsLost = false;
 
   setMode(mode: Mode) {
-    this.setStreak(setMode(this.streak, mode, Date.now()));
+    const before = this.streak;
+    this.setStreak(setMode(before, mode, Date.now()));
     if (mode === "ironman") {
+      if (before.mode !== mode) this.results.wentIronman(before);
       // Ironman is killers only.
       this.setStreak(setRole(this.streak, "killer"));
       const current = this.shown?.character.id;

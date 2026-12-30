@@ -124,7 +124,10 @@ export interface MatchDetails {
   escaped?: boolean;
   /** Survivor: how many survivors escaped, me included, 0 to 4. */
   escapes?: number;
-  /** Killer: the last survivor took the hatch. Survivor: I escaped through the hatch. */
+  /**
+   * Killer: the last survivor took the hatch. Survivor: I escaped through it, or with a count,
+   * one of those who escaped did.
+   */
   hatch?: boolean;
   /** Killer: hooks counted in the match, 0 to MAX_HOOKS. */
   hooks?: number;
@@ -306,10 +309,13 @@ export function judge(rules: Rules | null, d: MatchDetails): Result | null {
   const r = rules.survivor;
   const meWin = d.escaped === true && (!d.hatch || r.hatchCounts);
   if (r.need === "me") return d.escaped === undefined ? null : meWin ? "win" : "loss";
-  if (r.need === "team") return d.escapes === undefined ? null : near(d.escapes, r.minEscapes);
-  if (meWin) return "win";
-  if (d.escapes !== undefined) return near(d.escapes, r.minEscapes);
-  return d.escaped === undefined ? null : "loss";
+  if (r.need === "either" && meWin) return "win";
+  if (d.escapes !== undefined) {
+    // Only the last survivor left can take the hatch, so it's one of those who escaped.
+    const byHatch = d.hatch && !r.hatchCounts ? 1 : 0;
+    return near(Math.max(0, d.escapes - byHatch), r.minEscapes);
+  }
+  return r.need === "team" || d.escaped === undefined ? null : "loss";
 }
 
 function withEntry(state: StreakState, entry: Entry): StreakState {

@@ -192,6 +192,31 @@ describe("judge", () => {
     expect(judge(either, team(3))).toBe("win");
     expect(judge(either, team(1))).toBe("loss");
   });
+
+  it("leaves a hatch escape out of the team's, when the rules say so", () => {
+    const ruled = (need: "team" | "either", hatchCounts: boolean, nearMiss = TEAM.nearMiss) => ({
+      ...TEAM,
+      nearMiss,
+      survivor: { need, minEscapes: 2, hatchCounts },
+    });
+    const hatched = (escapes: number, escaped?: boolean): MatchDetails => ({
+      side: "survivor",
+      escapes,
+      escaped,
+      hatch: true,
+    });
+    expect(judge(ruled("team", true), hatched(2))).toBe("win");
+    expect([0, 1, 2, 3].map((n) => judge(ruled("team", false), hatched(n)))).toEqual([
+      "loss",
+      "loss",
+      "loss",
+      "win",
+    ]);
+    expect(judge(ruled("team", false, "draw"), hatched(2))).toBe("draw");
+    expect(judge(ruled("either", true), hatched(1, true))).toBe("win");
+    expect(judge(ruled("either", false), hatched(2, true))).toBe("loss");
+    expect(judge(ruled("either", false), hatched(3, true))).toBe("win");
+  });
 });
 
 describe("record", () => {

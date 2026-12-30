@@ -16,6 +16,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   JUST_ENTERED,
+  loadoutFor,
   matchFor,
   missedOf,
   noteBoard,
@@ -48,7 +49,12 @@ const rows = (...reads: Read[]): FateRow[] =>
   }));
 
 const THREE_KILLS = rows("sacrificed", "sacrificed", "killed", "escaped");
-const killer: Playing = { side: "killer", rules: COMMUNITY, loadout: "c=K1" };
+const killer: Playing = {
+  side: "killer",
+  rules: COMMUNITY,
+  loadout: "c=K1",
+  mode: "classic",
+};
 const ready = (rules = COMMUNITY): StreakState => setRules(initialState(), rules, 0);
 const kills = (state: StreakState, n: number, at: number) =>
   record(state, { side: "killer", kills: n }, at)!;
@@ -82,7 +88,8 @@ const needing = (need: Rules["survivor"]["need"]): Rules => ({
 function asSurvivor(need: Rules["survivor"]["need"], me: number | null, ...reads: Read[]) {
   const rules = needing(need);
   const shown = board(rows(...reads), undefined, me);
-  const matches = noteBoard([], shown, { side: "survivor", rules, loadout: "c=S1" }, T);
+  const played: Playing = { side: "survivor", rules, loadout: "c=S1", mode: "classic" };
+  const matches = noteBoard([], shown, played, T);
   return offerFor(matches[0], shown.rows, ready(rules), "survivor", T);
 }
 
@@ -213,8 +220,17 @@ describe("a scoreboard's offer", () => {
     expect(offer(seen(), setRules(ready(), strict, T + 1))).toEqual({ kind: "changed" });
   });
 
+  it("isn't made for another mode's streak, until the mode is back", () => {
+    const played = kills(ready(), 4, T - 30 * MINUTE);
+    for (const mode of ["randomizer", "ironman"] as const) {
+      const switched = setMode(played, mode, T + MINUTE);
+      expect(offer(seen(), switched)).toEqual({ kind: "changed" });
+      expect(offer(seen(), undo(switched)!.state)).toMatchObject({ kind: "enter" });
+    }
+  });
+
   it("asks for win rules, and is made once they're picked", () => {
-    const none: Playing = { side: "killer", rules: null, loadout: null };
+    const none: Playing = { side: "killer", rules: null, loadout: null, mode: "classic" };
     const matches = noteBoard([], board(), none, T);
     expect(offer(matches, initialState())).toEqual({ kind: "rules" });
     expect(offer(matches, ready())).toMatchObject({ kind: "enter" });
@@ -279,6 +295,18 @@ describe("a result entered by hand", () => {
     // It fits neither: the last one is what's on the player's mind.
     expect(byHand(count(4), T2 + MINUTE)).toEqual([T2, true]);
     expect(byHand(count(2), T2 + SAME_MATCH)).toEqual([T2, false]);
+  });
+
+  it("goes with its match's loadout, unless it may be for the one being played", () => {
+    const match = seen()[0]!;
+    const by = (sure: boolean, fits: boolean) =>
+      loadoutFor({ match, sure, fits }, "killer", "c=K2");
+    expect(by(true, false)).toBe("c=K1");
+    expect(by(false, true)).toBe("c=K1");
+    expect(by(false, false)).toBe("c=K2");
+    expect(loadoutFor(null, "killer", "c=K2")).toBe("c=K2");
+    // The other side was chosen since: a killer's loadout is none of a survivor's.
+    expect(loadoutFor({ match, sure: true, fits: false }, "survivor", "c=S1")).toBe("c=S1");
   });
 
   it("is the match being played when the last one's is in, or none was seen", () => {

@@ -22,6 +22,7 @@ import {
   record,
   serializeState,
   setRules,
+  type Mode,
   type Rules,
 } from "@fogroll/streak";
 import { parseHistory } from "@fogroll/streak/history";
@@ -497,6 +498,74 @@ describe("more than one match's scoreboard", () => {
     await vi.advanceTimersByTimeAsync(6 * MINUTE);
     await see(board([RUN, SKULL, RUN, RUN], { me: 0, scores: alike(5, "001") }));
     expect(helper.scoreboard.offer).toMatchObject({ label: "you escaped", likely: false });
+  });
+});
+
+describe("a result entered after the next loadout is rolled", () => {
+  const [RUN, SKULL] = [ICONS[0]!, ICONS[1]!];
+  const three = board([SKULL, SKULL, SKULL, RUN], { scores: alike(5, "110") });
+  const on = (helper: InstanceType<typeof Helper>) => characterOf(helper.streak.loadout)!;
+  const lastWith = (helper: InstanceType<typeof Helper>) => characterOf(helper.recent[0]!.loadout)!;
+
+  /** In `mode`, a match of 3 kills seen, and another character rolled `minutes` later. */
+  async function rolledSince(mode: Mode, minutes = 1) {
+    rust.data = DATA;
+    const helper = await started();
+    await see(board([SKULL, RUN, RUN, RUN], { scores: alike(5, "000") }));
+    await helper.scoreboard.answer(out(1, 2, 3), true);
+    helper.scoreboard.decline();
+    await nextMatch();
+    helper.setMode(mode);
+    const played = on(helper);
+    await see(three);
+    await vi.advanceTimersByTimeAsync(minutes * MINUTE);
+    while (on(helper) === played) press("reroll");
+    return { helper, played, next: helper.streak.loadout };
+  }
+
+  it("goes with the character it was played with, by hotkey as by button", async () => {
+    for (const minutes of [1, 20]) {
+      const { helper, played, next } = await rolledSince("classic", minutes);
+      press("count-3");
+      expect(lastWith(helper)).toBe(played);
+      expect(helper.streak.loadout).toBe(next);
+    }
+  });
+
+  it("goes with the one on show when it may be for the match being played", async () => {
+    const { helper, next } = await rolledSince("classic", 20);
+    press("count-4");
+    expect(helper.recent[0]!.loadout).toBe(next);
+  });
+
+  it("goes with it when it's void, too", async () => {
+    const { helper, played } = await rolledSince("classic");
+    press("void");
+    expect(lastWith(helper)).toBe(played);
+  });
+
+  it("beats the killer it was played with in Ironman, and keeps the next one", async () => {
+    const { helper, played, next } = await rolledSince("ironman");
+    press("count-3");
+    expect(helper.summary.beaten).toEqual([played]);
+    expect(helper.streak.loadout).toBe(next);
+  });
+
+  it("rolls no other in Randomizer, and taking it back leaves that one", async () => {
+    const { helper, played, next } = await rolledSince("randomizer");
+    helper.scoreboard.enter();
+    expect(lastWith(helper)).toBe(played);
+    expect(helper.announcement).toBe("Win recorded. Streak 1.");
+    expect(helper.streak.loadout).toBe(next);
+    press("undo");
+    expect(helper.streak.loadout).toBe(next);
+    await nextMatch();
+    // One entered with its own loadout still on show rolls the next, and brings it back.
+    helper.scoreboard.decline();
+    press("count-4");
+    expect(helper.streak.loadout).not.toBe(next);
+    press("undo");
+    expect(helper.streak.loadout).toBe(next);
   });
 });
 
@@ -1467,6 +1536,24 @@ describe("Ironman", () => {
     helper.results.fix(lost, "win");
     expect(helper.ironman!.complete).toBe(true);
     expect(helper.announcement).toContain("Ironman complete");
+  });
+
+  it("gives back the side and loadout chosen before it when it's undone", async () => {
+    rust.data = DATA;
+    const helper = await started();
+    helper.setRole("survivor");
+    const { loadout } = helper.streak;
+    press("win");
+    await nextMatch();
+    helper.setMode("ironman");
+    press("reroll");
+    // Once more with nothing played since: one undo takes back all of it.
+    helper.setMode("randomizer");
+    helper.setMode("ironman");
+    expect(helper.shown!.character.role).toBe("killer");
+    press("undo");
+    expect(helper.announcement).toBe("Took back the change of mode. Streak 1.");
+    expect(helper.streak).toMatchObject({ mode: "classic", role: "survivor", loadout });
   });
 
   it("rolls another when undoing the end of a streak brings back one that beat this killer", async () => {

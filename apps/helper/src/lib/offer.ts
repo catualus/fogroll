@@ -8,7 +8,7 @@
  */
 import type { Role } from "@fogroll/schema";
 import { sameBoard, type Fate, type FateRow } from "@fogroll/scoreboard";
-import type { MatchDetails, Rules, StreakState } from "@fogroll/streak";
+import type { MatchDetails, Mode, Rules, StreakState } from "@fogroll/streak";
 import type { HotkeyAction } from "./bridge.ts";
 import { askFor, type Ask } from "./labels.ts";
 
@@ -17,6 +17,7 @@ export interface Playing {
   readonly side: Role | null;
   readonly rules: Rules | null;
   readonly loadout: string | null;
+  readonly mode: Mode;
 }
 
 /** What's read of a scoreboard, as far as an offer goes. */
@@ -68,7 +69,7 @@ export type Offer =
   | { readonly kind: "rules" }
   /** You played the side that isn't chosen. `fixed`: it can't be, as Ironman is killers only. */
   | { readonly kind: "side"; readonly played: Role; readonly fixed: boolean }
-  /** The side or the win rules changed since: the result would be judged as another match's. */
+  /** The mode, side or win rules changed since: it would count in another streak, or be misjudged. */
   | { readonly kind: "changed" }
   /** A fate the result needs doesn't show yet, as while others are still in the match. */
   | { readonly kind: "playing" }
@@ -94,9 +95,9 @@ const REMEMBERED = 5;
 const outOf = (rows: readonly FateRow[]) => rows.filter((r) => r.marked).map((r) => r.row);
 
 /** `playing`, put right by your own row: the side it says, and never the other side's loadout. */
-function playedAs({ side, rules, loadout }: Playing, me: number | null): Playing {
+function playedAs({ side, rules, loadout, mode }: Playing, me: number | null): Playing {
   const own = me === null ? side : me === 4 ? "killer" : "survivor";
-  return { side: own, rules, loadout: side && side !== own ? null : loadout };
+  return { side: own, rules, loadout: side && side !== own ? null : loadout, mode };
 }
 
 /**
@@ -239,9 +240,12 @@ export function offerFor(
   // What the player is asked for next is always something that brings the result closer: the
   // icons last, once everything else about the match can be judged.
   const { rules, mode } = streak;
+  const fixed = mode === "ironman";
   if (rules && match.me !== null && match.side && match.side !== side) {
-    return { kind: "side", played: match.side, fixed: mode === "ironman" };
+    if (fixed || match.mode === mode) return { kind: "side", played: match.side, fixed };
   }
+  // Its streak ended with its mode, whatever else is chosen by now.
+  if (match.mode !== mode) return { kind: "changed" };
   const ask = askFor(rules, side);
   if (!rules || ask === "call") return { kind: "rules" };
   // Rules or a side picked since there were none are what was asked for, not a change.
@@ -292,6 +296,16 @@ export function missedOf<B extends SeenBoard>(
 export interface SeenFor<B extends SeenBoard = SeenBoard> {
   readonly match: SeenMatch<B>;
   readonly sure: boolean;
+  /** Whether it's what that match's scoreboard shows. */
+  readonly fits: boolean;
+}
+
+/**
+ * The loadout a result was played with. One that's a match's by its time or by what it says goes
+ * with that match's, whatever was rolled since; any other may be for the one being played, `now`.
+ */
+export function loadoutFor(by: SeenFor | null, side: Role | null, now: string | null) {
+  return by && (by.sure || by.fits) && by.match.side === side ? by.match.loadout : now;
 }
 
 /**
@@ -311,8 +325,8 @@ export function matchFor<B extends SeenBoard>(
   if (!offer && !sure) return null;
   const fits = offer?.kind === "enter" && same(offer.details, details);
   const earlier = missed.find(({ result }) => result && same(result.details, details));
-  if (earlier && !fits) return { match: earlier.match, sure };
-  return offer ? { match: last, sure } : null;
+  if (earlier && !fits) return { match: earlier.match, sure, fits: true };
+  return offer ? { match: last, sure, fits } : null;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -357,7 +371,7 @@ export function offerWords(offer: Offer, keys?: string | null): { said: string; 
       };
     case "changed":
       return {
-        said: "The side or the win rules changed since, so enter that match yourself.",
+        said: "The mode, the side or the win rules changed since. If that match counts, enter it yourself.",
         notice: "Scoreboard seen: enter the result yourself",
       };
     case "playing":

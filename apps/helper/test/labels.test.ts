@@ -35,6 +35,12 @@ describe("detailLabel", () => {
       detailLabel(match({ side: "killer", kills: 3, hatch: true, hooks: 9, gates: true })),
     ).toBe("3K, hatch, 9 hooks, gates");
   });
+
+  it("says one of those who escaped took the hatch", () => {
+    expect(detailLabel(match({ side: "survivor", escapes: 2, hatch: true }))).toBe(
+      "2 escaped, hatch",
+    );
+  });
 });
 
 describe("missedBy", () => {

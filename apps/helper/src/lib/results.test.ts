@@ -165,6 +165,14 @@ describe("marking the hatch and the gates", () => {
     expect(helper.announcement).toBe("Hatch unmarked: that match is now a loss. Streak 0.");
   });
 
+  it("takes the one who used the hatch out of a team's count", () => {
+    const survivor = { need: "team", minEscapes: 2, hatchCounts: false } as const;
+    const { helper, results, enter } = playing("survivor", { ...COMMUNITY, survivor });
+    enter({ count: 2 });
+    results.toggleHatch();
+    expect(helper.announcement).toBe("Hatch marked: that match is now a loss. Streak 0.");
+  });
+
   it("says when there's no such match", () => {
     const { helper, results, enter } = playing("survivor", COMMUNITY);
     results.toggleHatch();
@@ -196,6 +204,23 @@ describe("putting a past match right", () => {
     expect(results.fixedFrom).toBeNull();
     results.undoFix();
     expect(helper.summary.current).toBe(3);
+  });
+
+  it("rolls the next loadout when the last void match counts after all", () => {
+    const { helper, results, enter } = playing("killer", COMMUNITY, "randomizer");
+    enter({ count: 4 });
+    vi.advanceTimersByTime(60_000);
+    results.voidMatch();
+    const [voided, won] = helper.recent;
+    results.fix(voided!.at, "win");
+    expect(helper.announcement).toBe("That match now counts as a win. Streak 2. Rolled 2.");
+    expect(helper.streak.loadout).toBe("c=roll2");
+    results.undoFix();
+    expect(helper.streak.loadout).toBe("c=roll1");
+    // An older one has nothing to do with the loadout on show.
+    results.fix(won!.at, "void");
+    results.fix(won!.at, "win");
+    expect(helper.streak.loadout).toBe("c=roll1");
   });
 
   it("does nothing for a match that isn't there, or counts so already", () => {

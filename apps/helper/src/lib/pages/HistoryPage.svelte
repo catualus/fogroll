@@ -1,9 +1,16 @@
 <script lang="ts">
   import { decodeLoadout } from "@fogroll/engine";
-  import { LOG_LIMIT, recentMatches, type MatchEntry, type Result } from "@fogroll/streak";
+  import {
+    LOG_LIMIT,
+    recentMatches,
+    type Entry,
+    type MatchEntry,
+    type Result,
+  } from "@fogroll/streak";
   import SlotMenu, { type SlotMenuItem } from "@fogroll/theme/SlotMenu.svelte";
   import DailyCopies from "../DailyCopies.svelte";
   import { iconUrl } from "../data.ts";
+  import { daysOf } from "../days.ts";
   import type { Helper } from "../helper.svelte.ts";
   import { detailLabel, RESULT_WORD } from "../labels.ts";
   import StatsPanel from "../StatsPanel.svelte";
@@ -19,10 +26,11 @@
     ...recentMatches(helper.streak, LOG_LIMIT),
     ...helper.file.older.filter((entry) => entry.kind === "match").toReversed(),
   ]);
-  const matches = $derived(all.slice(0, most));
-  const hidden = $derived(all.length - matches.length);
+  const days = $derived(daysOf(all, most));
+  const hidden = $derived(Math.max(0, all.length - most));
+  const inLog = $derived(new Set<Entry>(helper.streak.log));
   /** Older matches are already folded into the streak's numbers, so they can't be changed. */
-  const fixable = (match: MatchEntry) => match.at >= (helper.streak.log[0]?.at ?? 0);
+  const fixable = (match: MatchEntry) => inLog.has(match);
   const STRIPE: Record<Result, string> = {
     win: "bg-win",
     loss: "bg-stain",
@@ -35,27 +43,7 @@
     draw: "text-ink",
     void: "text-quiet",
   };
-  const day = new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
-  const datedDay = new Intl.DateTimeFormat(undefined, { dateStyle: "full" });
-  const thisYear = new Date().getFullYear();
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-  /** Matches grouped by the day they were played, newest day first. */
-  const days = $derived.by(() => {
-    const groups: { label: string; items: typeof matches }[] = [];
-    for (const match of matches) {
-      const named = new Date(match.at).getFullYear() === thisYear ? day : datedDay;
-      const label = named.format(match.at);
-      const last = groups.at(-1);
-      if (last?.label === label) last.items.push(match);
-      else groups.push({ label, items: [match] });
-    }
-    return groups;
-  });
 
   let menu: SlotMenu | undefined = $state();
 
@@ -102,7 +90,7 @@
     <div class="space-y-8">
       <div>
         <h2 class="font-display text-2xl font-semibold">Matches</h2>
-        {#if matches.length > 0}
+        {#if all.length > 0}
           <p class="mt-1 text-sm text-quiet">
             Entered one wrong? Use Fix, or right-click it, to count it as another result or take it
             out. The streak and stats are counted again.{#if helper.file.older.length > 0}
@@ -122,7 +110,7 @@
           </p>
         {/if}
       </div>
-      {#if matches.length === 0}
+      {#if all.length === 0}
         <p class="rounded-xl border border-dashed border-rule px-5 py-10 text-center text-quiet">
           No matches yet. Results you enter, here or with the hotkeys in game, show up here.
         </p>
