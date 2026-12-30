@@ -3,6 +3,7 @@ import { newSyncCode, type SlotStore, type SyncDoc } from "@fogroll/remote";
 import { parsePrefs, serializePrefs } from "@fogroll/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serializeHistory, type HistoryEntry } from "./history.ts";
+import { savedOwned } from "./owned.svelte.ts";
 import { Session } from "./session.ts";
 
 const ALL = ["dwight", "meg", "claudette", "trapper"];
@@ -10,6 +11,8 @@ const ALL = ["dwight", "meg", "claudette", "trapper"];
 const PATIENT = { timeout: 30_000 };
 
 let saved: Map<string, string>;
+/** What the browser keeps for the one tab. */
+let ofTab: Map<string, string>;
 let hash: string;
 let copy: { rev: number; doc: SyncDoc } | null;
 let leaves: (() => void)[];
@@ -56,6 +59,11 @@ beforeEach(() => {
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, text: string) => void saved.set(key, text),
     removeItem: (key: string) => void saved.delete(key),
+  });
+  ofTab = new Map();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => ofTab.get(key) ?? null,
+    setItem: (key: string, text: string) => void ofTab.set(key, text),
   });
   vi.stubGlobal("location", {
     origin: "https://fogroll.test",
@@ -278,6 +286,38 @@ describe("a saved sync code", () => {
     const { sync, wake } = tab();
     wake();
     await vi.waitFor(() => expect(sync.status.state).toBe("synced"), PATIENT);
+  });
+});
+
+describe("what's skipped for now", () => {
+  it("is kept when the page is loaded again, and gone in another tab", () => {
+    const { settings } = tab();
+    settings.setAvoided("lithe", true);
+    settings.setAvoided("dwight", true);
+    settings.setAvoided("lithe", false);
+    expect([...tab().settings.avoided]).toEqual(["dwight"]);
+    expect([...saved.values()].join()).not.toContain("dwight");
+    ofTab.clear();
+    expect(tab().settings.avoided.size).toBe(0);
+  });
+
+  it("is nothing when what was kept can't be read", () => {
+    for (const text of ["{", '{"a":1}', "[1]"]) {
+      ofTab.set("fogroll:skipped", text);
+      expect(tab().settings.avoided.size).toBe(0);
+    }
+  });
+});
+
+describe("who's owned, for a page without the session", () => {
+  it("is what's saved, and everyone when nothing can be read", () => {
+    expect(savedOwned()).toBeNull();
+    tab().settings.setOwned(["meg"], false, ALL);
+    expect(savedOwned()).toEqual(new Set(["dwight", "claudette", "trapper"]));
+    for (const text of ["{", "[]", '{"version":2,"owned":[]}', '{"version":1,"owned":[1]}']) {
+      saved.set("fogroll:settings", text);
+      expect(savedOwned()).toBeNull();
+    }
   });
 });
 

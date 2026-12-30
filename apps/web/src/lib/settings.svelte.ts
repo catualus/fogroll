@@ -13,8 +13,10 @@ import {
   type RollPrefs,
   type RollSettings,
 } from "@fogroll/engine";
+import { SETTINGS_KEY } from "./owned.svelte.ts";
 
-export const SETTINGS_KEY = "fogroll:settings";
+/** What's skipped for now, in the tab's own storage: a reload keeps it, closing the tab ends it. */
+const SKIPPED_KEY = "fogroll:skipped";
 
 interface StoredV1 {
   version: 1;
@@ -86,8 +88,8 @@ export class Settings {
   /** Ids never to roll, of any kind. Replaced, never mutated. */
   banned = $state.raw<ReadonlySet<string>>(new Set());
   /**
-   * Ids skipped for now: left out while there's anything else, never saved or synced, so they
-   * come back when the tab is closed. Replaced, never mutated.
+   * Ids skipped for now: left out while there's anything else, never synced and only kept by this
+   * tab, so they come back once it's closed. Replaced, never mutated.
    */
   avoided = $state.raw<ReadonlySet<string>>(new Set());
   challenge = $state<Challenge>("none");
@@ -167,7 +169,18 @@ export class Settings {
       this.challenge = stored.challenge ?? "none";
       this.noRepeats = stored.noRepeats ?? false;
     }
+    if (!this.ready) this.#loadSkipped();
     this.ready = true;
+  }
+
+  /** Takes back what this tab had skipped before it was loaded again. */
+  #loadSkipped(): void {
+    try {
+      const ids: unknown = JSON.parse(sessionStorage.getItem(SKIPPED_KEY) ?? "[]");
+      if (Array.isArray(ids)) this.avoided = new Set(ids.filter((id) => typeof id === "string"));
+    } catch {
+      // Storage blocked: skips last until the page is loaded again.
+    }
   }
 
   /** Makes one change to what's saved now. */
@@ -234,12 +247,17 @@ export class Settings {
     return this.banned.has(id);
   }
 
-  /** Skips something for now, or stops skipping it. Not saved: it lasts until the tab closes. */
+  /** Skips something for now, or stops skipping it. It lasts until the tab closes. */
   setAvoided(id: string, avoided: boolean): void {
     const next = new Set(this.avoided);
     if (avoided) next.add(id);
     else next.delete(id);
     this.avoided = next;
+    try {
+      sessionStorage.setItem(SKIPPED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Storage full or blocked: as in #loadSkipped.
+    }
   }
 
   setNoRepeats(on: boolean): void {

@@ -5,8 +5,8 @@
 import type { SlotStore } from "@fogroll/remote";
 import { Forgetful } from "./forgetful.svelte.ts";
 import { HISTORY_KEY, RollHistory } from "./history.svelte.ts";
-import { owned } from "./owned.svelte.ts";
-import { Settings, SETTINGS_KEY } from "./settings.svelte.ts";
+import { owned, savedOwned, SETTINGS_KEY } from "./owned.svelte.ts";
+import { Settings } from "./settings.svelte.ts";
 import { SiteSync, SYNC_KEY } from "./sync.svelte.ts";
 
 export class Session {
@@ -64,4 +64,5 @@ export class Session {
 }
 
 export const session = new Session();
-owned.read = () => session.settings.owned;
+// This code can come before a page that uses it, for a link that's about to be followed.
+owned.read = () => (session.settings.ready ? session.settings.owned : savedOwned());

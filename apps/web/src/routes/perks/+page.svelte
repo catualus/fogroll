@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { openShrine, perkPoolFor, PERK_SLOTS } from "@fogroll/engine";
+  import { openShrine, PERK_SLOTS, rollablePerks } from "@fogroll/engine";
   import type { Role } from "@fogroll/schema";
   import { focusOn } from "@fogroll/theme/focus.ts";
   import { widestWord } from "@fogroll/theme/names.ts";
   import { onMount, tick } from "svelte";
   import { afterNavigate } from "$app/navigation";
   import { keepAddress } from "#lib/address.svelte.ts";
+  import OtherSide from "#lib/components/OtherSide.svelte";
   import PerkOwner from "#lib/components/PerkOwner.svelte";
   import ShrinePanel from "#lib/components/ShrinePanel.svelte";
   import Tabs from "#lib/components/Tabs.svelte";
@@ -59,9 +60,30 @@
       banned: settings.banned,
     }),
   );
+  const other = $derived<Role>(role === "killer" ? "survivor" : "killer");
+  /** What the same search finds on the other side; a type is only ever one side's. */
+  const elsewhere = $derived(
+    sides && query.trim()
+      ? filterPerks(sides[other], {
+          query,
+          show,
+          category: "",
+          owned: settings.owned,
+          banned: settings.banned,
+        }).length
+      : 0,
+  );
   const bannedHere = $derived(entries.filter((e) => settings.banned.has(e.perk.id)));
-  const rollable = $derived(
-    data ? perkPoolFor(data.index, { ...settings.rollSettings, role }, role).length : 0,
+  const rollable = $derived(data && rollablePerks(data.index, settings.rollSettings, role));
+  /** Which perks those are, where it isn't simply any that's left. */
+  const rollableOnes = $derived(
+    settings.challenge === "adept"
+      ? " (each character’s own, for the Adept challenge)"
+      : settings.challenge === "general"
+        ? " (the general ones only, for your challenge)"
+        : settings.perkPool === "owned"
+          ? " (your characters’ perks and the general ones)"
+          : "",
   );
   const filtered = $derived(query.trim() !== "" || show !== "all" || category !== "");
   /** Where the linked perk stands in the list. */
@@ -93,16 +115,23 @@
   const loading = new Retry((loaded) => {
     const focused = document.activeElement;
     data = loaded;
-    if (category && !categories.includes(category)) category = "";
+    showSide(side);
     void tick().then(() => {
       // The button to try again is gone, with its words.
       if (focused?.isConnected === false) focusOn(document.getElementById("perks-tab-" + side));
     });
     void arrival.then((type) => {
       // Back leads to where the list was left, not to the perk once more.
-      if (type !== "popstate") showLinkedPerk();
+      if (type === "popstate") linkedList = list;
+      else showLinkedPerk();
     });
   });
+
+  /** Shows a side, without a type of perk that side doesn't have. */
+  function showSide(to: string) {
+    side = to;
+    if (data && category && !categories.includes(category)) category = "";
+  }
 
   onMount(() => {
     const leave = session.use();
@@ -126,23 +155,40 @@
   /** Set once the address has been read, so it isn't written over with the defaults first. */
   let urlReady = $state(false);
 
-  // The side, search and filters stay in the address, so a filtered list can be shared or
-  // bookmarked, and Back after "Roll a loadout with it" comes back to the same list.
-  $effect(() => {
-    if (!urlReady) return;
+  /** The side, search and filters, as the address has them. */
+  const list = $derived.by(() => {
     const params = new URLSearchParams();
     if (side === "killer") params.set("side", "killer");
     if (query.trim()) params.set("q", query.trim());
     if (show !== "all") params.set("show", show);
     if (category) params.set("category", category);
-    const search = params.toString();
-    keepAddress(`${location.pathname}${search && `?${search}`}${location.hash}`);
+    return params.toString();
+  });
+  /** The list that the perk link at the end of the address opened; null until it has. */
+  let linkedList = $state<string | null>(null);
+  /** For `linkedList`, once another perk was opened: no list reads like this. */
+  const NO_LIST = "none";
+
+  // They stay in the address, so a filtered list can be shared or bookmarked, and Back after "Roll
+  // a loadout with it" comes back to the same list. A perk's link goes once the list is another
+  // one: whoever opened the address then would get that perk instead of the list.
+  $effect(() => {
+    if (!urlReady) return;
+    const link = linkedList === null || linkedList === list ? location.hash : "";
+    keepAddress(`${location.pathname}${list && `?${list}`}${link}`);
   });
 
   /** A link to /perks/#perk-<id> opens that perk's side and scrolls to it. */
   function showLinkedPerk() {
-    if (!location.hash.startsWith("#perk-")) return;
+    if (!data || !location.hash.startsWith("#perk-")) return;
     void showPerk(decodeURIComponent(location.hash.slice(1)).replace(/^perk-/, ""));
+    linkedList = list;
+  }
+
+  /** The same for a perk of the shrine above the list, which the address doesn't name. */
+  function showShrinePerk(id: string) {
+    void showPerk(id);
+    linkedList = NO_LIST;
   }
 
   /** Opens a perk's side, clears filters that would hide it, and scrolls to it. */
@@ -257,12 +303,12 @@
        screen. -->
   {#if shrine && (data || !loading.trouble)}
     <div class="mt-8">
-      <ShrinePanel {shrine} {data} onPick={(id) => void showPerk(id)} />
+      <ShrinePanel {shrine} {data} onPick={showShrinePerk} />
     </div>
   {/if}
 
   <div class="mt-6">
-    <Tabs {tabs} bind:selected={side} prefix="perks" label="Side" />
+    <Tabs {tabs} bind:selected={() => side, showSide} prefix="perks" label="Side" />
   </div>
 
   <div role="tabpanel" id="perks-panel-{side}" aria-labelledby="perks-tab-{side}" class="mt-5">
@@ -312,14 +358,14 @@
         class="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-y border-rule py-3"
       >
         <p class="text-quiet tabular-nums">
-          {#if settings.ready}
-            {rollable} of {entries.length}
-            {role} perks can be rolled{settings.perkPool === "owned"
-              ? " (your characters’ perks and the general ones)"
-              : ""}.
-            {#if rollable < PERK_SLOTS}
+          {#if settings.ready && rollable}
+            {rollable.perks.length} of {entries.length}
+            {role} perks can be rolled{rollableOnes}.
+            {#if rollable.lacks}
               <span class="text-stain-text">
-                That’s fewer than {PERK_SLOTS}, so {role} rolls will fail. Unban some.
+                {rollable.lacks === "theme"
+                  ? `No type has ${PERK_SLOTS} left for a themed build`
+                  : `That’s fewer than ${PERK_SLOTS}`}, so {role} rolls will fail. Unban some.
               </span>
             {/if}
           {/if}
@@ -347,8 +393,16 @@
           <p>
             {show === "banned" && !query && !category
               ? `No ${role} perks are banned.`
-              : "No perks match."}
+              : elsewhere
+                ? `No ${role} perks match.`
+                : "No perks match."}
           </p>
+          <OtherSide
+            count={elsewhere}
+            what="{other} perk"
+            tab="perks-tab-{other}"
+            onShow={() => showSide(other)}
+          />
           {#if filtered}
             <button
               type="button"

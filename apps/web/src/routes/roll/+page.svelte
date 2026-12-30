@@ -15,6 +15,7 @@
     rerollSlot,
     roll,
     ROLES,
+    serializePrefs,
     type EngineIndex,
     type Loadout,
     type RoleChoice,
@@ -57,8 +58,14 @@
   let loadout = $state.raw<Loadout | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
-  /** What was just banned or skipped from a slot, to offer an undo. */
-  let lastBan = $state.raw<{ slot: Slot; id: string; how: "ban" | "skip" } | null>(null);
+  /** What was just banned or skipped from a slot, and the build it was in, to offer an undo. */
+  let lastBan = $state.raw<{
+    slot: Slot;
+    id: string;
+    how: "ban" | "skip";
+    from: Loadout;
+    locked: boolean;
+  } | null>(null);
   let slotMenu: SlotMenu | undefined = $state();
   let undoButton: HTMLButtonElement | undefined = $state();
   /** The slots the person locked. Replaced, never mutated. */
@@ -564,21 +571,35 @@
    */
   function dropFrom(slot: Slot, how: "ban" | "skip") {
     const id = thingIn(slot)?.id;
-    if (!id || reveal.active) return;
+    if (!id || !loadout || reveal.active) return;
+    const from = loadout;
+    const locked = pinned.has(slot);
     if (how === "ban") settings.setBanned([id], true);
     else settings.setAvoided(id, true);
-    if (pinned.has(slot)) togglePin(slot);
+    if (locked) togglePin(slot);
     rerollOne(slot);
-    lastBan = { slot, id, how };
+    lastBan = { slot, id, how, from, locked };
     // The slot's Ban button now holds something else: move focus off it, so a double click
     // doesn't ban that one too.
     void tick().then(() => focusOn(undoButton));
   }
 
+  /** Lifts the ban or skip and brings the build back as it was, in the history too. */
   function undoBan() {
-    if (!lastBan) return;
-    if (lastBan.how === "ban") settings.setBanned([lastBan.id], false);
-    else settings.setAvoided(lastBan.id, false);
+    if (!lastBan || !loadout) return;
+    const { slot, id, how, from, locked } = lastBan;
+    if (how === "ban") settings.setBanned([id], false);
+    else settings.setAvoided(id, false);
+    // Any other roll since would have taken the offer away, so what's on screen came of the ban.
+    history.amend(encodeLoadout(loadout), encodeLoadout(from));
+    reveal.settle();
+    rerolled = slot;
+    spun = false;
+    loadout = from;
+    if (locked) pinned = new Set([...pinned, slot]);
+    problem = null;
+    notice = null;
+    sharing.clear();
     lastBan = null;
     focusOn(rollButton);
   }
@@ -792,17 +813,19 @@
 
   /** The roll settings as they were when Settings opened, to tell on closing if they changed. */
   let settingsBefore = "";
+  /** Written the same way whatever order things were ticked in: off and on again is no change. */
+  const settingsNow = () => settings.role + serializePrefs(settings.prefs);
 
   async function openSettings(tab?: Parameters<SettingsPanel["open"]>[0]) {
     panels.settings = true;
     await tick();
-    settingsBefore = JSON.stringify([settings.role, settings.prefs]);
+    settingsBefore = settingsNow();
     settingsPanel?.open(tab);
   }
 
   /** Done in Settings: a change shows at once (locks kept) rather than at the next Roll. */
   function settingsClosed() {
-    if (!loadout || JSON.stringify([settings.role, settings.prefs]) !== settingsBefore) rollAll();
+    if (!loadout || settingsNow() !== settingsBefore) rollAll();
   }
 
   /**

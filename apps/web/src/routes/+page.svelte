@@ -7,6 +7,7 @@
   import { goto } from "$app/navigation";
   import { onDestroy, onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { keepAddress } from "#lib/address.svelte.ts";
   import { motion } from "#lib/motion.svelte.ts";
   import CharacterGrid from "#lib/components/CharacterGrid.svelte";
   import Embers from "#lib/components/Embers.svelte";
@@ -42,9 +43,27 @@
       void goto(`/roll/${location.hash}`, { replace: true });
       return;
     }
+    const params = new URLSearchParams(location.search);
+    if (params.get("side") === "killer") side = "killer";
+    query = params.get("q") ?? "";
+    addressRead = true;
     loading.start();
   });
   onDestroy(() => loading.stop());
+
+  /** Set once the address has been read, so it isn't written over with the defaults first. */
+  let addressRead = $state(false);
+
+  // The roster's side and search stay in the address, as on the perk page, so Back from a
+  // character's build comes back to the same list.
+  $effect(() => {
+    if (!addressRead) return;
+    const params = new URLSearchParams();
+    if (side === "killer") params.set("side", "killer");
+    if (query.trim()) params.set("q", query.trim());
+    const search = params.toString();
+    keepAddress(`${location.pathname}${search && `?${search}`}${location.hash}`);
+  });
 
   const sides = $derived(
     data
@@ -109,9 +128,12 @@
     },
     { id: "killer", label: "Killers", count: sides ? String(sides.killer.length) : undefined },
   ]);
-  const shown = $derived(
-    sides ? sides[side === "killer" ? "killer" : "survivor"].filter((e) => matches(e, query)) : [],
-  );
+  const role = $derived<Role>(side === "killer" ? "killer" : "survivor");
+  const other = $derived<Role>(role === "killer" ? "survivor" : "killer");
+  const found = $derived({
+    here: sides?.[role].filter((e) => matches(e, query)) ?? [],
+    there: sides?.[other].filter((e) => matches(e, query)).length ?? 0,
+  });
 
   // The hero's campfire burns off to the right of the headline on wide screens; on narrow ones,
   // where the headline runs the full width, it's smaller and sits lower, clear of the text, and
@@ -316,13 +338,19 @@
   <div role="tabpanel" id="roster-panel-{side}" aria-labelledby="roster-tab-{side}" class="mt-5">
     {#if data}
       <CharacterGrid
-        entries={shown}
+        entries={found.here}
         icons={data.icons}
         mode={{
           kind: "link",
           href: (e) => `/roll/?character=${encodeURIComponent(e.character.id)}`,
         }}
-        empty="No one matches that name or chapter."
+        empty="{found.there ? `No ${role}` : 'No one'} matches that name or chapter."
+        elsewhere={{
+          count: found.there,
+          what: other,
+          tab: `roster-tab-${other}`,
+          onShow: () => (side = other),
+        }}
       />
     {:else}
       <div class="py-8">

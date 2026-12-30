@@ -181,6 +181,39 @@ export function characterPoolFor(
   );
 }
 
+/**
+ * The perks a roll can bring for a role, going by the challenge too, and what a roll would lack, if
+ * anything: enough perks for its slots, or a theme with as many.
+ */
+export function rollablePerks(
+  index: EngineIndex,
+  settings: RollSettings,
+  role: Role,
+): { perks: Perk[]; lacks: "perks" | "theme" | null } {
+  const pool = perkPoolFor(index, settings, role);
+  const lacks = (perks: Perk[]) => (perks.length < PERK_SLOTS ? "perks" : null);
+  switch (settings.challenge) {
+    case "adept": {
+      // They come with the character, banned or not.
+      const own = new Set(characterPoolFor(index, settings, role).flatMap((c) => c.perkIds));
+      return { perks: index.perks[role].filter((p) => own.has(p.id)), lacks: null };
+    }
+    case "general": {
+      const perks = pool.filter((p) => p.ownerId === null);
+      return { perks, lacks: lacks(perks) };
+    }
+    case "themed": {
+      const themes = themesFor(pool, PERK_SLOTS);
+      const perks = pool.filter((p) => p.categories.some((category) => themes.has(category)));
+      return { perks, lacks: themes.size === 0 ? "theme" : null };
+    }
+    case "fewer":
+      return { perks: pool, lacks: null };
+    default:
+      return { perks: pool, lacks: lacks(pool) };
+  }
+}
+
 /** The survivor items the settings allow. */
 export function itemPoolFor(index: EngineIndex, settings: RollSettings): Item[] {
   const { bloodwebOnly } = filtersOf(settings);

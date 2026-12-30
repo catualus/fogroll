@@ -19,6 +19,7 @@ export {
   perkPoolFor,
   rerollSlot,
   roll,
+  rollablePerks,
   ROLES,
   themesFor,
   type AddonSlot,

@@ -67,7 +67,10 @@
               href="/perks/?side={entry.perk.role}#{perkAnchor(entry.perk.id)}"
               class="group flex h-full items-center gap-3 rounded-lg border border-transparent bg-raised/70 p-2.5 pr-3 transition-[border-color,transform] duration-150 ease-out hover:border-rule active:scale-[0.98] @max-[12.5rem]:flex-col @max-[12.5rem]:items-start @max-[12.5rem]:gap-1"
               onclick={(event) => {
-                if (!onPick) return;
+                // With a key held it's for a new tab or window.
+                if (!onPick || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                  return;
+                }
                 event.preventDefault();
                 onPick(entry.perk.id);
               }}

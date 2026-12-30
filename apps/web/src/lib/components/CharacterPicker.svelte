@@ -40,9 +40,12 @@
     { id: "survivor", label: "Survivors", count: String(sides.survivor.length) },
     { id: "killer", label: "Killers", count: String(sides.killer.length) },
   ]);
-  const shown = $derived(
-    sides[side === "killer" ? "killer" : "survivor"].filter((e) => matches(e, query)),
-  );
+  const role = $derived<Role>(side === "killer" ? "killer" : "survivor");
+  const other = $derived<Role>(role === "killer" ? "survivor" : "killer");
+  const found = $derived({
+    here: sides[role].filter((e) => matches(e, query)),
+    there: sides[other].filter((e) => matches(e, query)).length,
+  });
 </script>
 
 <!-- A click on the dimmed backdrop (the dialog itself, outside its content) closes it. -->
@@ -110,8 +113,15 @@
       </div>
       <div class="mt-4">
         <CharacterGrid
-          entries={shown}
+          entries={found.here}
           {icons}
+          empty="{found.there ? `No ${role}` : 'No one'} matches."
+          elsewhere={{
+            count: found.there,
+            what: other,
+            tab: `picker-tab-${other}`,
+            onShow: () => (side = other),
+          }}
           mode={{
             kind: "pick",
             current,

@@ -37,6 +37,7 @@
     if (at) tab = at;
     // Already open: a sync link pasted while it was.
     if (dialog?.open) return;
+    query = "";
     showPanel(dialog);
   }
 
@@ -189,6 +190,7 @@
   function toggleSteam() {
     steamOpen = !steamOpen;
     steamText = "";
+    steamUntick = false;
     steamDone = "";
     steamBefore = null;
   }
@@ -453,6 +455,8 @@
         {const shown = $derived(sides[role].filter((e) => matches(e, query)))}
         {const ids = $derived(shown.map((e) => e.character.id))}
         {const searching = $derived(shown.length < sides[role].length)}
+        {const other = $derived<Role>(role === "killer" ? "survivor" : "killer")}
+        {const there = $derived(sides[other].filter((e) => matches(e, query)).length)}
         <div role="tabpanel" id="settings-panel-{role}" aria-labelledby="settings-tab-{role}">
           <p class="text-sm text-quiet">
             Tap a portrait to mark it owned or not. The randomizer only picks characters you own.
@@ -490,6 +494,13 @@
             <CharacterGrid
               entries={shown}
               {icons}
+              empty="{there ? `No ${role}` : 'No one'} matches."
+              elsewhere={{
+                count: there,
+                what: other,
+                tab: `settings-tab-${other}`,
+                onShow: () => (tab = other),
+              }}
               mode={{
                 kind: "toggle",
                 pressed: (e) => settings.isOwned(e.character.id),

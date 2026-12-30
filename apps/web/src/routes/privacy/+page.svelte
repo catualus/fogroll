@@ -4,7 +4,7 @@
    * too. Every sentence has to be exactly true, so this changes along with what it describes: the
    * site, the relay (apps/relay), the helper, and what the server writes down (deploy/nginx).
    */
-  const CHANGED = "29 December 2026";
+  const CHANGED = "30 December 2026";
 
   const part =
     "grid gap-x-10 gap-y-3 border-t border-rule py-8 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]";
@@ -38,7 +38,8 @@
     <div class={text}>
       <p>
         The characters you own, your perk pool, bans, filters and roll history are saved in your
-        browser. Deleting the site's data there removes them.
+        browser. Deleting the site's data there removes them. What you skip for now is kept only
+        until you close the tab.
       </p>
       <p>
         The site sets no cookies. It reaches you through

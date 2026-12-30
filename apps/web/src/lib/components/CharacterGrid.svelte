@@ -1,6 +1,8 @@
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
   import { iconUrl, language, type Icons } from "../data.svelte.ts";
   import type { RosterEntry } from "../roster.ts";
+  import OtherSide from "./OtherSide.svelte";
   import Portrait from "./Portrait.svelte";
 
   /**
@@ -23,16 +25,21 @@
     mode: Mode;
     /** Said when the filter leaves nothing. */
     empty?: string;
+    /** The way to what the same search finds on the other side, if anything. */
+    elsewhere?: ComponentProps<typeof OtherSide>;
   }
 
-  let { entries, icons, mode, empty = "No one matches." }: Props = $props();
+  let { entries, icons, mode, empty = "No one matches.", elsewhere }: Props = $props();
 
   const tile =
     "group relative flex h-full flex-col overflow-hidden rounded-md border text-left transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97]";
 </script>
 
 {#if entries.length === 0}
-  <p class="py-8 text-quiet italic">{empty}</p>
+  <div class="py-8">
+    <p class="text-quiet italic">{empty}</p>
+    {#if elsewhere}<OtherSide {...elsewhere} />{/if}
+  </div>
 {:else}
   <!-- With large text or a zoomed page there are still two in a row, narrower than usual, for as
        long as a name has room; then one. In narrow tiles the chapter takes a second line too. -->

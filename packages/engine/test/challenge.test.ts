@@ -10,6 +10,7 @@ import {
   PERK_SLOTS,
   rerollSlot,
   roll,
+  rollablePerks,
   type Challenge,
   type Loadout,
   type RollResult,
@@ -246,6 +247,41 @@ describe("challenges", () => {
     expect(
       ok(roll(index, settings("fewer"), 4, decodeLoadout(encodeLoadout(plain)) ?? {})),
     ).toEqual(plain);
+  });
+
+  it("count the perks a roll can bring, and tell when one would fail", () => {
+    const all = Object.values(snapshot.perks).filter((p) => p.role === "survivor");
+    const general = all.filter((p) => p.ownerId === null).map((p) => p.id);
+    const count = (challenge: Challenge, more: Partial<RollSettings> = {}) => {
+      const using = { ...settings(challenge, "survivor"), ...more };
+      const { perks, lacks } = rollablePerks(index, using, "survivor");
+      // What it says is what a roll does.
+      const results = SEEDS.slice(0, 50).map((seed) => roll(index, using, seed));
+      const error = { perks: "not-enough-perks", theme: "no-theme" };
+      for (const result of results) {
+        expect(result.ok ? null : result.error.code).toBe(lacks && error[lacks]);
+        const ids = result.ok ? result.loadout.perkIds.filter((id) => id !== null) : [];
+        expect(perks.map((p) => p.id)).toEqual(expect.arrayContaining(ids));
+      }
+      return [perks.length, lacks];
+    };
+    // The fixture has 18 of characters and 10 general ones, one of those turned off.
+    expect(count("none")).toEqual([27, null]);
+    expect(count("general")).toEqual([9, null]);
+    expect(count("adept")).toEqual([18, null]);
+    expect(count("themed")).toEqual([27, null]);
+
+    // With two general perks left there's no build of general ones, but one of any.
+    expect(count("general", { bannedIds: new Set(general.slice(2)) })).toEqual([2, "perks"]);
+    expect(count("none", { bannedIds: new Set(general.slice(2)) })).toEqual([20, null]);
+
+    // With two of any kind left, Adept and Fewer still work.
+    const bannedIds = new Set(all.slice(2).map((p) => p.id));
+    expect(count("none", { bannedIds })).toEqual([2, "perks"]);
+    expect(count("fewer", { bannedIds })).toEqual([2, null]);
+    expect(count("adept", { bannedIds })).toEqual([18, null]);
+    expect(count("themed", { bannedIds })).toEqual([0, "theme"]);
+    expect(count("adept", { ownedCharacterIds: new Set(["s0"]) })).toEqual([3, null]);
   });
 
   it("have short labels", () => {

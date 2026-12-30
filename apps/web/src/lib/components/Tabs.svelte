@@ -25,6 +25,8 @@
   let list: HTMLDivElement | undefined = $state();
 
   function move(event: KeyboardEvent) {
+    // The browser's own: Alt and an arrow goes back a page.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const at = tabs.findIndex((tab) => tab.id === selected);
     const next =
       event.key === "ArrowRight"
