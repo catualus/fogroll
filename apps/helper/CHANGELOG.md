@@ -5,6 +5,13 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
+## Next
+
+- Fogroll Setup says it's installed only once the new version is really there, and what's in the way
+  when it isn't.
+- Fogroll Setup stays open until it's done, and never puts an older version over a newer one.
+- Fogroll Setup cleans up after itself, and the Enter key works in it from the start.
+
 ## 0.2.20
 
 - The Run page opens again after you skip something and then ban it, or ban the same thing twice;

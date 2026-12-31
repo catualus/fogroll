@@ -24,6 +24,8 @@
   let step = $state<Step>("loading");
   let status = $state<Status | null>(null);
   let error = $state("");
+  /** What went wrong, and so what "Try again" does: installing, or starting the helper. */
+  let failed = $state<"install" | "launch">("install");
   const reduced = new MediaQuery("prefers-reduced-motion: reduce");
 
   /** Compares two versions like 0.2.1: below zero when a is older. */
@@ -85,6 +87,7 @@
       step = "done";
     } catch (e) {
       error = String(e);
+      failed = "install";
       step = "failed";
     }
     void fire.set(1, { duration: 1400 });
@@ -94,10 +97,16 @@
     try {
       await invoke("launch");
     } catch (e) {
+      // It may be gone since the setup looked: then there's nothing to start, but to install.
+      if (isTauri()) status = await invoke<Status>("status").catch(() => status);
       error = String(e);
+      failed = "launch";
       step = "failed";
     }
   }
+
+  /** The one thing to do has the keyboard as it appears: the button pressed before it is gone. */
+  const takeKeyboard = (button: HTMLButtonElement) => button.focus();
 
   const close = () => void getCurrentWindow().close();
   const minimize = () => void getCurrentWindow().minimize();
@@ -199,6 +208,7 @@
             type="button"
             class="rounded-md bg-accent px-7 py-2.5 font-display text-2xl font-semibold text-on-accent transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.97]"
             onclick={install}
+            {@attach takeKeyboard}
           >
             {have === "older" ? `Update to ${status.version}` : "Install"}
           </button>
@@ -215,6 +225,7 @@
               type="button"
               class="rounded-md bg-accent px-7 py-2.5 font-display text-2xl font-semibold text-on-accent transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.97]"
               onclick={launch}
+              {@attach takeKeyboard}
             >
               Start Fogroll Helper
             </button>
@@ -241,13 +252,14 @@
             class="sweep h-full w-2/5 rounded-full bg-[linear-gradient(90deg,transparent,var(--accent),#ffd98f,var(--accent),transparent)]"
           ></div>
         </div>
-        <p class="mt-3 text-sm text-quiet">If the helper is open, it closes for a moment.</p>
+        <p class="mt-3 text-sm text-quiet">If the helper is open, it closes.</p>
       {:else if step === "done"}
         <div class="flex flex-wrap items-center gap-3">
           <button
             type="button"
             class="rounded-md bg-accent px-7 py-2.5 font-display text-2xl font-semibold text-on-accent transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.97]"
             onclick={launch}
+            {@attach takeKeyboard}
           >
             Start Fogroll Helper
           </button>
@@ -260,17 +272,32 @@
           </button>
         </div>
         <p class="mt-3 text-sm text-quiet">
-          Installed. It's in the Start menu{have === "none" ? " and on your desktop" : ""}.
+          {have === "none"
+            ? "Installed. It's in the Start menu and on your desktop."
+            : "Installed. If the helper was open, it's closed now: start it again here."}
         </p>
       {:else if step === "failed"}
         <p class="max-w-[46ch] border-l-4 border-stain pl-3 text-stain-text">{error}</p>
-        <button
-          type="button"
-          class="mt-4 rounded-md border border-rule px-5 py-2 font-display text-xl transition-[background-color,border-color,transform] duration-150 hover:border-quiet hover:bg-white/5 active:scale-[0.97]"
-          onclick={install}
-        >
-          Try again
-        </button>
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            class="rounded-md border border-rule px-5 py-2 font-display text-xl transition-[background-color,border-color,transform] duration-150 hover:border-quiet hover:bg-white/5 active:scale-[0.97]"
+            onclick={failed === "launch" ? launch : install}
+            {@attach takeKeyboard}
+          >
+            Try again
+          </button>
+          <!-- Never over a newer version. -->
+          {#if failed === "launch" && have !== "newer"}
+            <button
+              type="button"
+              class="rounded-md border border-rule px-5 py-2 font-display text-xl transition-[background-color,border-color,transform] duration-150 hover:border-quiet hover:bg-white/5 active:scale-[0.97]"
+              onclick={install}
+            >
+              {have === "none" ? "Install" : "Reinstall"}
+            </button>
+          {/if}
+        </div>
       {/if}
     </div>
   </main>
