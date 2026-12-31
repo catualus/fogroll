@@ -5,7 +5,7 @@ It does when it offers an update and once after it, and the release page has the
 released yet goes under "Next", which becomes the version's number when it is
 ([how](../../docs/maintaining.md#making-a-release)).
 
-## Next
+## 0.2.21
 
 - Fogroll Setup says it's installed only once the new version is really there, and what's in the way
   when it isn't.
