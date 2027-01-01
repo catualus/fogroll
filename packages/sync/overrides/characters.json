@@ -1,0 +1,14 @@
+{
+  "$comment": "What upstream leaves out about characters, by character id. 'names': used only while upstream has no name for one; the sync stops for a character without either, as a missing name would take the character off the site. On 2026-12-31 upstream lost these nine in every language; the names are the ones it had before. Take others from the game, never guess.",
+  "names": {
+    "268435465": "The Nightmare",
+    "268435478": "The Trickster",
+    "268435492": "The Dark Lord",
+    "268435493": "The Houndmaster",
+    "268435494": "The Ghoul",
+    "268435495": "The Animatronic",
+    "268435497": "The First",
+    "268435498": "The Slasher",
+    "268435499": "The Judgment"
+  }
+}

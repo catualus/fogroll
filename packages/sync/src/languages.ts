@@ -73,12 +73,18 @@ const dateOf = (raw: RawData, list: ListName) => raw.versions[list]?.lastupdate 
  */
 const MAX_ENGLISH = 0.9;
 
-/** A downloaded list's words, or why it can't be used. */
+type Entries = z.infer<typeof SavedList>["entries"];
+
+/**
+ * A downloaded list's words, or why it can't be used. A name that comes empty is still the one it
+ * was in `last`, the list saved before it: upstream has lost some, and may get them back.
+ */
 function readList(
   answer: unknown,
   list: ListName,
   raw: RawData,
-): z.infer<typeof SavedList>["entries"] | string {
+  last: Entries = {},
+): Entries | string {
   const parsed = RawList.safeParse(answer);
   if (!parsed.success) return "it no longer has the expected shape";
   const english: Record<string, { name: string | null }> = raw[list];
@@ -87,10 +93,10 @@ function readList(
   const same = ids.filter((id) => parsed.data[id]?.name === english[id]?.name);
   if (same.length > ids.length * MAX_ENGLISH) return "it came in English";
   return Object.fromEntries(
-    Object.entries(parsed.data).map(([id, { name, description }]) => [
-      id,
-      list === "perks" && description ? { name, description } : { name },
-    ]),
+    Object.entries(parsed.data).map(([id, { name: now, description }]) => {
+      const name = now ?? last[id]?.name ?? null;
+      return [id, list === "perks" && description ? { name, description } : { name }];
+    }),
   );
 }
 
@@ -126,7 +132,7 @@ export async function readLanguages(
         );
         continue;
       }
-      const entries = readList(answer, list, raw);
+      const entries = readList(answer, list, raw, lists[list]?.entries);
       if (typeof entries === "string") {
         issues.warn(
           "language.unusable",

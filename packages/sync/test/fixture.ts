@@ -211,6 +211,7 @@ export function makeOverrides(): Overrides {
     },
     offerings: { retired: [], event: [], permanent: ["Off_Both"] },
     perks: { generalNames: {}, categories: {} },
+    characters: { names: {} },
     words: {
       de: {
         decimal: ",",

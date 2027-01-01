@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "gameVersion": "10.3.2",
-  "snapshotHash": "c52933e0489b918c71c497a60583790208acc833fcd916a6b1e674760404204f",
-  "overridesHash": "e2572ee8d0d3ec0f",
+  "snapshotHash": "925c79e7c8009c8a0bdb258ebcd61db15d1841c0675606fb4753f6374935583a",
+  "overridesHash": "3bfec10b0046b993",
   "counts": {
     "characters": 100,
     "perks": 327,
@@ -27,31 +27,31 @@
   "upstreamVersions": {
     "addons": {
       "version": "10.3.2",
-      "lastUpdate": 1797060306
+      "lastUpdate": 1798690984
     },
     "characters": {
       "version": "10.3.2",
-      "lastUpdate": 1797060524
+      "lastUpdate": 1798696248
     },
     "dlc": {
       "version": "10.3.2",
-      "lastUpdate": 1797060345
+      "lastUpdate": 1798691052
     },
     "items": {
       "version": "10.3.2",
-      "lastUpdate": 1797060303
+      "lastUpdate": 1798691052
     },
     "maps": {
       "version": "10.3.2",
-      "lastUpdate": 1797060309
+      "lastUpdate": 1798691052
     },
     "offerings": {
       "version": "10.3.2",
-      "lastUpdate": 1797060311
+      "lastUpdate": 1798691052
     },
     "perks": {
       "version": "10.3.2",
-      "lastUpdate": 1797060300
+      "lastUpdate": 1798691052
     }
   }
 }

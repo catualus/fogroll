@@ -216,6 +216,11 @@ async function main(): Promise<number> {
   });
   await writeFileAtomic(join(OUT_DIR, "report.md"), report);
 
+  // Named here too: on GitHub the report is only on the run's summary page, not in its log. Each on
+  // one line, as GitHub takes a line that starts with "::" for a command.
+  for (const { code, message } of issues.errors.slice(0, 50)) {
+    log(`${code}: ${message.replace(/\s+/g, " ")}`);
+  }
   log(
     ok
       ? `Wrote snapshot for game ${snapshot.gameVersion} with ${issues.warnings.length} warning(s). See generated/report.md.`

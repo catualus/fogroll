@@ -203,6 +203,26 @@ describe("readLanguages", () => {
     }
   });
 
+  it("keeps the name one had when upstream loses it, until there's another", async () => {
+    const raw = makeRaw();
+    let name: string | null = "Der Schlinger";
+    const { source } = upstream(raw, (_, { characters }) => {
+      characters[KILLER_ID]!.name = name;
+    });
+    const named = async () => {
+      raw.versions["characters"]!.lastupdate++;
+      const { of } = await sync(raw, source);
+      expect(of("de").state).toBe("current");
+      return of("de").translation.names.characters;
+    };
+    expect(await named()).toMatchObject({ "0": "Robin Runner de", [KILLER_ID]: "Der Schlinger" });
+    name = null;
+    expect(await named()).toMatchObject({ "0": "Robin Runner de", [KILLER_ID]: "Der Schlinger" });
+    expect(await named()).toHaveProperty(KILLER_ID, "Der Schlinger");
+    name = "Der Fänger";
+    expect(await named()).toHaveProperty(KILLER_ID, "Der Fänger");
+  });
+
   it("takes a list in which most names are the same, as survivors' names are", async () => {
     const raw = makeRaw();
     const { source } = upstream(raw, (_, lists) => {

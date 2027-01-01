@@ -62,6 +62,25 @@ describe("normalize", () => {
     expect(build(makeRaw(), overrides).snapshot.characters["0"]?.licensed).toBe(true);
   });
 
+  it("names a character from the overrides only while upstream has no name for it", () => {
+    const raw = makeRaw();
+    raw.characters[KILLER_ID]!.name = null;
+    const without = build(raw);
+    expect(codes(without.log)).toContain("character.no-name");
+    expect(without.snapshot.characters).not.toHaveProperty(KILLER_ID);
+
+    const overrides = makeOverrides();
+    overrides.characters.names = { [KILLER_ID]: "The Snarer", "0": "Somebody Else", "77": "Gone" };
+    const { snapshot, log } = build(raw, overrides);
+    expect(log.errors).toEqual([]);
+    expect(snapshot.characters[KILLER_ID]?.name).toBe("The Snarer");
+    expect(snapshot.characters["0"]?.name).toBe("Robin Runner");
+    expect(snapshot).toEqual(build().snapshot);
+    const named = log.warnings.filter((w) => w.code.startsWith("character."));
+    expect(named.map((w) => w.code)).toEqual(["character.unknown-listed", "character.name-listed"]);
+    expect(named[0]?.message).toContain('"77"');
+  });
+
   it("errors when a DLC is listed as both licensed and original", () => {
     const overrides = makeOverrides();
     overrides.licensing.originalDlc.push("licensed_pack");

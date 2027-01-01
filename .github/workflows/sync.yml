@@ -200,9 +200,10 @@ jobs:
         run: bash .github/scripts/sync-pr.sh "$RUNNER_TEMP/pull-request"
 
   alert:
-    name: Raise an issue if it's needed
+    name: Raise or close an issue
     needs: [sync, propose]
-    if: failure()
+    # Also when propose was skipped, as on most days; not when the run was cancelled.
+    if: always() && !cancelled() && needs.sync.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -217,6 +218,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
           REFUSED: ${{ needs.sync.outputs.refused }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash .github/scripts/sync-alert.sh

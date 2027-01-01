@@ -44,6 +44,12 @@ export const PerkOverrides = z.looseObject({
 });
 export type PerkOverrides = z.infer<typeof PerkOverrides>;
 
+export const CharacterOverrides = z.looseObject({
+  /** Character id → name, for those upstream has lost the name of. */
+  names: z.record(z.string(), z.string().min(1)),
+});
+export type CharacterOverrides = z.infer<typeof CharacterOverrides>;
+
 /** What the game calls a status effect or a key in one language, for its perk texts. */
 export const LanguageWords = z.object({
   /** The mark this language's texts write decimals with. */
@@ -64,6 +70,7 @@ export interface Overrides {
   licensing: LicensingOverrides;
   offerings: OfferingOverrides;
   perks: PerkOverrides;
+  characters: CharacterOverrides;
   words: Readonly<Record<string, LanguageWords>>;
 }
 
@@ -74,6 +81,7 @@ export const OVERRIDE_FILES = [
   "words.json",
   "offerings.json",
   "perks.json",
+  "characters.json",
 ] as const;
 
 async function readJson(path: string): Promise<unknown> {
@@ -81,7 +89,7 @@ async function readJson(path: string): Promise<unknown> {
 }
 
 export async function loadOverrides(dir: string): Promise<Overrides> {
-  const [text, licensing, words, offerings, perks] = await Promise.all(
+  const [text, licensing, words, offerings, perks, characters] = await Promise.all(
     OVERRIDE_FILES.map((file) => readJson(join(dir, file))),
   );
   return {
@@ -89,6 +97,7 @@ export async function loadOverrides(dir: string): Promise<Overrides> {
     licensing: LicensingOverrides.parse(licensing),
     offerings: OfferingOverrides.parse(offerings),
     perks: PerkOverrides.parse(perks),
+    characters: CharacterOverrides.parse(characters),
     words: WordOverrides.parse(words).languages,
   };
 }

@@ -143,11 +143,31 @@ export function normalize(
   for (const [id, c] of Object.entries(raw.characters)) {
     if (c.role === "killer") killerByCodename.set(c.id.toLowerCase(), id);
   }
+  const { names } = overrides.characters;
+  for (const listed of Object.keys(names)) {
+    if (!Object.hasOwn(raw.characters, listed)) {
+      log.warn(
+        "character.unknown-listed",
+        `overrides/characters.json lists unknown character "${listed}"`,
+      );
+    }
+  }
   for (const [id, c] of Object.entries(raw.characters)) {
-    const context = `character ${id} (${c.name})`;
+    const context = `character ${id} (${c.name ?? c.id})`;
     const role = parseRole(c.role, context);
-    const name = cleanName(c.name);
-    if (name === null) log.error("character.no-name", `${context}: no usable name`);
+    const upstreamName = cleanName(c.name);
+    const name = upstreamName ?? names[id] ?? null;
+    if (name === null) {
+      log.error(
+        "character.no-name",
+        `${context}: no usable name; if it has one in the game, add it to overrides/characters.json`,
+      );
+    } else if (upstreamName === null) {
+      log.warn(
+        "character.name-listed",
+        `${context}: no name upstream; "${name}" is from overrides/characters.json`,
+      );
+    }
     if (role === null || name === null) continue;
 
     const dlcId = resolveDlc(c.dlc, context);
